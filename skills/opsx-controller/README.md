@@ -12,10 +12,11 @@ SKILL_BASE_URL="https://github.com/brianmoney/opsx-controller/tree/main" \
 
 Contents:
 
-- `SKILL.md`: main skill entrypoint covering plan-level orchestration and the
-  supported single-change loop
-- `references/`: self-contained controller contract, adapter notes, state schema,
-  and phase protocol
+- `SKILL.md`: main skill entrypoint routing the model-level `opsx-orchestrator`
+  and the deterministic `opsx-plan`/`opsx-run` loop, including the supported
+  single-change path
+- `references/`: controller contract, adapter notes, state schema, and phase
+  protocol for the deterministic controller path
 
 Per-change propose, apply, archive, and verify work belongs to upstream
 OpenSpec; this package covers the plan-level orchestration around it.
