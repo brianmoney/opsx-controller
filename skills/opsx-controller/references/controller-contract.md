@@ -1,5 +1,11 @@
 # Controller Contract
 
+Scope: the deterministic controller (`opsx-plan` direct dispatch and
+`opsx-run`). The model-level OpenCode `opsx-orchestrator` shares the review
+evidence rules below but runs a fresh reviewer per round with the
+fix-while-narrowing closure rule instead of this bounded-round and durable
+state contract; see `SKILL.md`.
+
 The controller owns one OpenSpec change per run.
 
 Required behavior:

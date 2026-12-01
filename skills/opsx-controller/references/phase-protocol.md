@@ -1,5 +1,11 @@
 # Phase Protocol
 
+Scope: the deterministic controller's worker handoff (`opsx-plan` and
+`opsx-run`). The model-level OpenCode `opsx-orchestrator` dispatches sub-agents
+directly: its implementer and reviewer take no `STATE_FILE`, its archiver
+receives `STATE_FILE: none`, and it persists no per-change state file. It does
+not consume these round-budget fields; see `SKILL.md`.
+
 Adapters should preserve a compact handoff between controller and phase runners.
 
 Recommended phase input fields:

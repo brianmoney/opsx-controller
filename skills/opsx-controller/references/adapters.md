@@ -1,5 +1,11 @@
 # Adapter Guidance
 
+Scope: the deterministic `opsx-plan`/`opsx-run` dispatch path and the legacy
+`/opsx-ship` conductor. The model-level OpenCode `opsx-orchestrator` (see
+`SKILL.md`) uses a markdown plan or one already-authored change with no
+compiled manifest and no durable per-change state, so the matrix and installer
+notes below do not describe it.
+
 ## Adapter capability matrix
 
 `opsx-plan` runs a plan's changes through the direct implement-review-archive
@@ -76,5 +82,8 @@ same controller contract onto three phases:
 - review
 - archive
 
-Preserve the durable state contract, strict review gate, and explicit archive
-scope behavior.
+For the deterministic contract, preserve the durable state contract, strict
+review gate, and explicit archive scope behavior. The model-level path instead
+keeps a fresh independent reviewer each round, tier-based blocking under the
+unchanged safety floor, verified shrinking/closure convergence, and explicit
+archive scope, but not the deterministic per-change state contract.
