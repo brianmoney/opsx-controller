@@ -215,12 +215,16 @@ the listed slugs to be verified against the plan’s `### Change:` headings.
 - **THEN** the authoring surface documents the explicit `HUMAN_GATES` input as a
   runtime override rather than instructing the author to edit the plan
 
-### Requirement: Authors size changes and may preauthorize exact split replacements
+### Requirement: Authors record advisory sizing and may preauthorize exact split replacements
 
 The plan-authoring reference and every adapter-facing plan-authoring surface
-SHALL direct authors to size each change for one implement-review-archive loop
-before implementation and to record that sizing basis in the plan or the
-`opsx-orchestrator` run.
+SHALL direct authors to record an **advisory** sizing observation for each change
+before implementation and to record that observation in the plan or the
+`opsx-orchestrator` run. The observation SHALL NOT be a blocking gate or a
+mandatory split trigger.
+
+One cohesive feature SHALL be one node by default. A split SHALL be proposed only
+for genuinely orthogonal capabilities or independent deploy/rollback units.
 
 The reference and `/opsx-plan` command SHALL document an optional
 `split_authorizations` frontmatter list. Each entry SHALL name exactly one parent
@@ -242,14 +246,15 @@ The `/opsx-plan` command SHALL report the declared split authorizations, or that
 the plan declares none, in its final response and SHALL stop treating an
 authorization as valid if any slug or obligation mapping is defective.
 
-#### Scenario: An author sizes a change before implementation
-- **WHEN** an author writes a change that touches several orthogonal concerns
-- **THEN** the authoring surface directs them either to narrow the change to one
-  loop or to declare an exact preauthorized split with child scopes
+#### Scenario: An author records a cohesive change as one node
+- **WHEN** an author writes a large but cohesive feature that touches several
+  surfaces
+- **THEN** the authoring surface records the advisory observation and keeps the
+  change as one node
 
 #### Scenario: An author declares an exact replacement
 - **WHEN** the author intends a parent change to be replaceable by two named
-  child changes
+  child changes for orthogonal work
 - **THEN** the frontmatter names the exact parent, exact children, dependency
   map, obligation map, and aggregate exit
 
@@ -269,81 +274,67 @@ authorization as valid if any slug or obligation mapping is defective.
 - **THEN** the command instructs it to validate every split authorization and
   report the declared replacements, or that the plan declares none
 
-### Requirement: Changes have a maximum acceptance surface and a mandatory split rule
+### Requirement: Sizing observations are advisory and acceptance has a per-node override
 
 The plan-authoring reference and every adapter-facing plan-authoring surface
-SHALL size each planned change against all of these dimensions before it is
-written:
+SHALL document advisory sizing observations for each planned change:
 
-| Dimension | Maximum before split or narrowing |
+| Observation | Advisory only |
 |---|---|
-| Named surfaces | 3 (one primary plus at most two supporting) |
-| Pages / endpoints / routes | 3 total |
-| Acceptance scenarios | 5 |
-| Tasks | 12 |
-| Expected production diff | 400 changed lines (additions + deletions), excluding tests, fixtures, and docs |
+| Named surfaces | ~3 |
+| Pages / endpoints / routes | ~3 |
+| Acceptance scenarios | ~5 |
+| Tasks | ~12 |
+| Expected production diff | ~1000 changed lines (additions + deletions), excluding tests, fixtures, and docs |
 
 A **named surface** is a distinct externally observable contract: an API endpoint
 group, a CLI command group, a page/UI route, a freshness or persistence
 contract, an error taxonomy, or a cache layer. A page that adds an API endpoint
 counts as both.
 
-The mandatory split rule is independent of the numeric limits: a change that
-spans **API + CLI + page + freshness + error taxonomy**, or three or more named
-surfaces, SHALL be split before it is written. There SHALL NOT be a review
-override for this rule.
+The observations SHALL NOT be a mandatory split rule and SHALL NOT block
+authoring. One cohesive feature SHALL be one node by default. A split SHALL be
+proposed only when the work is genuinely orthogonal — two unrelated capabilities
+— or must be delivered as independent deploy/rollback units.
 
-Exceeding a numeric threshold SHALL require the author to split or narrow the
-change. There SHALL be no operator-authorization exception inside the run, and
-no exception SHALL waive the mandatory cross-surface split.
+Plan acceptance SHALL default to `poc`. A `### Change:` node MAY declare an
+optional `**Acceptance:**` override (`poc`, `phase`, or `release`) that applies to
+that node only; a `poc` node inside a `phase` plan is valid. The override SHALL
+NOT lower a mandatory gate.
 
-The split checkpoint SHALL be the default response to an oversized change, not
-another review override. When an exact `split_authorizations` entry exists, the
-author SHALL use it. When no exact authorization exists, the author SHALL split
-under the plan's scope-preserving rules or narrow and carry the remainder
-forward; the author SHALL NOT ask the operator to authorize the split and SHALL
-NOT leave the oversized change for corrective rounds to discover.
+The `/opsx-plan` authoring command SHALL record and report the advisory
+observation for every change and any change it proposed for a split, but a plan
+SHALL be complete without a split.
 
-The `/opsx-plan` authoring command SHALL require a recorded surface assessment
-for every change, covering the five dimensions, and SHALL report any change that
-was split, narrowed, or proposed for re-scope.
+#### Scenario: A five-page cohesive change stays one node
+- **WHEN** an author plans one cohesive change that writes five pages
+- **THEN** the authoring surface records the observation and does not require a
+  split
 
-#### Scenario: A five-page change is over the limit
-- **WHEN** an author plans one change that writes five pages
-- **THEN** the authoring surface requires a split or narrowing before the change
-  is written
+#### Scenario: A cross-surface cohesive feature stays one node
+- **WHEN** a coherent feature would own an API contract, a CLI command, a page,
+  freshness semantics, and an error taxonomy
+- **THEN** the authoring surface records the observation and keeps it as one node
+  unless the capabilities are genuinely orthogonal
 
-#### Scenario: The cross-surface set mandates a split
-- **WHEN** a change would own an API contract, a CLI command, a page, freshness
-  semantics, and an error taxonomy
-- **THEN** the authoring surface mandates a split before writing and does not
-  permit a review override
+#### Scenario: Orthogonal capabilities propose a split
+- **WHEN** a planned change combines two unrelated capabilities that can be
+  delivered independently
+- **THEN** the authoring surface proposes an exact split
 
-#### Scenario: Three named surfaces require a split
-- **WHEN** a change spans an API endpoint group, a page, and a cache layer
-- **THEN** the authoring surface requires a split or narrows the change to at
-  most three named surfaces with one primary concern
-
-#### Scenario: A numeric exception does not waive the cross-surface rule
-- **WHEN** the operator authorizes a change above the task or diff limit
-- **THEN** the exception is recorded, and a change spanning API + CLI + page +
-  freshness + error taxonomy is still split
-
-#### Scenario: The plan records the surface assessment
+#### Scenario: The plan records the advisory observation
 - **WHEN** an author writes a change into a plan
-- **THEN** the change section or the authoring response records its named
-  surfaces, pages or endpoints, acceptance scenarios, task count, and expected
-  diff size
+- **THEN** the change section or the authoring response records its approximate
+  named surfaces, pages or endpoints, acceptance scenarios, task count, and
+  expected diff size
 
-#### Scenario: The authoring command reports the decision
-- **WHEN** a model authors a plan through `/opsx-plan`
-- **THEN** the command requires the surface assessment and reports every change
-  that was split, narrowed, or proposed for re-scope
+#### Scenario: A node overrides the plan tier
+- **WHEN** a `phase` plan contains a small `poc` node
+- **THEN** the node declares `**Acceptance:** poc` and pays only `poc` process
 
-#### Scenario: A review override is not a sizing decision
-- **WHEN** an oversized change reaches review and the reviewer would accept it
-- **THEN** the authoring surface still treats the sizing defect as an authoring
-  defect rather than a valid override
+#### Scenario: A node override does not lower a gate
+- **WHEN** a node override would remove a mandatory phase gate or safety floor
+- **THEN** the override is void and the stricter gate applies
 
 ### Requirement: Change authoring enumerates the acceptance surface before writing
 
@@ -364,11 +355,12 @@ The enumeration is the change's acceptance surface. The writer SHALL keep that
 surface proportional to the change and SHALL NOT add release-grade hardening to a
 `poc` change or enumerate speculative cases the plan has not accepted.
 
-When the enumeration exceeds the maximum surface in *Changes have a maximum
-acceptance surface and a mandatory split rule*, the writer SHALL propose a split
-before writing. The proposal SHALL name the candidate child slugs and the surface
-each child would own. The writer SHALL NOT create the child changes and SHALL NOT
-author the oversized change in the hope that review will narrow it.
+When the enumeration shows genuinely orthogonal capabilities or a need for
+independent deploy/rollback units, the writer SHALL propose a split before
+writing. A large cohesive surface alone SHALL NOT require a split. The proposal
+SHALL name the candidate child slugs and the surface each child would own. The
+writer SHALL NOT create the child changes and SHALL NOT author unrelated
+capabilities in the hope that review will separate them.
 
 The change's acceptance scenarios and tasks SHALL cover only the enumerated
 surface. A behavior that is not in the enumeration SHALL NOT be silently added
@@ -387,9 +379,9 @@ explicit accepted change to the plan.
 - **THEN** the writer enumerates the cache-key collision cases and the API/CLI
   parity checks before writing
 
-#### Scenario: An oversized enumeration proposes a split
-- **WHEN** the enumerated surface spans more than three named surfaces or the
-  mandatory cross-surface set
+#### Scenario: An orthogonal enumeration proposes a split
+- **WHEN** the enumerated surface combines two unrelated capabilities or requires
+  independent deploy/rollback units
 - **THEN** the writer returns a proposed split naming candidate child slugs and
   their owned surfaces before authoring
 
@@ -399,12 +391,76 @@ explicit accepted change to the plan.
   it returns the proposal for the orchestrator or operator decision
 
 #### Scenario: Acceptance scenarios stay proportional
-- **WHEN** a change has one accepted concern and two supporting surfaces
-- **THEN** the writer authors no more than five acceptance scenarios and twelve
-  tasks unless the operator records an exception
+- **WHEN** a change has one cohesive concern and several supporting surfaces
+- **THEN** the writer keeps the scenarios and tasks proportional to the accepted
+  surface rather than splitting solely because of a count
 
 #### Scenario: A review correction does not silently widen scope
 - **WHEN** a behavior appears during review that the change did not enumerate or
   accept
 - **THEN** the surface treats it as `adjacent_scope` or a proposed new slice, not
   as an implicit addition to the change
+
+### Requirement: The reference documents fix while narrowing and no round caps
+
+The plan-authoring reference and every adapter-facing plan-authoring surface
+SHALL document the fix-while-narrowing convergence rule:
+
+- fix only blocking `introduced_by_diff` findings;
+- after the fix and a fresh review, continue only when the current blocking set
+  is a proper subset of the previous set with named closure evidence;
+- an empty set archives;
+- no shrink, a new, renamed, split, or downgraded blocker, or work outside the
+  accepted tier stops the cycle and reports the residual, evidence, and operator
+  options;
+- an operator may explicitly authorize more fix rounds for one change;
+- there is no `cap_override`, no numeric review or dispatch cap, no
+  unchanged-diff rule, and no corrective-budget inheritance;
+- the only runaway guard is a genuine elapsed wall-clock deadline, independent
+  of round and dispatch counts: the optional `BUDGET` invocation value, measured
+  as elapsed execution time from the run's start or the harness's own deadline
+  for the run and excluding human-wait duration, or an explicit plan wall-clock
+  budget with the same meaning. A per-change timer, when one is recorded, uses
+  the same execution-elapsed semantics for that change's dispatch intervals;
+- an exceeded deadline stops the run and reports the residual work and operator
+  options. It never imposes a round or dispatch cap, and the non-shrinking, new,
+  renamed, split, or downgraded blocker rule still stops the cycle on its own.
+
+The six-dispatch / two-cycle clean-node profile SHALL be reported as an
+observation, never as a gate.
+
+#### Scenario: A strict-subset shrink continues
+- **WHEN** a fix closes one blocker and no new blocker appears, with closure
+  evidence named
+- **THEN** the reference allows another scoped fix
+
+#### Scenario: A new blocker stops the cycle
+- **WHEN** a fix clears one blocker but introduces a different blocker
+- **THEN** the reference stops and reports the residual rather than continuing
+
+#### Scenario: No unchanged-diff runaway guard exists
+- **WHEN** the same diff identity recurs with an unchanged blocking set and no
+  new evidence
+- **THEN** no unchanged-diff rule ends the change; the fix-while-narrowing
+  decision governs, and only an exceeded wall-clock deadline stops the run
+
+#### Scenario: No round cap exists
+- **WHEN** a run reaches any round or dispatch count
+- **THEN** the reference has no `cap_override` and no numeric cap to exceed
+
+### Requirement: The reference documents per-node tiers and stage parity
+
+The plan-authoring reference SHALL document that plan acceptance defaults to
+`poc`, that a node may override the plan default with `**Acceptance:**`, and that
+`poc` and `phase` run the same stages and archive handoff. `release` adds release
+qualification and a fresh read-only integration audit only.
+
+#### Scenario: A poc node in a phase plan uses poc stages
+- **WHEN** a `phase` plan contains a `**Acceptance:** poc` node
+- **THEN** the node is reviewed and handed off at `poc` scope while the plan's
+  phase gates still apply to the phase
+
+#### Scenario: Release adds audit only
+- **WHEN** a node is `release`
+- **THEN** it adds qualification and a fresh integration audit, and no other tier
+  dispatches a verification-only audit

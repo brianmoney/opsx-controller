@@ -2707,7 +2707,7 @@ class ShipSurfaceInstallerTests(unittest.TestCase):
         auditor_text = auditor.read_text(encoding="utf-8")
         self.assertIn("edit: deny", auditor_text)
         self.assertIn("task: deny", auditor_text)
-        self.assertIn("handoff_ready", auditor_text)
+        self.assertIn("next_action", auditor_text)
         self.assertNotIn("{env:", auditor_text, "unsubstituted placeholder in auditor")
 
         hygiene_text = hygiene.read_text(encoding="utf-8")

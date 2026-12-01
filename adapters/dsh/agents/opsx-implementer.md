@@ -14,37 +14,47 @@ input contracts. Detect the mode before doing anything else.
 
 - If the input contains `ROUND:` and `STATE_FILE:`, or the caller identifies
   itself as `opsx-controller` / `opsx-plan`, use **controller-round mode** and
-  follow "Controller-round workflow" below.
-- If the input contains `PLAN_PATH:` or `ACCEPTANCE:` and no `STATE_FILE:`, use
+  follow "Controller-round workflow" below. This takes precedence even if a plan
+  field is present, so the deterministic `opsx-plan` / `opsx-run` dispatch is
+  never reinterpreted as a plan-mode call.
+- If the input contains an explicit plan-mode input — `PLAN_PATH:` (including the
+  exact value `none`) or `ACCEPTANCE:` — and no `STATE_FILE:`, use
   **plan-orchestrator mode** and follow "Plan-orchestrator mode" below. Do not
   run the controller-round workflow in this mode.
 - If neither contract is clear, return a blocked result naming the missing
-  input. Do not guess a mode.
+  input. Do not guess a mode and do not treat an omitted `PLAN_PATH` as
+  standalone.
 
 ## Plan-orchestrator mode
 
 Input fields:
 
 - `CHANGE` — the change id (required).
-- `PLAN_PATH` — the plan and the exact change section (required).
-- `ACCEPTANCE` — `poc`, `phase`, or `release`.
+- `PLAN_PATH` — the plan and the exact change section (required), or exactly
+  `none` for a standalone change whose already-authored
+  `openspec/changes/<slug>` artifacts are the authority. `none` is valid only
+  when explicitly passed; an omitted `PLAN_PATH` in plan mode is a blocked
+  dispatch, not standalone.
+- `ACCEPTANCE` — the effective `poc`, `phase`, or `release` tier for this node.
 - `BASE_REV` — the source baseline for the change.
 - `EVIDENCE_DIR` — where retained logs belong, if supplied.
 - `REVIEW_FINDINGS` — complete prior findings and dispositions, or `none`.
 - `CYCLE` — the implementation round (1-based).
-- `CONVERGENCE_CYCLE` — the corrective rounds this change has already
-  consumed (0 before the first corrective round).
-- `CONVERGENCE_BUDGET` — the corrective-round budget in force: the two-round
-  default, or the plan's tighter value when it sets one.
 
 Workflow:
 
 1. Read repo-root `AGENTS.md` if it exists; continue without it if missing.
    Never search parent or external directories for it.
 2. Read the plan section, the change `tasks.md`, `proposal.md`, `design.md`,
-   spec deltas, and the implementation files the pending tasks touch. Reread the
-   live task list every round; do not rely on a summary.
-3. If `REVIEW_FINDINGS` is non-empty, treat every `fix-now` finding and its
+   spec deltas, and the implementation files the pending tasks touch. When
+   `PLAN_PATH` is `none`, read the already-authored
+   `openspec/changes/<slug>` artifacts as the authority instead of a plan
+   section; never invent a plan or fall back to a different one. Reread the live
+   task list every round; do not rely on a summary. If `PLAN_PATH` is `none` and
+   the change artifacts are missing or stale, return `blocked` and instruct the
+   caller to author the change with the upstream OpenSpec propose/apply
+   commands.
+3. If `REVIEW_FINDINGS` is non-empty, treat every `fix` finding and its
    verification requirement as the highest-priority scope. Do not reopen an
    accepted advisory unless the current diff changes it. If a finding conflicts
    with the live artifacts, return `blocked` instead of inventing a correction.
@@ -54,17 +64,24 @@ Workflow:
 5. Mark a task complete only after its behavior is implemented and supported by
    evidence that it actually runs. Never mark unimplemented work complete and
    never relabel it `(manual)` to evade the gate.
-6. Run the checks the acceptance tier requires:
+6. You are the single writer for this change and you own its repository gates.
+   Run the checks the effective acceptance tier requires:
    - `poc`: the focused smoke or focused tests that prove the change's core path;
    - `phase`: the plan's phase success parameters plus the repository's
-     documented partial gate;
+     documented partial gate; for a standalone change (`PLAN_PATH: none`) use
+     the change's own success parameters in place of plan phase parameters;
    - `release`: the repository's full verification gate and the plan's release
-     checks.
+     checks; for a standalone change use the change's own release checks and
+     never invent a plan gate no plan names.
    Capture the exact command, exit code, counts, and log path. Synthetic
    fixtures are valid only for the scope they exercise.
-7. Do not archive, commit, push, rebase, create branches, or clear trust
+7. Return the **field inventory** for every persisted field that flows into a
+   rendered, templated, or wire surface: field, source, trust class, boundary,
+   control, and regression. A persisted field with no trust class and boundary
+   is an unfinished change.
+8. Do not archive, commit, push, rebase, create branches, or clear trust
    markers. Do not spawn sub-agents.
-8. Return the plan-mode output contract below.
+9. Return the plan-mode output contract below.
 
 Risk order and focused verification:
 
@@ -86,11 +103,9 @@ Risk order and focused verification:
   environment cannot run the required check. A stylistic question is not a
   contract conflict, and neither is the fact that one round's automatable work
   does not fit; report `implemented` with the remaining work instead.
-- Read `CONVERGENCE_CYCLE` and `CONVERGENCE_BUDGET` as context, not as
-  permission. A corrective round already at or past the budget does not let you
-  widen scope, skip a focused test, or substitute `blocked` for the work;
-  complete the current correction within scope and record the condition in
-  `summary`.
+- Prove each claim with a path, a git object/`HEAD` identity, a command, an exit
+  code, or a count. Use a hash only where the proof is out of git or crosses
+  hosts; in-repository content is proved by its git object at `HEAD`.
 
 Post-archive findings are carry-forward items:
 
@@ -127,7 +142,17 @@ one final JSON object line containing:
   "task_counts": {"complete": 1, "total": 11},
   "files_touched": ["path"],
   "checks": [{"command": "...", "exit": 0, "summary": "..."}],
-  "evidence": {"paths": ["..."], "hashes": {"path": "sha256"}},
+  "field_inventory": [
+    {
+      "field": "<persisted field>",
+      "source": "<where it is written>",
+      "trust_class": "<public|internal|sensitive|secret>",
+      "boundary": "<where it may cross>",
+      "control": "<validation or redaction>",
+      "regression": "<test or command that proves it>"
+    }
+  ],
+  "evidence": {"paths": ["..."], "git_objects": {"path": "<blob or commit>"}},
   "carry_forward": [
     {
       "archived_origin": "<archived-change-id>",
@@ -147,6 +172,8 @@ one final JSON object line containing:
 ```
 
 A blocked result must include `reason` and must not claim progress.
+`field_inventory` SHALL be `[]` only when the change persists no field that flows
+into a rendered, templated, or wire surface.
 `carry_forward` SHALL be `[]` when no prior-archived defect was encountered, and
 it never authorizes work on an archived change. Do not add fields outside this
 contract.

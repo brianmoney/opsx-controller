@@ -57,7 +57,7 @@ The loop:
    blocking state: the job does not progress past it until recorded evidence
    reconciles it.
 2. **Choose exactly one** of: a **remedy** for a known failure class, or a
-   **judgment** (accept, fix, or escalate).
+   **judgment** (accept, fix, escalate, or stop).
 3. **Invoke the tracked service tool** to act on that choice.
 4. **Re-read** evidence. An unconfirmed outcome never becomes an assumption.
 
@@ -134,9 +134,9 @@ grammatical English:
 
 Keep stages focused and fresh, and use **one writer per shared worktree**.
 Review must be genuinely independent: a different agent than the writer,
-evaluating the actual diff or artifact rather than a summary. Parallelize only
-read-only research that is truly independent; never run two writers against the
-same worktree.
+evaluating the actual diff or artifact rather than a summary, bound to a frozen
+revision. Parallelize only read-only research that is truly independent; never
+run two writers against the same worktree.
 
 ## Critical path and dependencies
 
@@ -147,27 +147,26 @@ and the tests that exclusively cover them — preserving general behavior and it
 tests. Do not keep demanding one giant coupled deletion that exceeds what an
 agent can do in a stage; split it along the dependency edge.
 
-## Evidence and gates that actually prove behavior
+## Evidence and proofs that actually prove behavior
 
 Bind every claim to its evidence: exact source revision/tree, effective
 configuration, the actual path exercised, and the outcome identifiers. A PASS
 covers **only the reviewed scope**; a later extension cannot inherit an earlier
-PASS. Reserve formal attempt counts before dispatch, counting started work,
-errors, timeouts and cancels. A missing-JSON clarification on the same attempt
-is not a new full round; conversely, a corrective label does not reset a
-counter.
+PASS. Prefer paths, git object/`HEAD` identities, commands, exit codes, and
+counts; use a hash only where the proof is out of git or crosses hosts.
 
 Honor the user's explicit policy over improvised rigor: do not invent a default
-zero-warning gate, extra gates, or budgets the user did not ask for, and do not
-reintroduce retired cost controls. Change a limit only under actual, current
-authorization. Once the user lifts a cap, stop re-prompting about it.
+zero-warning gate, extra gates, numeric review or dispatch caps, or budgets the
+user did not ask for, and do not reintroduce retired cost controls. Change a
+limit only under actual, current authorization. Once the user lifts a cap, stop
+re-prompting about it.
 
 Report reviewer severities intact. You may accept a strict fail whose findings
-are only note/warning under the current skip policy; set a **fix-now**
-disposition only for concrete required impact, otherwise record a follow-up or a
-record-only note. Required-check failures, mandatory omissions, and unsupported
-claims block acceptance even when the reviewer said PASS. Do not spend source
-rounds or broad reruns on cosmetic prose.
+are only note/warning under the current skip policy; set a **fix** disposition
+only for concrete required impact, otherwise record a follow-up or a record-only
+note. Required-check failures, mandatory omissions, and unsupported claims block
+acceptance even when the reviewer said PASS. Do not spend source rounds or broad
+reruns on cosmetic prose.
 
 Do not treat these as the same proof level: unit/contract fixtures, the
 supported default production entrypoint, a deployed service, a live provider,
@@ -264,10 +263,14 @@ lineage and authority and preserves the old uncertainty and audit trail.
 | Disposition | When to use it |
 | --- | --- |
 | accept | Evidence for the reviewed scope is complete and no required check failed. |
-| fix-now | A concrete required impact blocks the stage; dispatch a scoped correction. |
-| follow-up | A real but non-blocking finding; record it and schedule later work. |
-| record-only | A note/warning with no required impact under current policy. |
-| uncertain | An effect is applied-but-unverified; do not replay without a not-applied or idempotence proof. |
+| fix | A concrete required impact blocks the stage; dispatch a scoped correction. |
+| escalate | The decision needs operator authority, a human-only gate, or a policy call you do not hold. |
+| stop | Continuing is unsafe or impossible; report the exact blocker and the operator decision needed. |
+
+`uncertain` remains an effect state for idempotency, not a disposition: an
+applied-but-unverified effect stays uncertain until a not-applied result or a
+qualified idempotence proof resolves it. A record-only note is a follow-up
+observation, not a fifth disposition.
 
 ## Recovery and loop-breaking
 
@@ -284,6 +287,15 @@ lineage and authority and preserves the old uncertainty and audit trail.
   loop or claim progress you cannot evidence. Decide the next concrete stage or
   state the genuine blocker. An agent's elapsed time alone is not a stall;
   activity, permission, or error evidence is what matters.
+- The only runaway guard is a genuine elapsed wall-clock deadline, independent
+  of round or dispatch counts: the optional `BUDGET` invocation value (elapsed
+  execution time from run start, or the harness's own deadline for the run,
+  excluding human-wait duration), or an explicit plan wall-clock budget with the
+  same meaning. A per-change timer measures that change's own dispatch intervals
+  the same way. When it is exceeded, stop and report the residual work and
+  operator options; never substitute a round, dispatch, or unchanged-diff cap.
+  The non-shrinking, new, renamed, split, or downgraded blocker rule still stops
+  the cycle on its own.
 
 ## Operator handoff and durable recovery
 
@@ -313,11 +325,13 @@ locally corroborated observations and real timestamps without inventing a
 revision, time, or provenance.
 
 Keep a compact current checkpoint outside tracked code, with append-only history
-kept separately and linked by evidence. An actual soak requires real elapsed
-time, a stable shipped revision and settings, and timestamped observations of
-health, latency, backlog, no-loss and no-duplicate behavior. Fixture clocks and
-a promise to wait do not count. Delegate real, authorized waiting to an agent;
-otherwise report the precise missing data or authority.
+kept separately and linked by evidence. Do not duplicate the plan orchestrator's
+ledger: the checkpoint is for frontier recovery, not a second bookkeeping
+system. An actual soak requires real elapsed time, a stable shipped revision and
+settings, and timestamped observations of health, latency, backlog, no-loss and
+no-duplicate behavior. Fixture clocks and a promise to wait do not count.
+Delegate real, authorized waiting to an agent; otherwise report the precise
+missing data or authority.
 
 ## Decision checkpoints
 

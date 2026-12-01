@@ -2,15 +2,21 @@
 
 The runtime for convergence is a prompt contract: a unit test cannot dispatch
 ``opsx-orchestrator`` and cannot prove that a live model obeys the prose. This
-module models the *normative* decisions the contract requires, so positive and
-negative cases are deterministic and stdlib-only. It performs no I/O, reads no
-clock, and uses no randomness:
+module models the *normative* decisions the durable contract requires, so
+positive and negative cases are deterministic and stdlib-only. It performs no
+I/O, reads no clock, and uses no randomness:
 
-* finding classification, with the precedence and the ``unknown``
-  pre-adjudication state from the ``plan-handoff-gate`` delta;
-* the split / re-scope / carry-forward decision after a broad first review and
-  after the two-round corrective budget, with no third-round outcome and no
-  operator question;
+* finding classification, with ``unknown`` as a pre-adjudication state rather
+  than a fourth class;
+* scope discipline, where an out-of-scope finding is a follow-up and a
+  previously establishable one is a reviewer process defect;
+* fix-while-narrowing keyed to stable blocker identity and closure evidence,
+  with no round budget and no inherited cap;
+* reviewer-owned coverage and the adjudicated field inventory, including the
+  rule that a missing accepted-surface row is gate-producing and a secret value
+  is never echoed;
+* advisory sizing, where only genuine orthogonality or independent delivery
+  warrants a split and the numeric counts never gate;
 * honest per-stage token and cost reporting, where an unresolved or missing cost
   is never folded into ``$0``;
 * the stale-idle-marker protocol, which waits on a live child and reconciles
@@ -23,65 +29,36 @@ orchestrator run exercises it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-#: Corrective rounds a change may consume before the convergence decision. The
-#: initial review is not a corrective round.
-CORRECTIVE_BUDGET = 2
-
-#: The complete decision set. There is no third-corrective-round value and no
-#: operator-question value.
-CORRECTIVE_DECISIONS = ("correct", "split", "rescope", "carry-forward")
-
-#: The plan's split permission, as the convergence decision reads it.
-SPLIT_AUTHORIZATIONS = ("exact", "plan-permitted", "plan-reserved", "none")
+#: The three settled finding classes. ``unknown`` is a pre-adjudication state,
+#: not a fourth class, and never earns a corrective fix.
+FINDING_CLASSES = (
+    "introduced_by_diff",
+    "adjacent_scope",
+    "pre_existing",
+)
 
 #: The reviewer's ``introduced_by_diff`` values, plus the pre-adjudication
 #: ``unknown`` state.
 INTRODUCED_BY_DIFF_VALUES = ("yes", "no", "unknown")
 
-#: The three settled classes plus the pre-adjudication ``unknown`` state.
-FINDING_CLASSES = (
-    "introduced_by_diff",
-    "adjacent_scope",
-    "pre_existing",
-    "unknown",
-)
-
-#: A named surface is a distinct externally observable contract.
-NAMED_SURFACES = (
-    "api-contract",
-    "cli",
-    "page-ui",
-    "freshness",
-    "error-taxonomy",
-    "cache-invariants",
-)
-
-#: Breadth triggers: blocking corrections in two named surfaces, three
-#: unprovable scenarios, or three uncorrelated loci make the change broad.
-BROAD_SURFACE_COUNT = 2
-BROAD_SCENARIO_COUNT = 3
-BROAD_LOCUS_COUNT = 3
-
-#: Per-stage cost statuses.
-COST_STATUSES = ("estimated", "unresolved", "unavailable", "not-reported")
-
-#: The complete stale-status action set.
-STALE_STATUS_DECISIONS = ("wait", "reconcile-once", "process-result")
+#: The finding classifications this fixture's scope rules understand.
+SCOPES = ("current-slice", "adjacent")
 
 
 def classify_finding(adjacent_scope: bool, introduced_by_diff: str) -> str:
     """Derive one finding's class from the reviewer's two fields.
 
-    Precedence, per *Findings are classified before another corrective round*:
+    Precedence, per *Review convergence and finding classification*:
 
     1. ``adjacent_scope: true`` -> ``adjacent_scope``;
     2. else ``introduced_by_diff: yes`` -> ``introduced_by_diff``;
     3. else ``introduced_by_diff: unknown`` -> ``unknown``, which is the
-       pre-adjudication state, not a round-earning class: the orchestrator must
-       resolve it from the diff and the evidence before any corrective round;
+       pre-adjudication state, not a class: the orchestrator must resolve it
+       from the diff and the evidence before any corrective fix;
     4. else -> ``pre_existing``.
     """
 
@@ -99,211 +76,436 @@ def classify_finding(adjacent_scope: bool, introduced_by_diff: str) -> str:
     return "pre_existing"
 
 
-@dataclass(frozen=True)
-class Finding:
-    """One review finding, already classified.
+def scope_action(scope: str, establishable_in_earlier_round: bool = False) -> str:
+    """Return the durable disposition for one finding's scope.
 
-    ``classification`` is the value :func:`classify_finding` produced. Only a
-    ``blocking`` ``introduced_by_diff`` finding can earn a corrective round.
-
-    ``surface`` optionally tags the finding with the named surface that requires
-    the correction. The tag is what the named-surface breadth trigger reads: two
-    surfaces that merely exist are not broad, two surfaces that carry blocking
-    corrections are.
+    * ``adjacent`` behavior becomes a follow-up record; it neither blocks nor
+      earns a fix in the current change.
+    * A ``current-slice`` finding the same evidence could have established in
+      an earlier round is a reviewer process defect, not a reason for another
+      round.
+    * Otherwise the finding is in the current change's scope.
     """
 
-    classification: str
-    blocking: bool = True
-    surface: str | None = None
+    if scope not in SCOPES:
+        raise ValueError(f"scope must be one of {SCOPES}: {scope!r}")
+    if scope == "adjacent":
+        return "follow-up"
+    if establishable_in_earlier_round:
+        return "reviewer-process-defect"
+    return "in-scope"
+
+
+# ---------------------------------------------------------------------------
+# Fix while narrowing
+# ---------------------------------------------------------------------------
+
+#: The severities a reviewer may assign. At ``poc`` and ``phase`` only
+#: ``critical`` blocks; ``release`` also blocks ``warning``.
+SEVERITIES = ("critical", "warning", "note")
+BLOCKING_SEVERITIES = {
+    "poc": ("critical",),
+    "phase": ("critical",),
+    "release": ("critical", "warning"),
+}
+
+#: The only outcomes of the fix-while-narrowing comparison. There is no
+#: round-count outcome and no inherited budget: the decision reads blocker
+#: identity and closure evidence alone.
+FIX_DECISIONS = ("fix", "archive", "stop")
+
+#: The ways a removed blocker can fail to count as closed.
+CLOSURE_DISPOSITIONS = ("proved-closed", "renamed", "split", "downgraded")
+
+#: A stop the contract names explicitly; distinct from archive and fix.
+STOP_REASONS = (
+    "no-shrink",
+    "new-blocker",
+    "renamed-blocker",
+    "split-blocker",
+    "downgraded-blocker",
+    "missing-closure-evidence",
+    "scope-outside-accepted",
+)
+
+
+@dataclass(frozen=True)
+class ReviewFinding:
+    """One finding, identified by a stable blocker id and a severity."""
+
+    blocker_id: str
+    severity: str = "critical"
 
     def __post_init__(self) -> None:
-        if self.classification not in FINDING_CLASSES:
+        if self.severity not in SEVERITIES:
             raise ValueError(
-                f"classification must be one of {FINDING_CLASSES}: "
-                f"{self.classification!r}"
-            )
-        if self.surface is not None and self.surface not in NAMED_SURFACES:
-            raise ValueError(
-                f"surface must be one of {NAMED_SURFACES} or None: "
-                f"{self.surface!r}"
+                f"severity must be one of {SEVERITIES}: {self.severity!r}"
             )
 
 
 @dataclass(frozen=True)
-class FirstReview:
-    """Which review a decision follows, and whether that review was broad.
+class ClosureClaim:
+    """Why one prior blocker is absent from the current blocking set.
 
-    ``is_first`` marks a decision taken at the first review. ``broad`` is the
-    first review's own sizing verdict (D3). ``implementation_evidence`` marks the
-    pre-first-review decision point where implementation itself has already shown
-    the change exceeds the maximum surface heuristic; D3 evaluates the checkpoint
-    at the earliest evidence, so that decision still runs it.
-
-    The checkpoint belongs to those two points only. A broad flag on a re-review
-    is not the first-review checkpoint: a change that could not be bounded at the
-    first review is handled by the two-round budget instead, so a re-review
-    inside the budget still earns its corrective round.
+    Only ``proved-closed`` with a non-empty basis is closure. ``renamed``,
+    ``split``, and ``downgraded`` describe a blocker that moved rather than
+    closed, and they force a stop.
     """
 
-    is_first: bool = True
-    broad: bool = False
-    implementation_evidence: bool = False
+    blocker_id: str
+    disposition: str = "proved-closed"
+    basis: str = ""
+
+    def __post_init__(self) -> None:
+        if self.disposition not in CLOSURE_DISPOSITIONS:
+            raise ValueError(
+                "disposition must be one of "
+                f"{CLOSURE_DISPOSITIONS}: {self.disposition!r}"
+            )
 
 
 @dataclass(frozen=True)
-class SurfaceFacts:
-    """The breadth facts the review reports.
+class FixAuthorization:
+    """An operator's explicit permission for more fix rounds on one change.
 
-    ``blocking_surfaces`` holds the distinct named surfaces from
-    :data:`NAMED_SURFACES` in which blocking findings require correction. That
-    association is the named-surface trigger: a change that merely has two
-    surfaces is not broad. An unknown surface name is ignored, so a typo cannot
-    make a change look broad. ``unprovable_scenarios`` counts accepted scenarios
-    no single focused check can prove, and ``uncorrelated_loci`` counts distinct
-    blocking loci with no shared root cause.
-
-    :meth:`with_findings` derives the blocking surfaces from the tagged
-    findings, so a review's own findings drive the trigger without a second
-    hand-maintained list.
+    The authorization is exact per change and is never inherited by another
+    change, so the fixture compares the named change with the current one.
     """
 
-    blocking_surfaces: tuple[str, ...] = ()
-    unprovable_scenarios: int = 0
-    uncorrelated_loci: int = 0
-
-    def is_broad(self) -> bool:
-        """Return whether these facts alone make the change broad."""
-
-        known = {
-            name for name in self.blocking_surfaces if name in NAMED_SURFACES
-        }
-        return (
-            len(known) >= BROAD_SURFACE_COUNT
-            or self.unprovable_scenarios >= BROAD_SCENARIO_COUNT
-            or self.uncorrelated_loci >= BROAD_LOCUS_COUNT
-        )
-
-    def with_findings(self, findings: Iterable[Finding]) -> "SurfaceFacts":
-        """Add every surface a blocking ``introduced_by_diff`` finding names.
-
-        A non-blocking finding, an ``adjacent_scope`` or ``pre_existing``
-        finding, and an unadjudicated ``unknown`` finding require no correction
-        in this change, so they never contribute a surface.
-        """
-
-        tagged = tuple(
-            finding.surface
-            for finding in findings
-            if finding.blocking
-            and finding.classification == "introduced_by_diff"
-            and finding.surface is not None
-        )
-        if not tagged:
-            return self
-        return SurfaceFacts(
-            blocking_surfaces=self.blocking_surfaces + tagged,
-            unprovable_scenarios=self.unprovable_scenarios,
-            uncorrelated_loci=self.uncorrelated_loci,
-        )
+    change: str
 
 
-def _surface_facts(
-    surfaces: SurfaceFacts | Iterable[str] | int,
-) -> SurfaceFacts:
-    """Normalize the ``surfaces`` argument to :class:`SurfaceFacts`.
+@dataclass(frozen=True)
+class FixDecision:
+    """One fix-while-narrowing record."""
 
-    A sequence is read as named surfaces in which blocking corrections are
-    required; an integer is read as that many such surfaces.
-    """
-
-    if isinstance(surfaces, SurfaceFacts):
-        return surfaces
-    if isinstance(surfaces, int):
-        return SurfaceFacts(blocking_surfaces=NAMED_SURFACES[:surfaces])
-    return SurfaceFacts(blocking_surfaces=tuple(surfaces))
+    kind: str
+    reasons: tuple[str, ...]
+    authorized: bool = False
 
 
-def convergence_decision(
-    rounds_used: int,
-    findings: Iterable[Finding],
-    first_review: FirstReview | None = None,
-    surfaces: SurfaceFacts | Iterable[str] | int = (),
-    split_authorization: str = "none",
-) -> str:
-    """Return exactly one of ``correct|split|rescope|carry-forward``.
+def blocking_ids(
+    findings: Iterable[ReviewFinding], tier: str = "poc"
+) -> frozenset[str]:
+    """Return the blocker ids that block at ``tier``."""
 
-    ``findings`` are :class:`Finding` records for the review just completed.
-    ``first_review`` is the :class:`FirstReview` state (``None`` means the
-    decision does not follow the first review). ``surfaces`` carries the named
-    surfaces in which blocking findings require correction, and
-    ``split_authorization`` is the plan's split permission: ``exact``,
-    ``plan-permitted``, ``plan-reserved``, or ``none``. Surfaces named by the
-    blocking findings themselves are merged in.
-
-    Rules:
-
-    * Only blocking ``introduced_by_diff`` findings earn a corrective round.
-      ``adjacent_scope``, ``pre_existing``, and ``unknown`` never do; with no
-      introduced defect the change has nothing to correct, so adjacent scope
-      becomes a new slice only where the plan already permits the split and
-      everything else is carried forward.
-    * A broad first review, or an exhausted budget (``rounds_used >= 2``), makes
-      the split-or-re-scope decision before any further correction. A first
-      review is broad when its blocking findings require correction in two or
-      more distinct named surfaces, when three or more accepted scenarios cannot
-      be proved by one focused check, or when its blocking loci are three or more
-      and uncorrelated; a change that merely spans several surfaces is not broad.
-      ``exact`` and ``plan-permitted`` authorization split, ``plan-reserved``
-      re-scopes, and ``none`` carries forward. An exact authorization is selected
-      before correction, so a broad first review at ``rounds_used == 0`` splits.
-    * The sizing checkpoint belongs to the first review, and to the
-      pre-first-review decision point where implementation evidence already shows
-      the change is oversized. A re-review never re-runs it: a change that could
-      not be bounded at the first review is handled by the two-round budget, so an
-      eligible re-review inside the budget still earns its corrective round.
-    * Otherwise a blocking introduced defect earns one corrective round.
-    """
-
-    if split_authorization not in SPLIT_AUTHORIZATIONS:
+    if tier not in BLOCKING_SEVERITIES:
         raise ValueError(
-            f"split_authorization must be one of {SPLIT_AUTHORIZATIONS}: "
-            f"{split_authorization!r}"
+            f"tier must be one of {tuple(BLOCKING_SEVERITIES)}: {tier!r}"
         )
-    review = first_review if first_review is not None else FirstReview(is_first=False)
-    findings = tuple(findings)
-    facts = _surface_facts(surfaces).with_findings(findings)
-
-    blocking_introduced = any(
-        finding.blocking and finding.classification == "introduced_by_diff"
-        for finding in findings
+    allowed = BLOCKING_SEVERITIES[tier]
+    return frozenset(
+        finding.blocker_id for finding in findings if finding.severity in allowed
     )
-    if not blocking_introduced:
-        # No introduced defect: no corrective round is earned. Adjacent scope
-        # becomes a new slice only under a plan-permitted split; adjacent scope
-        # without permission, a pre-existing remainder, and any unadjudicated
-        # `unknown` are recorded and carried forward.
-        blocking_adjacent = any(
-            finding.blocking and finding.classification == "adjacent_scope"
-            for finding in findings
-        )
-        if blocking_adjacent and split_authorization in ("exact", "plan-permitted"):
-            return "split"
-        return "carry-forward"
 
-    # D3's sizing checkpoint is evaluated at the first review, and at the
-    # pre-first-review point where implementation evidence already shows the
-    # change is oversized. A re-review never re-runs it: the two-round budget
-    # governs from there, so an eligible re-review inside the budget still earns
-    # its corrective round.
-    at_sizing_checkpoint = review.is_first or review.implementation_evidence
-    checkpoint = at_sizing_checkpoint and (facts.is_broad() or review.broad)
-    if checkpoint or rounds_used >= CORRECTIVE_BUDGET:
-        if split_authorization in ("exact", "plan-permitted"):
-            return "split"
-        if split_authorization == "plan-reserved":
-            return "rescope"
-        return "carry-forward"
-    return "correct"
+
+def _stop(
+    reason: str,
+    *,
+    change: str,
+    authorization: FixAuthorization | None,
+) -> FixDecision:
+    """Return a stop, or the authorized fix that the same change may take."""
+
+    if authorization is not None and authorization.change == change:
+        return FixDecision(
+            "fix",
+            (reason, "operator-authorized-fix-round"),
+            authorized=True,
+        )
+    if authorization is not None:
+        return FixDecision("stop", (reason, "authorization-not-this-change"))
+    return FixDecision("stop", (reason,))
+
+
+def fix_while_narrowing(
+    previous_blocking: Iterable[str],
+    findings: Iterable[ReviewFinding],
+    closure: Iterable[ClosureClaim] = (),
+    *,
+    tier: str = "poc",
+    change: str = "",
+    authorization: FixAuthorization | None = None,
+    outside_accepted: bool = False,
+) -> FixDecision:
+    """Compare the new blocking set with the previous one by stable identity.
+
+    The signature deliberately carries no round count and no budget. A shrinking
+    set may continue for as many rounds as it keeps shrinking; the only stop is
+    a property of the blocking set or its evidence:
+
+    * empty current set -> archive;
+    * a prior blocker that is renamed, split, downgraded, or merely absent
+      without closure evidence -> stop;
+    * a new or newly blocking id -> stop (renaming creates a new id);
+    * a non-shrinking set -> stop;
+    * a proper subset with closure evidence for every closed id -> fix;
+    * work outside the accepted surface -> stop rather than widen scope.
+
+    When a stop is reached, an exact operator authorization for this change
+    permits another fix round. An authorization for a different change does
+    not, because the permission is never inherited.
+    """
+
+    previous = frozenset(previous_blocking)
+    findings = tuple(findings)
+    current = blocking_ids(findings, tier)
+    claims = tuple(closure)
+
+    # A claimed move is not closure and outranks the empty-set shortcut: a
+    # blocker beaten down to advisory has not been closed.
+    for claim in claims:
+        if claim.blocker_id in previous and claim.disposition != "proved-closed":
+            return _stop(
+                f"{claim.disposition}-blocker",
+                change=change,
+                authorization=authorization,
+            )
+
+    if outside_accepted:
+        return _stop(
+            "scope-outside-accepted",
+            change=change,
+            authorization=authorization,
+        )
+
+    downgraded = sorted(
+        {
+            finding.blocker_id
+            for finding in findings
+            if finding.blocker_id in previous
+            and finding.blocker_id not in current
+        }
+    )
+    if downgraded:
+        return _stop(
+            "downgraded-blocker",
+            change=change,
+            authorization=authorization,
+        )
+
+    new = sorted(current - previous)
+    if new:
+        return _stop(
+            "new-blocker",
+            change=change,
+            authorization=authorization,
+        )
+
+    if not current:
+        return FixDecision("archive", ("empty-blocking-set",))
+
+    if current == previous:
+        return _stop(
+            "no-shrink",
+            change=change,
+            authorization=authorization,
+        )
+
+    closed = previous - current
+    proved = {
+        claim.blocker_id
+        for claim in claims
+        if claim.disposition == "proved-closed" and claim.basis.strip()
+    }
+    if not closed <= proved:
+        return _stop(
+            "missing-closure-evidence",
+            change=change,
+            authorization=authorization,
+        )
+    return FixDecision("fix", ("proper-subset-with-closure-evidence",))
+
+
+# ---------------------------------------------------------------------------
+# Advisory sizing
+# ---------------------------------------------------------------------------
+
+#: Advisory observations, never gates. Nothing splits on a count alone.
+ADVISORY = {
+    "named_surfaces": 3,
+    "pages": 3,
+    "scenarios": 5,
+    "tasks": 12,
+    "production_diff_lines": 1000,
+}
+
+
+@dataclass(frozen=True)
+class SizingObservation:
+    """The advisory sizing counts plus the only real split triggers."""
+
+    named_surfaces: int = 1
+    pages: int = 1
+    scenarios: int = 1
+    tasks: int = 1
+    production_diff_lines: int = 0
+    orthogonal_capabilities: bool = False
+    independent_delivery: bool = False
+
+    def over_advisory(self) -> tuple[str, ...]:
+        """Return the advisory dimensions this observation exceeds."""
+
+        return tuple(
+            name
+            for name, maximum in ADVISORY.items()
+            if getattr(self, name) > maximum
+        )
+
+
+def sizing_advice(observation: SizingObservation) -> tuple[str, tuple[str, ...]]:
+    """Return ``keep-one-node`` or ``split`` with the durable basis.
+
+    A split is warranted only by genuinely orthogonal capabilities or by pieces
+    that must be delivered and rolled back independently. An exceeded advisory
+    count is reported as an observation and never changes the advice on its
+    own.
+    """
+
+    observed = observation.over_advisory()
+    reasons = list(observed)
+    if observation.orthogonal_capabilities or observation.independent_delivery:
+        if observation.orthogonal_capabilities:
+            reasons.append("orthogonal-capabilities")
+        if observation.independent_delivery:
+            reasons.append("independent-delivery")
+        return "split", tuple(reasons)
+    reasons.append("cohesive")
+    return "keep-one-node", tuple(reasons)
+
+
+# ---------------------------------------------------------------------------
+# Reviewer-owned coverage and field inventory
+# ---------------------------------------------------------------------------
+
+COVERAGE_RESULTS = ("covered", "not-applicable", "not-covered")
+COVERAGE_SCOPES = ("current-slice", "adjacent")
+
+
+@dataclass(frozen=True)
+class CoverageEntry:
+    """One reviewer coverage result. ``scope`` is mandatory in the contract."""
+
+    case: str
+    result: str
+    scope: str | None = None
+    reason: str = ""
+
+    def __post_init__(self) -> None:
+        if self.result not in COVERAGE_RESULTS:
+            raise ValueError(
+                f"result must be one of {COVERAGE_RESULTS}: {self.result!r}"
+            )
+        if self.scope is not None and self.scope not in COVERAGE_SCOPES:
+            raise ValueError(
+                f"scope must be one of {COVERAGE_SCOPES} or None: {self.scope!r}"
+            )
+
+
+def coverage_gaps(entries: Iterable[CoverageEntry]) -> tuple[str, ...]:
+    """Return the coverage defects the reviewer's own report must expose.
+
+    An entry without a scope is incomplete; a ``not-covered`` current-slice case
+    is a blocking gap; a ``not-covered`` adjacent case is a recorded follow-up
+    and never blocks the active change.
+    """
+
+    gaps: list[str] = []
+    for entry in entries:
+        if entry.scope is None:
+            gaps.append(f"missing-scope:{entry.case}")
+        elif entry.result == "not-covered" and entry.scope == "current-slice":
+            gaps.append(f"blocking-gap:{entry.case}")
+    return tuple(gaps)
+
+
+INVENTORY_KEYS = (
+    "field",
+    "source",
+    "trust_class",
+    "boundary",
+    "control",
+    "regression",
+)
+
+INVENTORY_STATUSES = ("validated", "corrected", "missing", "unverified")
+
+
+@dataclass(frozen=True)
+class FieldInventoryRow:
+    """One adjudicated field-inventory row.
+
+    The row deliberately has no value field: a reviewer reports the field and
+    its locus, never the persisted value, so a secret cannot be echoed.
+    """
+
+    field: str
+    source: str
+    trust_class: str
+    boundary: str
+    control: str
+    regression: str
+    status: str = "validated"
+
+    def __post_init__(self) -> None:
+        if self.status not in INVENTORY_STATUSES:
+            raise ValueError(
+                f"status must be one of {INVENTORY_STATUSES}: {self.status!r}"
+            )
+
+    def as_record(self) -> dict[str, str]:
+        """Return the key set the handoff carries forward."""
+
+        return {key: getattr(self, key) for key in INVENTORY_KEYS}
+
+
+def inventory_gaps(
+    rows: Iterable[FieldInventoryRow],
+    accepted_fields: Iterable[str],
+) -> tuple[str, ...]:
+    """Return the gate-producing inventory gaps for the accepted surface.
+
+    A row the reviewer never records for an accepted field is ``missing``; a
+    recorded row adjudicated ``missing`` or ``unverified`` is a gap in the
+    dispatched tier's terms. A complete, trusted row is not a gap.
+    """
+
+    accepted = tuple(accepted_fields)
+    present = {row.field for row in rows}
+    gaps = [f"missing:{field}" for field in accepted if field not in present]
+    for row in rows:
+        if row.field in accepted and row.status in ("missing", "unverified"):
+            gaps.append(f"{row.status}:{row.field}")
+    return tuple(gaps)
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"),
+    re.compile(
+        r"(?i)\b(?:api[_-]?key|access[_-]?token|token|password|secret)\s*[:=]\s*\S+"
+    ),
+)
+
+
+def exposes_secret(text: str) -> bool:
+    """Return whether ``text`` would echo a credential-shaped value.
+
+    The reviewer redacts a secret and reports only the field and locus; this
+    predicate models that guard without needing a real credential.
+    """
+
+    return any(pattern.search(text) for pattern in _SECRET_PATTERNS)
+
+
+# ---------------------------------------------------------------------------
+# Cost and liveness
+# ---------------------------------------------------------------------------
+
+#: Per-stage cost statuses.
+COST_STATUSES = ("estimated", "unresolved", "unavailable", "not-reported")
+
+#: The complete stale-status action set.
+STALE_STATUS_DECISIONS = ("wait", "reconcile-once", "process-result")
 
 
 @dataclass(frozen=True)

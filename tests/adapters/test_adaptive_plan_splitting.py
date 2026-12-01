@@ -6,13 +6,18 @@ The runtime is prompt-only, so two kinds of test appear here:
   ``/opsx-plan`` command, ``opsx-orchestrator``, and
   ``opsx-split-materializer``. A missing paragraph is a missing feature.
 * pure positive/negative transition cases over ``split_fixture.py``. These
-  prove the normative eligibility, remap, freeze, binding, ledger, and
-  convergence rules; they do **not** prove live model behavior, which remains
+  prove the normative eligibility, remap, freeze, binding, ledger, and optional
+  split-decision rules; they do **not** prove live model behavior, which remains
   a contract regression until a real orchestrator run exercises it.
+
+Split machinery is optional and precise when used. The cases below therefore
+assert the exactness invariants and the two authority paths, never a split
+triggered by a size count or a corrective-round budget.
 """
 
 from __future__ import annotations
 
+import inspect
 import re
 import unittest
 from dataclasses import replace
@@ -38,7 +43,9 @@ def _text(path: Path) -> str:
 
 
 def _flat(text: str) -> str:
-    return " ".join(text.replace("**", "").replace("`", "").split())
+    return " ".join(
+        text.replace("**", "").replace("`", "").replace("*", "").split()
+    )
 
 
 def _section(text: str, heading: str, level: int = 2) -> str:
@@ -61,18 +68,21 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
         cls.command = _text(_PLAN_COMMAND)
         cls.flat_command = _flat(cls.command)
 
-    def test_reference_requires_sizing_before_implementation(self) -> None:
-        self.assertIn("### Size Before Implementation", self.reference)
+    def test_reference_requires_advisory_sizing_before_implementation(self) -> None:
         section = _section(self.reference, "Size Before Implementation", level=3)
         self.assertIn(
-            "before implementation, not after two failed corrective rounds",
+            "Record an advisory sizing observation before implementation",
             section,
         )
         self.assertIn(
-            "records this assessment before its implement dispatch",
+            "it is an observation, not a numeric score and not a split trigger.",
             section,
         )
-        self.assertIn("Do not rely on repeated cap_override entries", section)
+        self.assertIn(
+            "Never rely on repeated cap_override entries: there is no cap "
+            "override in this contract.",
+            section,
+        )
 
     def test_reference_documents_the_exact_frontmatter_shape(self) -> None:
         self.assertIn("split_authorizations:", self.reference)
@@ -89,10 +99,7 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
 
     def test_reference_defines_exact_and_model_level_semantics(self) -> None:
         section = _section(self.reference, "Split Authorizations", level=3)
-        self.assertIn(
-            "exact preauthorized named replacements",
-            section,
-        )
+        self.assertIn("exact preauthorized named replacements", section)
         self.assertIn(
             "adds no compiled-manifest key, and opsx-plan compile does not read it",
             section,
@@ -106,7 +113,7 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
             section,
         )
         self.assertIn(
-            "General autonomy, a reviewer verdict, a cap_override, and a "
+            "General autonomy, a reviewer verdict, a passing audit, and a "
             "supervisor role are not split authority",
             section,
         )
@@ -124,7 +131,10 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
             "depends on all children",
             section,
         )
-        self.assertIn("aggregate_exit proves the parent's original success parameters", section)
+        self.assertIn(
+            "aggregate_exit proves the parent's original success parameters",
+            section,
+        )
 
     def test_reference_forbids_tier_gate_human_and_archive_changes(self) -> None:
         section = _section(self.reference, "Split Authorizations", level=3)
@@ -144,37 +154,52 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
             section,
         )
 
-    def test_reference_documents_the_convergence_decision(self) -> None:
-        self.assertIn("### Split-or-Re-scope After Two Corrective Rounds", self.reference)
-        section = _section(
-            self.reference, "Split-or-Re-scope After Two Corrective Rounds", level=3
-        )
+    def test_reference_documents_fix_while_narrowing(self) -> None:
+        section = _section(self.reference, "Fix While Narrowing", level=3)
         for phrase in (
-            "Two corrective rounds are the default budget for one change",
-            "select the plan's exact split_authorizations entry when one exists",
-            "a split is permitted only where the plan's own split rules or plan "
-            "text permit an unpreauthorized split",
-            "opsx-split-materializer executes the structural split",
-            "Prefer split when a previously corrected blocker class has reopened",
-            "the blocker set is not shrinking across rounds",
-            "orthogonal to the parent's stated concern",
-            "There is no third corrective round, no bounded-continue option, no "
-            "operator convergence question, and no terminal stop on the round count",
-            "A proposed re-scope/authority decision — a split the plan does not "
-            "permit — is a recorded ledger artifact reported in the run, not a "
-            "decision request that ends it",
-            "Consumption is inherited by blocker class",
+            "A review that finds a blocking introduced_by_diff defect earns a "
+            "scoped corrective fix.",
+            "The initial review is not a fix round.",
+            "using stable blocker identities",
+            "Proper subset with closure evidence",
+            "No shrink, a new blocker, a renamed blocker, a split blocker, or a "
+            "downgraded blocker",
+            "The authorization is per change, recorded once, and never "
+            "inherited by a different change.",
+            "There is no cap_override, no numeric review or dispatch cap, and "
+            "no corrective-budget inheritance.",
             "Controller specs set the floor and a plan may tighten but never "
-            "loosen them",
+            "loosen them.",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, section)
 
-    def test_command_requires_sizing_and_exact_authorizations(self) -> None:
-        self.assertIn("Size each change for one implement-review-archive loop", self.flat_command)
+    def test_reference_keeps_sizing_advisory(self) -> None:
+        section = _section(self.reference, "One Feature, One Node", level=3)
+        self.assertIn("genuinely orthogonal capabilities", section)
+        self.assertIn(
+            "never a blocking gate",
+            section,
+        )
+        self.assertIn(
+            "When it is outside the range but the work is cohesive, keep one "
+            "node",
+            section,
+        )
+
+    def test_command_requires_advisory_sizing_and_exact_authorizations(self) -> None:
+        self.assertIn(
+            "Record an advisory sizing observation for each change before "
+            "writing it",
+            self.flat_command,
+        )
+        self.assertIn(
+            "These counts are observations, never gates.",
+            self.flat_command,
+        )
         self.assertIn(
             "Declare split_authorizations only when the plan preauthorizes an "
-            "exact named replacement for an oversized change",
+            "exact named replacement for genuinely orthogonal work",
             self.flat_command,
         )
         for phrase in (
@@ -221,81 +246,62 @@ class OrchestratorSplitContractTests(unittest.TestCase):
         cls.flat = _flat(cls.text)
 
     def test_sizing_precedes_implementation(self) -> None:
-        self.assertIn("## Sizing and split decisions", self.text)
-        section = _section(self.text, "Sizing and split decisions")
+        sizing = _section(self.text, "One feature, one node", level=3)
         self.assertIn(
-            "before the implement dispatch",
-            section,
+            "record an advisory sizing observation for every change before the "
+            "implement dispatch",
+            sizing,
         )
         self.assertIn(
-            "cannot plausibly fit one loop, or the plan contains an exact "
-            "split_authorizations entry",
-            section,
+            "Numeric sizing counts are advisory observations, not gates",
+            sizing,
+        )
+        warranted = _section(self.text, "When a split is warranted", level=3)
+        self.assertIn(
+            "select the plan's exact split_authorizations entry when one exists",
+            warranted,
         )
         self.assertIn(
-            "rather than spending the corrective allowance first",
-            section,
-        )
-        selection = _section(self.text, "Stage selection")
-        self.assertIn("4. Size —", selection)
-        self.assertIn(
-            "make the split-or-re-scope decision before implementation",
-            selection,
-        )
-        self.assertIn(
-            "An exact preauthorized replacement is selected here; a "
-            "plan-permitted unpreauthorized split is authored and materialized "
-            "here; otherwise narrow to the accepted surface and carry the "
+            "otherwise narrow the change to its accepted surface and carry the "
             "remainder forward.",
-            selection,
+            warranted,
         )
 
-    def test_two_round_convergence_is_explicit(self) -> None:
-        section = _section(self.text, "Sizing and split decisions")
+    def test_no_round_budget_and_split_stays_optional(self) -> None:
+        section = _section(self.text, "No convergence round budget", level=3)
+        self.assertIn("There is no two-round corrective budget", section)
         self.assertIn(
-            "After the second corrective round ends with a failing review, "
-            "record one explicit split-or-re-scope decision with its basis, and "
-            "do not grant a third corrective round:",
-            section,
+            "no split-or-re-scope decision keyed to a round count", section
         )
-        for phrase in (
-            "a blocker class that an earlier corrective round claimed to close "
-            "has reopened",
-            "the blocking set is not shrinking across rounds",
-            "orthogonal to the change's stated concern",
-            "opsx-split-materializer is the sole executor of every structural split",
-            "split only where the plan's own split rules or plan text permit an "
-            "unpreauthorized split",
-            "Where the plan reserves split approval to the operator, do not split "
-            "autonomously: honor the plan's declared checkpoint, or re-scope and "
-            "carry forward.",
-            "A child of a split SHALL inherit the parent's corrective-round "
-            "consumption by blocker class",
-            "There is no operator-authorization path for internal convergence",
-            "A third-round cap_override is refused even when MAX_DISPATCHES has "
-            "headroom, and a dispatch, repair, or audit override never authorizes "
-            "a corrective round.",
-            "A proposed re-scope/authority decision is a recorded ledger artifact",
-        ):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, section)
+        self.assertIn("no numeric review or dispatch cap", section)
+        self.assertIn(
+            "Review convergence is governed by Fix while narrowing", section
+        )
+        self.assertIn(
+            "The only runaway guard is the optional wall-clock BUDGET", section
+        )
 
     def test_general_autonomy_is_not_split_authority(self) -> None:
-        self.assertIn("General autonomy is not split authority", self.flat)
-        section = _section(self.text, "Preauthorized split replacement")
+        section = _section(self.text, "When a split is warranted", level=3)
         self.assertIn(
-            "General autonomy, a cap_override, a reviewer verdict, a passing "
-            "audit, and a supervisor role are not authority for a split",
+            "A reviewer verdict, general autonomy, or a passing audit is not "
+            "split authority.",
             section,
         )
         self.assertIn(
+            "Do not stop the run for an unauthorized split, and do not ask the "
+            "operator to authorize one.",
+            section,
+        )
+        section = _section(self.text, "Optional split replacement")
+        self.assertIn(
             "A vague instruction such as \"split this if it gets hard\" "
-            "authorizes nothing",
+            "authorizes nothing.",
             section,
         )
 
     def test_exact_authorization_and_no_conditional_dag(self) -> None:
-        section = _section(self.text, "Preauthorized split replacement")
+        section = _section(self.text, "Optional split replacement")
         self.assertIn(
             "model-level plan revision, not a conditional manifest node",
             section,
@@ -304,16 +310,16 @@ class OrchestratorSplitContractTests(unittest.TestCase):
             "tracked plan is revised to contain only the chosen nodes",
             section,
         )
+        self.assertIn("An unlisted child slug", section)
+        self.assertIn("a missing or duplicated obligation", section)
         self.assertIn(
-            "No conditional DAG format and no auto-compilation of prose is "
-            "introduced",
+            "An authorization-free split is never available when the plan is "
+            "silent.",
             section,
         )
-        self.assertIn("unlisted child slug", section)
-        self.assertIn("no orphan and no duplicated obligation", section)
 
     def test_eligibility_protects_tier_gates_human_boundary_and_history(self) -> None:
-        section = _section(self.text, "Preauthorized split replacement")
+        section = _section(self.text, "Optional split replacement")
         for phrase in (
             "the parent is in the plan and is not in the resolved human-gate set",
             "the parent is unaccepted: it is not archived",
@@ -329,96 +335,84 @@ class OrchestratorSplitContractTests(unittest.TestCase):
                 self.assertIn(phrase, section)
 
     def test_dependencies_and_aggregate_exit_are_preserved(self) -> None:
-        section = _section(self.text, "Preauthorized split replacement")
+        section = _section(self.text, "Optional split replacement")
+        self.assertIn("dependency remap", section)
+        self.assertIn("the aggregate exit", section)
+        materializer = _flat(_text(_MATERIALIZER))
         self.assertIn(
             "every parent predecessor remains a prerequisite of each child that "
-            "needs it, and no child depends on the parent",
-            section,
+            "needs it, no child depends on the parent, every existing successor "
+            "depends on all children",
+            materializer,
         )
         self.assertIn(
-            "every existing successor of the parent depends on all children",
-            section,
-        )
-        self.assertIn(
-            "the aggregate exit proves the parent's original success parameters "
-            "after the last child archives",
-            section,
+            "aggregate_exit proves the parent's original success parameters",
+            _flat(_text(_PLAN_AUTHORING)),
         )
 
     def test_freeze_and_named_materialization_are_required(self) -> None:
-        section = _section(self.text, "Preauthorized split replacement")
+        section = _section(self.text, "Optional split replacement")
         self.assertIn(
             "A dirty candidate is never moved before it can be restored",
             section,
         )
         self.assertIn(
-            "record a restorable donor freeze with the donor identity, source "
-            "and evidence hashes, and blob or copy lineage before any rehome",
+            "record a restorable donor freeze before any rehome",
             section,
         )
         self.assertIn("opsx-split-materializer", section)
         self.assertIn(
-            "never run it concurrently with the change writer, implementer, "
-            "archiver, or hygiene writer",
+            "you never run it concurrently with another writer",
             section,
         )
         self.assertIn(
-            "If the materializer is unavailable and no named supervision "
-            "capability declares the split action",
-            section,
-        )
-        self.assertIn(
-            "do not substitute opsx-repo-hygiene, opsx-implementer, or an "
-            "installed model's generic edit ability",
+            "If the materializer is unavailable, record "
+            "split-blocked-no-authorized-materializer",
             section,
         )
 
     def test_no_child_starts_before_a_clean_bound_revision(self) -> None:
-        section = _section(self.text, "Preauthorized split replacement")
+        section = _section(self.text, "Optional split replacement")
         self.assertIn(
             "Do not dispatch any child until the selected plan revision is "
             "clean, committed at HEAD, contains only the chosen nodes, and its "
-            "compiled graph and hash are verified and bound in the ledger",
+            "compiled graph and hash are verified",
             section,
         )
 
-    def test_ledger_resume_and_drift_fail_closed(self) -> None:
-        section = _section(self.text, "Preauthorized split replacement")
-        self.assertIn("selected → frozen → materialized → bound", section)
-        self.assertIn("At most one non-terminal split exists per parent", section)
+    def test_ledger_idempotence_and_drift_fail_closed(self) -> None:
+        materializer = _flat(_text(_MATERIALIZER))
         self.assertIn(
-            "A bound record with the same selected plan hash is a no-op",
-            section,
+            "Re-dispatching the same SPLIT_ID is the same selection, not a new "
+            "one",
+            materializer,
+        )
+        self.assertIn("resume from the recorded state", materializer)
+        self.assertIn(
+            "Never create a second parent replacement, a duplicate child, a "
+            "duplicate freeze manifest, or a second commit for one SPLIT_ID.",
+            materializer,
         )
         self.assertIn(
-            "A selected, frozen, or materialized record resumes at the earliest "
-            "incomplete state only after revalidating its captured hashes",
-            section,
+            "a plan-hash drift is a rejection", materializer
         )
-        self.assertIn(
-            "Parent, child, or plan-hash mismatch is plan drift: fail closed",
-            section,
-        )
-        self.assertIn(
-            "An active or archived child-slug collision, an unlisted child, or "
-            "an unmet prerequisite change is refused",
-            section,
-        )
+        self.assertIn("ledger-idempotence", materializer)
 
-    def test_proposed_decision_replaces_a_raw_count_stop(self) -> None:
-        section = _section(self.text, "Preauthorized split replacement")
+    def test_split_failure_records_a_proposed_decision_not_a_stop(self) -> None:
+        section = _section(self.text, "When the split cannot proceed", level=3)
         self.assertIn(
-            "record a concrete proposed re-scope/authority decision in the ledger",
+            "record a concrete proposed re-scope/authority decision in the "
+            "ledger",
             section,
         )
         self.assertIn(
-            "Do not stop on the raw round count, do not edit the plan yourself, "
-            "and do not dispatch child work from an unbound revision.",
+            "Do not stop, do not edit the plan yourself, and do not dispatch "
+            "child work from an unbound revision.",
             section,
         )
         self.assertIn(
-            "Narrow or carry forward as the plan permits, and let independent "
-            "work that is already authorized by the plan continue.",
+            "Narrow or carry forward and let independent authorized work "
+            "continue.",
             section,
         )
 
@@ -468,20 +462,17 @@ class MaterializerContractTests(unittest.TestCase):
         for phrase in (
             "SPLIT_AUTHORITY — exact or plan-permitted (required)",
             "AUTHORITY_CITATION — the verbatim plan rule or plan text that "
-            "permits an unpreauthorized split, required when SPLIT_AUTHORITY is "
-            "plan-permitted and none otherwise",
-            "Two authority paths exist, and you execute either one under the same "
-            "discipline",
+            "permits an unpreauthorized split",
+            "Two authority paths exist, and you execute either one under the "
+            "same discipline",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.flat)
         orchestrator = _flat(_text(_ORCHESTRATOR))
         for phrase in (
-            "with the selected replacement's authority and fields: SPLIT_ID, "
-            "RUN_ID, SPLIT_AUTHORITY, AUTHORITY_CITATION",
-            "opsx-split-materializer: SPLIT_ID, RUN_ID, SPLIT_AUTHORITY, "
-            "AUTHORITY_CITATION",
-            "AUTHORITY_CITATION is the verbatim plan rule or text that permits it",
+            "SPLIT_AUTHORITY, AUTHORITY_CITATION",
+            "A plan-permitted unpreauthorized split carries no exact "
+            "authorization entry",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, orchestrator)
@@ -505,8 +496,8 @@ class MaterializerContractTests(unittest.TestCase):
         for phrase in (
             "Never archive, spec-sync, or mark accepted the original parent",
             "Never edit an archived change, archived delta, or synced spec",
-            "Never change acceptance, phase tier, human_gates, pause_before intent, "
-            "trust/privacy posture, or acceptance policy",
+            "Never change acceptance, phase tier, human_gates, pause_before "
+            "intent, trust/privacy posture, or acceptance policy",
             "Never reuse the parent's checked tasks as child acceptance",
             "Never push, create a remote branch, open a pull request, or merge",
         ):
@@ -978,174 +969,91 @@ class SplitEligibilityTransitionTests(unittest.TestCase):
         )
 
 
-class ConvergenceDecisionTests(unittest.TestCase):
-    """Split-or-re-scope never becomes a third round or a raw-count stop."""
+class OptionalSplitDecisionTests(unittest.TestCase):
+    """A split is never a numeric fallback and never an inherited budget."""
 
-    def test_before_two_rounds_continues(self) -> None:
-        decision = fx.decide_convergence(fx.ConvergenceFacts(corrective_rounds=1))
-        self.assertEqual(decision.kind, "continue")
-        self.assertIn("within-planning-allowance", decision.reasons)
+    def test_a_cohesive_change_keeps_one_node(self) -> None:
+        decision = fx.decide_split(fx.SplitDemand())
+        self.assertEqual(decision.kind, "keep-one-node")
+        self.assertIn("cohesive-one-node", decision.reasons)
 
-    def test_reopened_non_shrinking_and_orthogonal_prefer_split(self) -> None:
-        cases = (
-            fx.ConvergenceFacts(
-                corrective_rounds=2,
-                reopened_blocker_class=True,
-                authorization_available=True,
-            ),
-            fx.ConvergenceFacts(
-                corrective_rounds=2,
-                blocker_counts=(3, 3),
-                authorization_available=True,
-            ),
-            fx.ConvergenceFacts(
-                corrective_rounds=2,
-                orthogonal_work=True,
-                authorization_available=True,
-            ),
+    def test_only_orthogonality_or_independent_delivery_indicates_a_split(self) -> None:
+        self.assertTrue(
+            fx.decide_split(fx.SplitDemand(orthogonal_capabilities=True)).kind
+            != "keep-one-node"
         )
-        for facts in cases:
-            with self.subTest(facts=facts):
-                self.assertEqual(fx.decide_convergence(facts).kind, "split")
-
-    def test_a_third_corrective_round_is_refused(self) -> None:
-        # No fact — including remaining MAX_DISPATCHES headroom or a shrinking
-        # blocker set — produces a third round or a bounded continuation.
-        cases = (
-            fx.ConvergenceFacts(corrective_rounds=2, blocker_counts=(3, 1)),
-            fx.ConvergenceFacts(
-                corrective_rounds=2,
-                reopened_blocker_class=True,
-                authorization_available=True,
-            ),
-            fx.ConvergenceFacts(
-                corrective_rounds=3,
-                blocker_counts=(1, 1),
-                orthogonal_work=True,
-            ),
+        self.assertTrue(
+            fx.decide_split(fx.SplitDemand(independent_delivery=True)).kind
+            != "keep-one-node"
         )
-        for facts in cases:
-            with self.subTest(facts=facts):
-                decision = fx.decide_convergence(facts)
-                self.assertIn(decision.kind, ("split", "rescope", "carry-forward"))
-                self.assertNotIn(
-                    decision.kind, ("continue",) + fx.RETIRED_CONVERGENCE_KINDS
-                )
-                self.assertTrue(decision.independent_work_may_continue)
-        self.assertEqual(
-            set(fx.CONVERGENCE_DECISION_KINDS),
-            {"continue", "split", "rescope", "carry-forward"},
-        )
-        for retired in fx.RETIRED_CONVERGENCE_KINDS:
-            with self.subTest(retired=retired):
-                self.assertNotIn(retired, fx.CONVERGENCE_DECISION_KINDS)
 
-    def test_a_plan_permitted_unpreauthorized_split_is_authored_then_materialized(
-        self,
-    ) -> None:
-        decision = fx.decide_convergence(
-            fx.ConvergenceFacts(
-                corrective_rounds=2,
-                reopened_blocker_class=True,
-                plan_permits_unpreauthorized_split=True,
+    def test_exact_authorization_splits(self) -> None:
+        decision = fx.decide_split(
+            fx.SplitDemand(
+                orthogonal_capabilities=True,
+                exact_authorization=True,
             )
         )
         self.assertEqual(decision.kind, "split")
-        self.assertIn("plan-permitted-split", decision.reasons)
-        self.assertIn("change-writer-authors-child-set", decision.reasons)
-        self.assertIn("materializer-executes-split", decision.reasons)
+        self.assertIn("exact-authorization-selected", decision.reasons)
 
-    def test_a_plan_reserved_split_approval_is_honored(self) -> None:
-        decision = fx.decide_convergence(
-            fx.ConvergenceFacts(
-                corrective_rounds=2,
-                reopened_blocker_class=True,
+    def test_plan_permitted_split_requires_a_verbatim_citation(self) -> None:
+        missing = fx.decide_split(
+            fx.SplitDemand(
+                orthogonal_capabilities=True,
                 plan_permits_unpreauthorized_split=True,
+            )
+        )
+        self.assertEqual(missing.kind, "carry-forward")
+        self.assertIn("missing-authority-citation", missing.reasons)
+
+        cited = fx.decide_split(
+            fx.SplitDemand(
+                orthogonal_capabilities=True,
+                plan_permits_unpreauthorized_split=True,
+                authority_citation="Split unrelated capabilities when needed.",
+            )
+        )
+        self.assertEqual(cited.kind, "split")
+        self.assertIn("plan-permitted-split", cited.reasons)
+        self.assertIn("change-writer-authors-child-set", cited.reasons)
+        self.assertIn("materializer-executes-split", cited.reasons)
+
+    def test_a_plan_reserved_checkpoint_is_honored(self) -> None:
+        decision = fx.decide_split(
+            fx.SplitDemand(
+                orthogonal_capabilities=True,
+                exact_authorization=True,
                 plan_reserves_split_approval=True,
             )
         )
-        self.assertEqual(decision.kind, "rescope")
+        self.assertEqual(decision.kind, "carry-forward")
         self.assertIn("plan-reserves-split-approval", decision.reasons)
-        self.assertIn("honor-plan-checkpoint", decision.reasons)
 
-    def test_a_split_child_inherits_consumed_rounds_by_blocker_class(self) -> None:
-        inherited = fx.ConvergenceFacts(
-            corrective_rounds=0,
-            reopened_blocker_class=True,
-            authorization_available=True,
-            inherited_rounds_by_blocker_class=(("error-envelope", 2),),
-        )
-        # The inherited class has no allowance; a class new to the child keeps
-        # its full own budget.
-        self.assertEqual(fx.remaining_allowance(inherited, "error-envelope"), 0)
-        self.assertEqual(
-            fx.remaining_allowance(inherited, "cache-invariant"),
-            fx.CORRECTIVE_ROUND_BUDGET,
-        )
-        # Inheritance is per blocker class, not per child: an exhausted class
-        # no current finding names does not move the child to the decision.
-        self.assertEqual(
-            fx.decide_convergence(
-                replace(
-                    inherited,
-                    blocker_counts=(1, 1),
-                    blocking_blocker_classes=("cache-invariant",),
-                )
-            ).kind,
-            "continue",
-        )
-        # A finding of the exhausted inherited class does reach the decision.
-        exhausted = fx.decide_convergence(
-            replace(inherited, blocking_blocker_classes=("error-envelope",))
-        )
-        self.assertIn(exhausted.kind, ("split", "rescope", "carry-forward"))
-        self.assertIn("blocker-class-allowance-exhausted", exhausted.reasons)
-        self.assertTrue(exhausted.independent_work_may_continue)
-
-        # Half-consumed inheritance still has one round, and a child corrective
-        # round on that class consumes it.
-        partial = replace(
-            inherited,
-            inherited_rounds_by_blocker_class=(("error-envelope", 1),),
-        )
-        self.assertEqual(fx.remaining_allowance(partial, "error-envelope"), 1)
-        self.assertEqual(
-            fx.decide_convergence(
-                replace(partial, blocking_blocker_classes=("error-envelope",))
-            ).kind,
-            "continue",
-        )
-        spent = replace(
-            partial,
-            corrective_rounds=1,
-            consumed_rounds_by_blocker_class=(("error-envelope", 1),),
-            blocking_blocker_classes=("error-envelope",),
-        )
-        self.assertEqual(fx.remaining_allowance(spent, "error-envelope"), 0)
-        # The spent round did not touch the budget of a class new to the child.
-        self.assertEqual(
-            fx.remaining_allowance(spent, "cache-invariant"),
-            fx.CORRECTIVE_ROUND_BUDGET,
-        )
-        self.assertIn(
-            fx.decide_convergence(spent).kind,
-            ("split", "rescope", "carry-forward"),
-        )
-        # A finding of the new class still earns its round in the same child.
-        self.assertEqual(
-            fx.decide_convergence(
-                replace(spent, blocking_blocker_classes=("cache-invariant",))
-            ).kind,
-            "continue",
-        )
-
-    def test_a_proposal_is_recorded_while_independent_work_continues(self) -> None:
-        decision = fx.decide_convergence(
-            fx.ConvergenceFacts(
-                corrective_rounds=2,
-                reopened_blocker_class=True,
+    def test_an_unavailable_materializer_is_a_proposal_not_a_split(self) -> None:
+        decision = fx.decide_split(
+            fx.SplitDemand(
+                independent_delivery=True,
+                exact_authorization=True,
+                materializer_available=False,
             )
         )
+        self.assertEqual(decision.kind, "carry-forward")
+        self.assertIn("no-authorized-materializer", decision.reasons)
+        self.assertIsNotNone(decision.proposal_reason)
+
+        allowed = fx.decide_split(
+            fx.SplitDemand(
+                independent_delivery=True,
+                exact_authorization=True,
+                materializer_available=False,
+                named_supervision_declared=True,
+            )
+        )
+        self.assertEqual(allowed.kind, "split")
+
+    def test_an_unauthorized_indicated_split_is_recorded_and_continues(self) -> None:
+        decision = fx.decide_split(fx.SplitDemand(orthogonal_capabilities=True))
         self.assertEqual(decision.kind, "carry-forward")
         self.assertIn("proposed-decision-recorded", decision.reasons)
         self.assertIsNotNone(decision.proposal_reason)
@@ -1153,6 +1061,30 @@ class ConvergenceDecisionTests(unittest.TestCase):
             "exact split_authorizations entry", decision.proposal_reason or ""
         )
         self.assertTrue(decision.independent_work_may_continue)
+
+    def test_the_model_has_no_round_budget_or_inheritance(self) -> None:
+        parameters = inspect.signature(fx.decide_split).parameters
+        for retired in ("rounds", "budget", "cap", "inherited_rounds"):
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, parameters)
+        for retired_attr in (
+            "CORRECTIVE_ROUND_BUDGET",
+            "ConvergenceFacts",
+            "remaining_allowance",
+            "decide_convergence",
+        ):
+            with self.subTest(retired_attr=retired_attr):
+                self.assertFalse(hasattr(fx, retired_attr))
+        self.assertEqual(
+            set(fx.SPLIT_DECISIONS),
+            {"keep-one-node", "split", "carry-forward"},
+        )
+        for retired in fx.RETIRED_SPLIT_KINDS:
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, fx.SPLIT_DECISIONS)
+
+    def test_there_are_exactly_two_authority_paths(self) -> None:
+        self.assertEqual(set(fx.SPLIT_AUTHORITY_PATHS), {"exact", "plan-permitted"})
 
 
 if __name__ == "__main__":

@@ -35,35 +35,39 @@ Entry rules:
 - Do not edit the plan to record a run-level gate decision. An explicit
   `HUMAN_GATES` value passed to a model-level run replaces the frontmatter
   list for that run and is a runtime input, not an authoring edit.
-- Size each change for one implement-review-archive loop before implementation,
-  and record the sizing basis in the change's scope/success parameters. Do not
-  leave an oversized change for corrective rounds to discover.
-- Apply the maximum-surface heuristic to every change before writing it: at most
+- Record an **advisory** sizing observation for each change before writing it: an
+  approximate named-surface count, pages/endpoints/routes, acceptance scenarios,
+  tasks, and expected production diff. These counts are observations, never
+  gates. One cohesive feature is one node by default; split only when the work is
+  genuinely orthogonal (two unrelated capabilities) or must be delivered as
+  independent deploy/rollback units. A large cohesive change does not split
+  merely because it crosses a numeric threshold. Do not leave a genuinely
+  oversized, non-cohesive change for corrective rounds to discover.
+- Apply the advisory surface heuristic to every change before writing it: around
   3 named surfaces (one primary plus at most two supporting), 3
-  pages/endpoints/routes, 5 acceptance scenarios, 12 tasks, and 400 expected
-  production changed lines (additions + deletions), excluding tests, fixtures,
-  and docs. A named surface is a distinct externally observable contract — an
-  API endpoint group, a CLI command group, a page/UI route, a freshness or
-  persistence contract, an error taxonomy, or a cache layer — and a page that
-  adds an API endpoint counts as both. Split a change before writing it when it
-  spans API + CLI + page + freshness + error taxonomy, or three or more named
-  surfaces. That rule is independent of the numeric limits and has no review
-  override; a recorded numeric exception does not waive it either. The split
-  checkpoint is the default response to an oversized change, never another
-  review override.
-- Record the five-dimension surface assessment for every change in its scope and
-  success parameters, and enumerate its error taxonomy, scope and registry
-  cases, cache invariants, parity checks, and guards before writing the
-  proposal, design, tasks, and spec deltas. The enumeration is the change's
-  accepted surface: its acceptance scenarios and tasks cover only what it names.
+  pages/endpoints/routes, 5 acceptance scenarios, 12 tasks, and around 1000
+  expected production changed lines (additions + deletions), excluding tests,
+  fixtures, and docs. A named surface is a distinct externally observable
+  contract — an API endpoint group, a CLI command group, a page/UI route, a
+  freshness or persistence contract, an error taxonomy, or a cache layer — and a
+  page that adds an API endpoint counts as both. Exceeding one is a signal to
+  examine cohesion, not an automatic split. Optional split machinery remains
+  precise when used and is never required for an ordinary single change.
+- Enumerate each change's error taxonomy, scope and registry cases, cache
+  invariants, parity checks, and guards before writing the proposal, design,
+  tasks, and spec deltas. The enumeration is the change's accepted surface: its
+  acceptance scenarios and tasks cover only what it names.
 - Declare `split_authorizations` only when the plan preauthorizes an exact named
-  replacement for an oversized change. Every entry must name one exact parent,
-  two or more exact child slugs, each child's dependencies, an obligation map
-  assigning every parent obligation to exactly one child, and an aggregate exit
-  proving the parent's original success parameters after all children archive.
-  Child slugs must not collide with active or archived changes, and the split
-  must leave the phase, acceptance tier, gates, and human boundary unchanged.
-  Omit the field when no exact replacement is authorized.
+  replacement for genuinely orthogonal work. Every entry must name one exact
+  parent, two or more exact child slugs, each child's dependencies, an obligation
+  map assigning every parent obligation to exactly one child, and an aggregate
+  exit proving the parent's original success parameters after all children
+  archive. Child slugs must not collide with active or archived changes, and the
+  split must leave the phase, acceptance tier, gates, and human boundary
+  unchanged. Omit the field when no exact replacement is authorized.
+- A `### Change:` node MAY declare an optional `**Acceptance:**` override
+  (`poc`, `phase`, or `release`) to replace the plan default for that node only.
+  A `poc` node inside a `phase` plan is valid; it never lowers a mandatory gate.
 - `split_authorizations` is model-level plan data read by
   `opsx-orchestrator`. It adds no compiled-manifest key, `opsx-plan compile`
   does not read it, and it must not be expressed as conditional prose or a
@@ -105,17 +109,16 @@ Self-verification before the final response:
 1. Re-scan every `**Depends on:**` paragraph against the compile convention
    in the plan-authoring reference. Confirm no unintended backticked slug
    or `Phase N` reference appears in any of them.
-2. Verify every change against the maximum-surface heuristic: named surfaces,
+2. Verify each change's advisory sizing observation is recorded (named surfaces,
    pages/endpoints/routes, acceptance scenarios, tasks, and expected production
-   diff. Confirm the five-dimension assessment is recorded for each change,
-   that no change spans API + CLI + page + freshness + error taxonomy or three
-   or more named surfaces without a split, and that each change's acceptance
-   scenarios and tasks cover only its enumerated error taxonomy, scope and
-   registry cases, cache invariants, parity checks, and guards. Split or narrow
-   an oversized change before reporting the plan as complete.
+   diff) and that each change's acceptance scenarios and tasks cover only its
+   enumerated error taxonomy, scope and registry cases, cache invariants, parity
+   checks, and guards. A large cohesive change stays one node; propose a split
+   only when the work is genuinely orthogonal or must roll back independently.
 3. Confirm the frontmatter declares `acceptance` and that it matches the
-   plan's stated gates: `poc` for a bounded proof of concept, `phase` for
-   phase-gated delivery, `release` for release qualification.
+   plan's stated gates: `poc` (the default) for a bounded proof of concept,
+   `phase` for phase-gated delivery, `release` for release qualification. Any
+   per-node `**Acceptance:**` override applies to that node only.
 4. Verify every `human_gates` entry against the document: each slug must match
    a `### Change:` heading exactly. A slug that matches no heading is an
    authoring defect — fix the entry or drop the gate before reporting the plan
@@ -134,17 +137,16 @@ Self-verification before the final response:
 Final response requirements:
 
 - Do not repeat the document body.
-- Report the recorded five-dimension surface assessment for each change, and
-  every change that was split, narrowed, or proposed for re-scope with the
-  surface that prompted it. Report that no change needed a split, narrowing, or
-  re-scope proposal when that is the case; never omit the assessment or the
-  decision.
-- Report: the output path, the declared `acceptance` tier, phase and change
-  counts, proposed capabilities, the declared `human_gates` (or that the plan
-  declares none), the declared `split_authorizations` (or that the plan
-  declares none), the compile self-check result (or that it was unavailable),
-  and the suggested manual `pause_before` gates from the document's
-  `## Suggested Manual Gates` section.
+- Report the recorded advisory sizing observation for each change, and any
+  change it proposed for a split (with the orthogonal capability or independent
+  deploy/rollback unit that prompted it). Report that no change needed a split
+  when that is the case; never omit the observation.
+- Report: the output path, the declared `acceptance` tier, any per-node
+  `**Acceptance:**` overrides, phase and change counts, proposed capabilities,
+  the declared `human_gates` (or that the plan declares none), the declared
+  `split_authorizations` (or that the plan declares none), the compile
+  self-check result (or that it was unavailable), and the suggested manual
+  `pause_before` gates from the document's `## Suggested Manual Gates` section.
 - If compile self-checking was unavailable, explicitly say the markdown was
   authored but not compiled.
 - Remind the operator to review the compiled DAG with

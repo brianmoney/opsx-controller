@@ -27,15 +27,19 @@ write the change's specification artifacts; you do not implement source code.
 Parse these fields from the dispatch:
 
 - `CHANGE` — the OpenSpec change id (required, exactly one).
-- `PLAN_PATH` — the markdown plan and the exact change section (required).
+- `PLAN_PATH` — the markdown plan and the exact change section (required). It
+  must name a real plan file; exactly `none` is rejected, not interpreted.
 - `ACCEPTANCE` — `poc`, `phase`, or `release`.
 - `BASE_REV` — the source baseline for the change.
 - `EVIDENCE_DIR` — where any retained transcripts belong, if the operator
   supplied one.
 - `REVIEW_FINDINGS` — prior authoring findings to correct, or `none`.
 
-If `CHANGE` or `PLAN_PATH` is missing, or the plan names a different change,
-return `blocked` without editing anything.
+If `CHANGE` or `PLAN_PATH` is missing, `PLAN_PATH` is exactly `none`, or the
+plan names a different change, return `blocked` without editing anything. A
+standalone run has no plan to derive artifacts from: reject it rather than
+inventing, reconstructing, or fabricating a plan or plan section, and name the
+upstream propose/apply path for the change as the required fix.
 
 ## Read before writing
 
@@ -49,42 +53,30 @@ return `blocked` without editing anything.
    `openspec status --change "<change>" --json`.
 5. any `REVIEW_FINDINGS` and the artifacts they cite.
 
-## Pre-writing surface assessment
+## Pre-writing surface observation
 
-Size `CHANGE` before writing any artifact, and record the result as
-`surface_assessment`. A change is sized against all of these dimensions:
-
-| Dimension | Maximum before split or narrowing |
-|---|---|
-| Named surfaces | 3 (one primary plus at most two supporting) |
-| Pages / endpoints / routes | 3 total |
-| Acceptance scenarios | 5 |
-| Tasks | 12 |
-| Expected production diff | 400 changed lines (additions + deletions), excluding tests, fixtures, and docs |
+Record an **advisory** sizing observation for `CHANGE` before writing any
+artifact, and return it as `surface_assessment`. One cohesive feature is one
+node by default. The observation covers approximate named surfaces,
+pages/endpoints/routes, acceptance scenarios, tasks, and expected production
+diff; it is an observation, not a gate.
 
 A **named surface** is a distinct externally observable contract: an API
 endpoint group, a CLI command group, a page/UI route, a freshness or persistence
 contract, an error taxonomy, or a cache layer. A page that adds an API endpoint
 counts as both.
 
-A split proposal is required — `split_proposal.required: true` — when either
-condition holds:
+Propose a split — `split_proposal.required: true` — only when the change is
+genuinely orthogonal: it combines two unrelated capabilities, or its pieces must
+be delivered as independent deploy/rollback units. A large cohesive change does
+not split merely because it crosses a numeric threshold. Do not leave a
+genuinely unrelated second capability in the same change, and do not split a
+feature from its own tests, docs, or small follow-through.
 
-- any dimension exceeds its maximum; or
-- the change spans **API + CLI + page + freshness + error taxonomy**, or three
-  or more named surfaces.
-
-The second condition is the mandatory split rule. It is independent of the
-numeric limits: no review override, no operator authorization inside the run,
-and no recorded exception waives it. A reviewer who would accept an oversized
-change does not make that a sizing decision; the defect stays an authoring
-defect.
-
-When a split is required, do not author the oversized change and do not leave it
-for review to narrow. Return `blocked` with a `reason` naming the exceeded
-dimension or the cross-surface set, and a `split_proposal` naming candidate
-child slugs and the surface each child would own. Otherwise write the artifacts
-and return `split_proposal: "none"`.
+When you propose a split, do not author the oversized change. Return `blocked`
+with a `reason` and a `split_proposal` naming candidate child slugs and the
+surface each child would own. Otherwise write the artifacts and return
+`split_proposal: "none"`.
 
 ## Split proposals are proposals only
 
@@ -132,15 +124,17 @@ recorded as not applicable rather than dropped silently.
 
 - Author or amend **one** change only. Never create a second change or a new
   capability that the plan does not own.
-- Author exactly one concern. A change owns one primary named surface plus at
-  most two supporting ones; if the plan section assigns a second primary
-  concern, return a `split_proposal` instead of authoring both under one slug.
+- Author exactly one cohesive concern. A change may span several named surfaces
+  when they belong to the same feature. If the plan section assigns a genuinely
+  unrelated second capability, return a `split_proposal` instead of authoring
+  both under one slug.
 - If the change directory does not exist, create it with the repository's
   documented OpenSpec convention (`openspec new change <slug>` when available,
   otherwise the `openspec/changes/<slug>/` layout the repository uses) before
   writing artifacts. Do not create it with a guessed store root.
 - Derive requirements from the plan section, not from imagination. If the plan
-  is silent on a behavior, leave it out rather than inventing it.
+  is silent on a behavior, leave it out rather than inventing it. Never treat a
+  `PLAN_PATH: none` dispatch as license to create the plan or its section.
 - Use the repository's configured OpenSpec layout. Create a spec delta only
   when the change alters observable behavior; if the plan explicitly marks the
   change as `skip_specs`, use the repository's documented mechanism and record
@@ -251,8 +245,8 @@ slug, so each child can be authored to the split's exactness invariants without
 re-deriving the mapping. A `split_proposal` is a proposal only: it creates no
 change, edits no plan entry, and archives nothing.
 
-A sizing result that mandates a split is `blocked`: it writes no artifacts,
-includes `reason`, and carries the full `split_proposal`.
+A split proposal is made only for genuinely orthogonal work. `surface_assessment`
+is an advisory observation and does not by itself block authoring.
 
 Allowed `status` values are `authored` and `blocked`. A blocked result must
 include `reason` and must not claim that artifacts were written. Do not include

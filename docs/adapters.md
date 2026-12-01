@@ -130,71 +130,66 @@ What it contains:
   reported as a hardening note, not treated as a run-blocking defect.
 - `adapters/opencode/agents/opsx-orchestrator.md`: plan-level conductor agent
   (`mode: all`, `edit: deny`, `bash: deny`, `task: allow`). It reads a markdown
-  plan directly, drives changes in dependency order, and dispatches the change
-  writer, implementer, a fresh reviewer, and the archiver. It then runs the
-  mandatory Phase Transition Gate before selecting the next change. It holds no
-  durable state of its own; the run ledger is maintained by delegated writers.
-  It drives every change outside the resolved human-gate set autonomously —
-  authoring, corrective rounds, evidence disposition, local commits, and intake
-  — records each decision with its basis, and does not ask for an internal
-  repository, evidence, commit, or intake decision. Convergence is bounded:
-  corrective rounds default to two per change, every finding is classified
-  `introduced_by_diff` / `adjacent_scope` / `pre_existing` before another round,
-  and after the second failing review the orchestrator records a
-  split-or-re-scope-or-carry-forward decision instead of granting a third round
-  or a `cap_override`. Each change is sized before implementation, and the first
-  review is full-scope and doubles as a split checkpoint when its blocking set
-  is broad or spans multiple named surfaces. Each stage records tokens and an
-  honest `cost_status`; a stale idle marker with a live in-flight child is
-  recorded and not treated as an interruption; bookkeeping is one batched
-  ledger-writer dispatch per stage; and an operator attestation of quiescence,
-  authority, or a gate is authoritative for the subject it names. Controller
-  specs set the floor: a plan may tighten a budget, surface limit, gate, or
-  evidence bar, but never loosen one. The run's stop list is the
-  optional `human_gates` plan-frontmatter list of exact change slugs, resolved
-  as explicit `HUMAN_GATES` input first, then frontmatter, then empty; an
-  explicit value replaces the frontmatter list, and an unknown slug fails
-  preflight. `human_gates` is a model-level plan field, distinct from the
-  compiled-manifest `pause_before` gate consumed by `opsx-plan` / `opsx-run`;
-  neither substitutes for the other.
+  plan directly or drives a standalone change, drives changes in dependency
+  order, and dispatches the change writer, implementer, a fresh reviewer, and
+  the archiver. It then verifies the handoff before selecting the next change.
+  It holds no durable state of its own; the run ledger is maintained by
+  delegated writers. It drives every change outside the resolved human-gate set
+  autonomously — authoring, scoped fixes, evidence disposition, local commits,
+  and intake — records each decision with its basis, and does not ask for an
+  internal repository, evidence, commit, or intake decision. One cohesive
+  feature is one node by default; sizing is an advisory observation, and a split
+  is optional and only for genuinely orthogonal work. Every finding is
+  classified `introduced_by_diff` / `adjacent_scope` / `pre_existing` before
+  another fix, and convergence is **fix while narrowing**: continue only when
+  the current blocking set is a proper subset of the previous set with closure
+  evidence; an empty set archives, and a new, renamed, split, or downgraded
+  blocker stops with residual plus operator options. There is no `cap_override`,
+  no numeric review or dispatch cap, and no corrective-budget inheritance. The
+  ledger records six fields per row (change, stage, dispatch, gate result,
+  evidence path, next action); evidence is paths, git objects, commands, exits,
+  and counts; an idle marker does not interrupt a live in-flight child; and an
+  operator statement that affects a decision is quoted once. The run's stop list
+  is the optional `human_gates` plan-frontmatter list of exact change slugs,
+  resolved as explicit `HUMAN_GATES` input first, then frontmatter, then empty;
+  an explicit value replaces the frontmatter list, and an unknown slug fails
+  preflight.
 - `adapters/opencode/agents/opsx-integration-auditor.md`: fresh read-only
-  handoff auditor (`mode: all`, `edit: deny`, `task: deny`, `question: deny`,
-  inspection-only shell). It proves or disproves `handoff_ready` from the
-  committed repository state and returns the machine-readable report
-  (`status`, `handoff_ready`, `change`, `head`, `checks[]`, `blockers[]`,
-  `next_action`). It never edits, stages, commits, pushes, or archives.
-  `local-only-delivery` replaces `branch-upstream` (an existing upstream is
-  informational); `next-change-readiness` fails only on a planned-slug collision
-  or an unmet dependency, never on an unauthored proposal. A collision with a
-  plan-reachable occupant is a `resolve-slug-collision` repair owned by the
-  orchestrator; an out-of-plan occupant is an `operator-decision` stop because
-  no worker may archive, rename, or rewrite it. Evidence manifests are read from
-  `HEAD`, every indexed entry needs a non-empty `path` and `sha256`, and a
-  worktree-only or malformed manifest is blocked rather than passed. An evidence
-  gap becomes a bounded `repair-evidence` repair or an `unqualified`
-  `carry_forward` record, with `stop` reserved for human-only boundaries. The
-  evidence burden is proportional: it accepts a recorded operator attestation for
-  the state or authority question it names, reuses a ledger path and `sha256`
-  instead of re-collecting a duplicate, and returns the minimal fields that prove
-  each check — but it never waives `source-manifest-at-head`, `plan-at-head`, or
-  `archive-commit-implementation-paths`, which stay machine-verified at `HEAD`.
+  **release** handoff auditor (`mode: all`, `edit: deny`, `task: deny`,
+  `question: deny`, inspection-only shell). It is dispatched only at `release`;
+  `poc` and `phase` use the archiver's clean-`HEAD` record. It proves or
+  disproves reproducibility from the committed repository state and returns
+  exactly `status`, `checks`, `blockers`, and `next_action` — no shadow verdict,
+  with `status` derived from checks and bound to the verified `HEAD` in each
+  check's evidence. It runs nine checks (no perf-script check) and never edits,
+  stages, commits, pushes, or archives. `local-only-delivery` replaces
+  `branch-upstream` (an existing upstream is informational);
+  `next-change-readiness` fails only on a planned-slug collision or an unmet
+  dependency, never on an unauthored proposal. A collision with a plan-reachable
+  occupant is a `resolve-slug-collision` repair owned by the orchestrator; an
+  out-of-plan occupant is an `operator-decision` stop. Evidence manifests are
+  read from `HEAD`, a worktree-only or malformed manifest is blocked rather than
+  passed, and a gap becomes a bounded `repair-evidence` repair or an
+  `unqualified` carry-forward record. It quotes an operator statement once where
+  it affects a decision, proves claims from content and `HEAD`, and never waives
+  `source-manifest-at-head`, `plan-at-head`, or
+  `archive-commit-implementation-paths`.
 - `adapters/opencode/agents/opsx-repo-hygiene.md`: scoped handoff writer
   (`edit: allow`, `bash: allow`, `task: deny`, `question: deny`). It repairs in
   phases: Phase A commits the safe baseline (the exact accepted implementation
-  pathspecs the auditor named, the plan, the `.opsx-run/` ignore entry, and any
-  perf/evidence script retarget) even while an evidence blocker is still open;
-  Phase B repairs evidence within a bounded authority that preserves historical
-  originals byte-for-byte and never claims a missing artifact is verified. It
-  refuses to invent scope, never changes product behavior, and reports an
-  `amended_commit` only for its own commit while that commit is still `HEAD`. An
-  operator authority attestation authorizes exactly the commit or action it
-  names, and hash-bound ledger evidence is reused rather than re-collected, but
-  neither widens a `pathspecs` list or overrides an `OPERATOR_WAIVER`. A
-  code defect requires a reviewed change. It performs repository repairs only:
-  a plan-reachable `resolve-slug-collision` is orchestrator-owned, so it never
-  renames, moves, archives, or deletes an active change directory to clear a
-  plan-reachable slug; an out-of-plan slug collision is an `operator-decision`
-  stop that it does not act on.
+  pathspecs the record named, the plan, and the `.opsx-run/` ignore entry) even
+  while an evidence blocker is still open; Phase B repairs evidence within a
+  bounded authority that preserves historical originals byte-for-byte and never
+  claims a missing artifact is verified. It refuses to invent scope, never
+  changes product behavior, and reports an `amended_commit` only for its own
+  commit while that commit is still `HEAD`. An operator authority statement
+  authorizes exactly the commit or action it names, and recorded evidence is
+  reused rather than re-collected, but neither widens a `pathspecs` list or
+  overrides an `OPERATOR_WAIVER`. A code defect requires a reviewed change. It
+  performs repository repairs only: a plan-reachable `resolve-slug-collision` is
+  orchestrator-owned, so it never renames, moves, archives, or deletes an active
+  change directory to clear it; an out-of-plan slug collision is an
+  `operator-decision` stop that it does not act on.
 - `adapters/opencode/agents/opsx-split-materializer.md`: the single authorized
   writer for one plan split — an exact `split_authorizations` entry, or a
   plan-permitted unpreauthorized split whose child set the standard
@@ -215,26 +210,32 @@ What it contains:
   fallback.
 - `adapters/opencode/agents/opsx-change-writer.md`: authors or amends exactly
   one change's OpenSpec artifacts and runs the strict validation gate. It records
-  a pre-writing surface assessment against the maximum-surface heuristic
-  (named surfaces, pages or endpoints, acceptance scenarios, tasks, expected
-  diff), enumerates the acceptance surface — error taxonomy, scope/registry
-  cases, cache invariants, parity checks, guards — before writing, and returns a
-  `split_proposal` instead of authoring an oversized change. It does not create
-  child changes, implement source, archive, or commit.
+  an **advisory** pre-writing surface observation (named surfaces, pages or
+  endpoints, acceptance scenarios, tasks, expected diff), enumerates the
+  acceptance surface — error taxonomy, scope/registry cases, cache invariants,
+  parity checks, guards — before writing, and returns a `split_proposal` only
+  when the work is genuinely orthogonal or must roll back independently. A large
+  cohesive change stays one node. It does not create child changes, implement
+  source, archive, or commit.
 - `adapters/opencode/agents/opsx-review.md`: generic read-only reviewer with
   acceptance tiers (`poc` / `phase` / `release`), findings dispositions, and a
-  required `coverage[]` matrix (`covered` / `not-applicable` / `not-covered`
-  with evidence and a `current-slice` or `adjacent` scope). The first review and
-  every re-review are full-scope; each finding carries `introduced_by_diff` and
-  `adjacent_scope`, and only `introduced_by_diff` findings block and enter the
-  corrective handoff. It is not tied to any one plan or repository.
+  reviewer-owned `coverage[]` matrix (`covered` / `not-applicable` /
+  `not-covered` with evidence and a `current-slice` or `adjacent` scope). A
+  fresh independent reviewer is dispatched every round and reviews a frozen diff
+  bound to `REVIEWED_REVISION`; the first review is full-scope and each
+  re-review covers the corrective diff plus its regression surface. Each finding
+  carries `introduced_by_diff` and `adjacent_scope`, and only
+  `introduced_by_diff` findings block and enter the corrective handoff. It is
+  not tied to any one plan or repository.
 - `adapters/opencode/agents/opsx-implementer.md`: implementation agent. It
   supports the controller-round contract and a plan-orchestrator mode selected
-  from its input fields. In plan mode it implements in correctness-risk order —
-  scope/registry validation, error taxonomy, cache invariants, freshness,
-  page/UI, then polish — and verifies each step with the change's exact focused
-  tests, reading `CONVERGENCE_CYCLE` and `CONVERGENCE_BUDGET` as context rather
-  than permission to widen scope.
+  from its input fields. In plan mode it is the single writer, owns the change's
+  repository gates, implements in correctness-risk order — scope/registry
+  validation, error taxonomy, cache invariants, freshness, page/UI, then polish
+  — verifies each step with the change's exact focused tests, and returns the
+  field inventory (field, source, trust class, boundary, control, regression)
+  for every persisted field that flows into a rendered, templated, or wire
+  surface.
 - `adapters/opencode/agents/opsx-reviewer.md`: strict controller-round reviewer
   agent (distinct from the plan-level `opsx-review`)
 - `adapters/opencode/agents/opsx-archiver.md`: non-interactive archiver agent
@@ -245,59 +246,63 @@ What it contains:
 - `adapters/opencode/templates/project/`: host-project setup snippets
 - `adapters/opencode/install.sh`: OpenCode installer
 
-### Phase Transition Gate
+### Handoff: archiver record at poc/phase, audit at release
 
-`opsx-orchestrator` owns a mandatory handoff gate between changes. Archiving
-records a change as durable; it does not make the repository ready for the next
-change. The gate runs after archive and before any work for the next change.
+Archiving records a change as durable; it does not make the repository ready for
+the next change. The handoff runs after archive and before any work for the next
+change.
 
 The run itself is autonomous: every change outside the resolved human-gate set
 is driven end-to-end without asking for an internal repository, evidence,
-commit, or intake decision. `MAX_DISPATCHES` and the repair/audit rounds are
-planning allowances rather than terminal stops; the review corrective-round
-budget is a convergence rule, not an advisory cap, and a third corrective round
-is never granted by an override. A shortfall in the three-dispatch handoff
-reserve is recorded, not terminal.
+commit, or intake decision. There is no `cap_override`, no numeric review or
+dispatch cap, no unchanged-diff rule, and no corrective-budget inheritance; the
+only runaway guard is a genuine elapsed wall-clock deadline — the optional
+`BUDGET` invocation value or an explicit plan wall-clock budget, measured as
+execution-elapsed time excluding human wait — and a non-shrinking or new,
+renamed, split, or downgraded blocker still stops the cycle.
 
-1. A **fresh** `opsx-integration-auditor` verifies a reproducible `HEAD`: a
-   clean tracked tree, the accepted source and plan at `HEAD`, the archive
-   lineage carrying the implementation paths, `.opsx-run/` ignored, evidence
-   manifests read from `HEAD` (every indexed entry needs a non-empty `path` and
-   `sha256`; worktree-only or malformed manifests never pass), perf/evidence
-   scripts that do not recreate an archived change directory, no planned-slug
-   collision and archived dependencies for the next change (an unauthored next
-   proposal is expected, not a blocker), `local-only-delivery` instead of a
-   pushed branch, and a fresh checkout that can run the focused checks plus
-   `openspec validate --all --strict`. It accepts a recorded operator attestation
-   for the state or authority question it names and reuses hash-bound ledger
-   evidence, while `source-manifest-at-head`, `plan-at-head`, and
-   `archive-commit-implementation-paths` stay machine-verified at `HEAD`.
-2. When it returns `handoff_ready: false` with machine-actionable blockers, the
-   list is split by `repair.owner`: `opsx-repo-hygiene` repairs exactly the
-   repository blockers with explicit pathspecs, while a plan-reachable
-   `resolve-slug-collision` blocker is resolved at plan level by the
-   orchestrator — it does not start or author the colliding change and records
-   which artifact is authoritative — with no repository mutation. An out-of-plan
-   slug occupant is an `operator-decision` stop, not a repair, because no worker
-   may archive, rename, or rewrite an external change. The hygiene
-   repairs run in two phases: Phase A commits the safe baseline (accepted
-   source, the plan, the `.opsx-run/` ignore entry, a script-path retarget)
-   even while an evidence question is still open, then Phase B adds or
-   supersedes evidence within a bounded authority that preserves historical
-   originals byte-for-byte. It never stages user-owned files, unrelated
-   source, secrets, or generated state, and never edits product code to
-   satisfy a check. `amended_commit` is reported only for its own commit
-   while that commit is still `HEAD`.
-3. A fresh audit confirms the repair. Two repair/audit rounds are a planning
-   allowance, not a terminal cap: a further round is permitted with a recorded
-   `cap_override`, and the run stops only when no scoped repair remains or the
-   blocker needs a human-only decision.
+At `poc` and `phase`, the archiver returns a clean-`HEAD` record: final `HEAD`,
+the accepted revision, the explicit non-empty `implementation_paths`, and content
+proof (git object at `HEAD` plus accepted-revision lineage) for each accepted
+source path and for the plan when one is named. The orchestrator verifies the
+exact revision; there is no separate verification-only dispatch. A named plan
+absent from final `HEAD` blocks; a standalone run with no plan named has no
+plan-at-`HEAD` requirement and never falls back to a different plan.
+Already-committed accepted source in an ancestor is allowed without amend or
+re-commit, provided final `HEAD` contains the reviewed versions and lineage.
 
-The auditor's `handoff_ready`, `checks[]`, and `blockers[]` are copied into the
-run ledger and the final report unchanged, and `handoff_ready` is part of the
-orchestrator's definition of done. The orchestrator reserves three dispatches
-per change for the gate (`HANDOFF_RESERVE`, default `3`), excluded from any
-`MAX_DISPATCHES` cap, so review cycles cannot consume the handoff budget.
+At `release`, a **fresh** `opsx-integration-auditor` independently verifies a
+reproducible `HEAD`:
+
+1. It runs nine checks: `tracked-tree-clean`, `source-manifest-at-head`,
+   `plan-at-head`, `archive-commit-implementation-paths`, `run-state-ignored`,
+   `evidence-at-head`, `next-change-readiness`, `local-only-delivery`, and
+   `fresh-checkout-checks`. There is no perf-script check. Evidence manifests are
+   read from `HEAD`; a worktree-only or malformed manifest never passes. It
+   returns exactly `status`, `checks`, `blockers`, and `next_action`, with
+   `status` derived from checks and bound to the verified `HEAD` in each check's
+   evidence. It quotes an operator statement once where it affects a decision and
+   never waives `source-manifest-at-head`, `plan-at-head`, or
+   `archive-commit-implementation-paths`.
+2. When a check fails with machine-actionable blockers, the list is split by
+   `repair.owner`: `opsx-repo-hygiene` repairs exactly the repository blockers
+   with explicit pathspecs, while a plan-reachable `resolve-slug-collision`
+   blocker is resolved at plan level by the orchestrator with no repository
+   mutation. An out-of-plan slug occupant is an `operator-decision` stop, not a
+   repair, because no worker may archive, rename, or rewrite an external change.
+   The hygiene repairs run in two phases: Phase A commits the safe baseline
+   (accepted source, the plan, the `.opsx-run/` ignore entry) even while an
+   evidence question is still open, then Phase B adds or supersedes evidence
+   within a bounded authority that preserves historical originals byte-for-byte.
+   It never stages user-owned files, unrelated source, secrets, or generated
+   state, and never edits product code to satisfy a check. `amended_commit` is
+   reported only for its own commit while that commit is still `HEAD`.
+3. A fresh audit confirms the repair.
+
+The auditor's `status`, `checks[]`, and `blockers[]` are copied into the run
+ledger and the final report unchanged, and the verified handoff is part of the
+orchestrator's definition of done. There is no shadow verdict: the release
+`status` is derived from the checks.
 
 Delivery is local to the run: the archiver and the hygiene writer make local
 commits and local amendments, and no worker pushes, creates a remote branch,
@@ -317,8 +322,9 @@ changes finish.
 
 An **archive-only** commit — the archive move plus synced specs with zero
 implementation paths, while accepted source remains outside `HEAD` — is
-`handoff_ready: false`, not completion, and the existing archive-only refusal
-remains in force. An operator waiver to archive without committing source is
+**not handoff-ready** (the release audit's `status` is derived from its checks
+and is `blocked`, never `ready`), not completion, and the existing archive-only
+refusal remains in force. An operator waiver to archive without committing source is
 recorded verbatim and stops the run; the next change starts only after the
 operator grants authority to commit the implementation and a fresh audit passes.
 

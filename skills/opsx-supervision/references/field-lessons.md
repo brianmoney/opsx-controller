@@ -9,7 +9,7 @@ accepting any stage.
 ## Contents
 
 1. [Orchestration and execution discipline](#orchestration-and-execution-discipline)
-2. [Evidence and attempt accounting](#evidence-and-attempt-accounting)
+2. [Evidence and proof scope](#evidence-and-proof-scope)
 3. [Verification that proves behavior](#verification-that-proves-behavior)
 4. [Product integrity for supervised services](#product-integrity-for-supervised-services)
 5. [Effects, idempotency, and uncertainty](#effects-idempotency-and-uncertainty)
@@ -31,16 +31,18 @@ accepting any stage.
 | Many tiny peripheral green commits, but the plan never advances. | Activity mistaken for progress. | Name the critical path, detach retained consumers while legacy modules exist, then delete retired modules and their exclusive tests; preserve general behavior/tests. Split a coupled deletion along the dependency edge instead of re-demanding one giant step. |
 | A status or dry-run command is assumed read-only. | "Read-only" inferred from the command name. | Some status/dry-run surfaces still write projections or activate ownership. Inspect the actual installed semantics, use an authorized read-only surface or wrapper, and never inspect a private controller's ledger to work around it. |
 
-## Evidence and attempt accounting
+## Evidence and proof scope
 
 | Symptom / failure | Why it happens | Better action |
 | --- | --- | --- |
 | A PASS is reused for a later, larger scope. | Convenience. | A PASS covers only the reviewed scope; a later extension cannot inherit it. Bind evidence to revision/tree, effective config, actual path, outcome IDs. |
-| Attempt counts drift or reset. | A corrective label was treated as a new round. | Reserve counts before dispatch, counting started work, errors, timeouts, cancels. A same-attempt missing-JSON clarification is not a new full round; a corrective label does not reset a counter. |
-| Extra zero-warning gates or budgets appear. | "Rigor" applied without authorization. | Do not invent a default zero-warning gate, extra gates, or budgets; do not reintroduce retired cost controls. Change a limit only under actual, current authorization, and stop re-prompting once the user lifts a cap. |
+| A hash is collected for in-repository content that git already proves. | Habit. | Prove in-repository content with its git object/`HEAD` identity; use a hash only for out-of-git or cross-host proof. A duplicated transcript proves nothing further. |
+| Extra zero-warning gates or numeric caps appear. | "Rigor" applied without authorization. | Do not invent a default zero-warning gate, extra gates, numeric review or dispatch caps, or budgets; do not reintroduce retired cost controls. Change a limit only under actual, current authorization, and stop re-prompting once the user lifts a cap. |
 | A strict fail with only note/warning findings is rejected. | Severity not read literally. | Report reviewer severities intact. Accept note/warning-only strict fail under the current skip policy; reserve fix-now for concrete required impact, else follow-up or record-only. |
 | Reviewer says PASS but a required check failed. | Deference to the verdict. | Required-check failures, mandatory omissions, and unsupported claims block acceptance even when the reviewer said PASS. |
 | Source rounds are spent on cosmetic prose. | Losing sight of what blocks. | Fix cosmetic issues in passing or record them; do not spend source rounds or broad reruns on them. |
+| A new blocker appears after a corrective fix. | Treated as normal convergence. | Continue only when the current blocking set is a proper subset of the previous set with named closure evidence; new, renamed, split, or downgraded blockers stop the cycle and return residual plus operator options. |
+| The same diff recurs with no new evidence. | Used as an ad-hoc runaway guard. | There is no unchanged-diff rule. Stop only on a genuine elapsed wall-clock deadline — the optional `BUDGET` invocation value or an explicit plan wall-clock budget, measured as execution-elapsed time excluding human wait, or the harness's own deadline — or on the fix-while-narrowing non-shrink rule; never invent a round or dispatch cap. |
 | Proof levels are conflated. | "It passed tests" treated as "it works live." | Separate fixtures, the supported default entrypoint, a deployed service, a live provider, approved ownership/cutover, and an actual soak. Read each gate's real evidence requirement; do not invent vendor/live prerequisites for a fixture-scoped gate or promote a connectivity-only canary. |
 
 ## Verification that proves behavior
@@ -99,16 +101,21 @@ Run this before accepting any stage or reporting completion.
       actual path exercised, and outcome IDs.
 - [ ] The PASS scope equals the reviewed scope; no inherited PASS from an
       earlier, smaller scope.
-- [ ] Attempt counts were reserved before dispatch and include started errors,
-      timeouts and cancels; no reset via corrective labels.
+- [ ] In-repository content is proved by its git object/`HEAD` identity; hashes
+      appear only for out-of-git or cross-host proof.
 - [ ] Reviewer severities are reported intact; note/warning-only strict fail is
-      accepted per current skip policy; fix-now only for concrete required
-      impact.
+      accepted per current skip policy; fix only for concrete required impact.
 - [ ] No required check failed, no mandatory item is omitted, and no claim is
       unsupported — regardless of the reviewer verdict.
-- [ ] No invented default zero-warning gate, extra gate, or budget; no retired
-      cost control reintroduced; limits changed only under current
+- [ ] No invented default zero-warning gate, extra gate, numeric cap, or budget;
+      no retired cost control reintroduced; limits changed only under current
       authorization.
+- [ ] After a corrective fix, the current blocking set is a proper subset of the
+      previous set with named closure evidence; a new, renamed, split, or
+      downgraded blocker stops the cycle.
+- [ ] The only runaway guard used is a genuine elapsed wall-clock deadline — the
+      optional `BUDGET` invocation value or an explicit plan wall-clock budget,
+      excluding human wait — not an unchanged-diff, round, or dispatch cap.
 - [ ] Proof level is named correctly: fixture / default entrypoint / deployed /
       live provider / ownership-cutover / soak.
 - [ ] Default CLI and registry checks ran in a fresh process with the absolute
@@ -140,10 +147,9 @@ Revision: <tree/revision hash>
 Dirty paths: <paths, or none>
 Live writers: <agent(s) and worktree, or none>
 Stage: <current stage>
-Attempt counts: <started / errors / timeouts / cancels / reserved>
 
 Decisions:
-- <disposition + one-line reason + evidence ref>
+- <disposition: accept | fix | escalate | stop + one-line reason + evidence ref>
 
 Checks:
 - <check> -> <observed result> (evidence ref)

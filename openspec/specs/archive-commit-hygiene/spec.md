@@ -183,7 +183,8 @@ and report `status=archived`.
 
 The plan-level orchestrator SHALL treat an archive commit whose
 `implementation_paths` is zero, while accepted source remains outside `HEAD`, as
-`handoff_ready: false`.
+not handoff-ready. A genuine artifacts-only change that the orchestrator
+expressly scoped with no source is not this case.
 
 The orchestrator SHALL record the archive as durable but SHALL NOT report the
 change as delivered, SHALL NOT start the next change, and SHALL NOT report “no

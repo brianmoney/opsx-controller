@@ -8,9 +8,9 @@ test reads the real file and asserts one claim from
 Four surfaces are covered:
 
 * ``opsx-orchestrator`` — scoped autonomy, ``HUMAN_GATES`` resolution, local-only
-  delivery, advisory caps, carry-forward, and the human-gate stop.
-* ``opsx-integration-auditor`` — no next-proposal or upstream requirement, every
-  hard check retained, and ``stop`` reserved for human-only boundaries.
+  delivery, the wall-clock runaway guard, carry-forward, and the human-gate stop.
+* ``opsx-integration-auditor`` — no next-proposal or upstream requirement, the
+  nine release checks, and ``stop`` reserved for human-only boundaries.
 * ``opsx-repo-hygiene`` — phased repair, evidence supersession, original
   preservation, and own-commit-only amendment.
 * ``opsx-review``, ``opsx-change-writer``, and ``opsx-implementer`` (plan mode) —
@@ -36,20 +36,36 @@ _REVIEW = _REPO / "adapters" / "opencode" / "agents" / "opsx-review.md"
 _CHANGE_WRITER = _REPO / "adapters" / "opencode" / "agents" / "opsx-change-writer.md"
 _IMPLEMENTER_BODY = _REPO / "core" / "phase-agents" / "implementer.md"
 
-#: The audit checks that must survive this change. ``next-change-intake`` and
-#: ``branch-upstream`` are retired: an unauthored next change is expected after
-#: handoff, and delivery is local.
+#: The audit checks that must survive this change. ``next-change-intake``,
+#: ``branch-upstream``, and ``perf-script-from-head`` are retired: an unauthored
+#: next change is expected after handoff, delivery is local, and there is no
+#: perf/evidence-script default path to check.
 _HARD_AUDIT_CHECKS = (
     "tracked-tree-clean",
     "source-manifest-at-head",
     "plan-at-head",
     "archive-commit-implementation-paths",
     "run-state-ignored",
-    "perf-script-from-head",
     "fresh-checkout-checks",
 )
 
-_RETIRED_AUDIT_CHECKS = ("next-change-intake", "branch-upstream")
+_ALL_AUDIT_CHECKS = (
+    "tracked-tree-clean",
+    "source-manifest-at-head",
+    "plan-at-head",
+    "archive-commit-implementation-paths",
+    "run-state-ignored",
+    "evidence-at-head",
+    "next-change-readiness",
+    "local-only-delivery",
+    "fresh-checkout-checks",
+)
+
+_RETIRED_AUDIT_CHECKS = (
+    "next-change-intake",
+    "branch-upstream",
+    "perf-script-from-head",
+)
 
 #: Reviewer coverage case classes that carry-forward classification must not
 #: weaken.
@@ -114,17 +130,6 @@ def _check_body(text: str, number: int, check_id: str) -> str:
     return _flat(rest[: stop.start()] if stop else rest)
 
 
-def _sentence_containing(flat_text: str, needle: str) -> str:
-    """Return the sentence-sized fragment of ``flat_text`` containing ``needle``."""
-
-    for fragment in re.split(r"(?<=[.;])\s+", flat_text):
-        if needle in fragment:
-            return fragment
-    raise AssertionError(f"missing phrase: {needle!r}")
-
-
-
-
 class OrchestratorAutonomyContractTests(unittest.TestCase):
     """`opsx-orchestrator` autonomy is scoped, local, capped, and gate-bounded."""
 
@@ -183,8 +188,8 @@ class OrchestratorAutonomyContractTests(unittest.TestCase):
         self.assertIn("## Autonomy scope", self.text)
         section = _section(self.text, "Autonomy scope")
         self.assertIn(
-            "An orchestrator-owned change is in the plan and is not in the "
-            "resolved human-gate set.",
+            "An orchestrator-owned change is in the plan (or is the standalone "
+            "change) and is not in the resolved human-gate set.",
             section,
         )
         self.assertIn(
@@ -205,15 +210,21 @@ class OrchestratorAutonomyContractTests(unittest.TestCase):
         )
 
     def test_internal_decisions_are_made_without_asking(self) -> None:
-        section = _section(self.text, "Autonomy scope")
+        section = _section(self.text, "Decisions you make without asking", level=3)
         for decision in (
             "authoring or amending the change's artifacts, and whether the "
             "next change's authoring may start;",
+            "implementation and each scoped corrective fix under *Fix while "
+            "narrowing*;",
+            "selecting an exact preauthorized split replacement under the "
+            "*Optional split replacement* contract, and only when the plan "
+            "contains that exact authorization or permits it in its own text;",
+            "evidence retention and repair disposition, including an unqualified "
+            "carry-forward;",
             "commit boundaries, commit messages, and the accepted-pathspec "
             "scope;",
             "local amendments of a commit you or your worker created in the "
-            "current round;",
-            "exceeding an advisory cap under the cap_override rule.",
+            "current round.",
         ):
             with self.subTest(decision=decision):
                 self.assertIn(decision, section)
@@ -226,12 +237,8 @@ class OrchestratorAutonomyContractTests(unittest.TestCase):
     def test_human_gate_stop_names_the_resume_instruction(self) -> None:
         self.assertIn(
             "stop before it: dispatch no author, implementer, reviewer, or "
-            "archiver for it",
-            self.flat,
-        )
-        self.assertIn(
-            "the gated slug, why it is gated, the state the run will start "
-            "from, and the single operator action that clears it",
+            "archiver for it, record the gate in the ledger, and report the "
+            "gate and the exact resume instruction",
             self.flat,
         )
         self.assertIn(
@@ -240,13 +247,21 @@ class OrchestratorAutonomyContractTests(unittest.TestCase):
             self.flat,
         )
         self.assertIn(
-            "A later change whose dependency is gated is reported as not "
-            "started, not dispatched.",
+            "every human-gate stop with the exact resume instruction",
+            self.flat,
+        )
+
+    def test_a_standalone_gate_matching_the_selected_slug_stops_the_run(self) -> None:
+        self.assertIn(
+            "A standalone gate that matches the selected slug is a real gate: "
+            "it stops the run before dispatch and reports the named reason and "
+            "resume instruction.",
             self.flat,
         )
         self.assertIn(
-            "Record the resolved human-gate set with its source, every "
-            "human-gate stop with the exact resume instruction",
+            "A standalone run validates against its one selected slug the same "
+            "way, so any other entry — including a second slug — fails closed "
+            "and is never read as a bypass or redirected to a different slug.",
             self.flat,
         )
 
@@ -290,123 +305,216 @@ class OrchestratorAutonomyContractTests(unittest.TestCase):
     def test_local_only_delivery_replaces_branch_upstream(self) -> None:
         # The retired branch/upstream handoff criterion must not come back.
         # The hyphenated form `local-only-delivery` is the auditor's check id
-        # (asserted in AuditorAutonomyContractTests); the orchestrator's
-        # handoff-ready criterion names the same posture in prose.
+        # (asserted in AuditorAutonomyContractTests); the orchestrator names the
+        # same posture as "delivery is local".
         self.assertNotIn(
             "branch-upstream",
             self.text,
             "the retired branch-upstream handoff criterion must stay gone",
         )
-        self.assertIn("local-only delivery", self.flat)
+        self.assertIn("Delivery is local.", self.flat)
         self.assertIn(
-            "the work is committed on the local branch and contained in HEAD, "
-            "no push or pull request is required",
+            "the work is committed on the local branch and contained in HEAD; "
+            "an upstream, if one exists, is informational only",
             self.flat,
         )
         self.assertIn(
-            "a configured upstream — if one happens to exist — is reported as "
-            "informational and changes nothing",
+            "A configured upstream, if one happens to exist, is informational "
+            "only and changes nothing about the result.",
             self.flat,
         )
 
-    # --- 8.1: advisory caps -------------------------------------------
+    # --- 8.1: cap and cost machinery retired ---------------------------
 
-    def test_cap_override_names_cap_consumption_work_justification_and_checkpoint(
-        self,
-    ) -> None:
-        self.assertIn("## Advisory caps", self.text)
-        section = _section(self.text, "Advisory caps")
-        # MAX_DISPATCHES and repair/audit rounds stay advisory; the review
-        # corrective rounds are a convergence budget, not a generic cap.
-        self.assertIn(
-            "MAX_DISPATCHES and the two repair/audit rounds are advisory "
-            "thresholds, not terminal conditions.",
-            section,
-        )
-        self.assertIn(
-            "A corrective round is not a generic advisory cap: the review "
-            "corrective-round budget is the convergence rule in",
-            section,
-        )
-        self.assertIn("Split-or-re-scope after two corrective rounds", section)
-        self.assertIn(
-            "A cap_override naming a corrective round is refused, and a "
-            "dispatch, repair, or audit override never authorizes one.",
-            section,
-        )
-        for field in (
-            "the cap and its value/source (invocation, plan metadata, or "
-            "contract default);",
-            "the count already consumed;",
-            "the concrete remaining work that justifies continuing;",
-            "why continuing is safer than stopping;",
-            "the next checkpoint at which you re-evaluate the decision.",
+    def test_cap_and_cost_machinery_is_retired(self) -> None:
+        # The old MAX_DISPATCHES cap, advisory-cap override, handoff reserve,
+        # and cost accounting are gone; sizing and convergence are behavioral.
+        for retired in (
+            "## Advisory caps",
+            "### Handoff reserve",
+            "MAX_DISPATCHES",
+            "tier default",
+            "three dispatches per change",
+            "the cap and its value/source",
+            "$0",
         ):
-            with self.subTest(field=field):
-                self.assertIn(field, section)
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, self.text)
 
-    def test_a_cap_alone_is_never_a_stop_reason(self) -> None:
-        section = _section(self.text, "Advisory caps")
-        self.assertIn("Reaching a cap is never by itself a stop reason.", section)
         self.assertIn(
-            "When a cap is reached and the only remaining action needs a "
-            "human-only decision, stop and report that decision, not the cap.",
+            "no two-round corrective budget, no split-or-re-scope decision "
+            "keyed to a round count, no cap_override, and no numeric review or "
+            "dispatch cap",
+            self.flat,
+        )
+        self.assertIn(
+            "There is no cap_override, no numeric review or dispatch cap, and "
+            "no round-budget inheritance.",
+            self.flat,
+        )
+        # Usage is optional; a missing measurement is not reported as zero.
+        self.assertIn(
+            "optional observed usage or that usage was not reported; never pad "
+            "a missing measurement with zero",
+            self.flat,
+        )
+
+    def test_runaway_guard_is_a_wall_clock_limit_not_a_count(self) -> None:
+        self.assertIn("## Runaway guard and budget", self.text)
+        section = _section(self.text, "Runaway guard and budget")
+        self.assertIn(
+            "no unchanged-diff rule, no eligibility cap, and no numeric review "
+            "or dispatch cap",
+            section,
+        )
+        self.assertIn(
+            "The only runaway guard is a genuine wall-clock limit: the optional "
+            "BUDGET value, or a plan budget when it names one.",
+            section,
+        )
+        self.assertIn(
+            "When that limit is exceeded, stop and report the residual work and "
+            "the operator options; never invent or reset a budget.",
+            section,
+        )
+        self.assertIn(
+            "Do not report a clean node's six-dispatch / two-cycle profile as a "
+            "gate — it is an observation from a clean run.",
             section,
         )
 
-    def test_three_dispatch_reserve_is_a_planning_allowance_not_terminal(self) -> None:
-        self.assertIn("### Handoff reserve", self.text)
-        section = _section(self.text, "Handoff reserve", level=3)
-        # The three-dispatch reserve is the `release`-tier reserve; lighter
-        # tiers book fewer dispatches because their gate is self-satisfied.
-        self.assertIn("three dispatches per change", section)
-        self.assertIn("release", section)
-        self.assertIn(
-            "The reserve is a planning allowance, not a gate on arithmetic.",
-            section,
-        )
-        self.assertIn(
-            "do not stop solely because the reserve cannot be honored",
-            section,
-        )
-        self.assertIn(
-            "The reserve is excluded from",
-            section,
-        )
-        self.assertIn("MAX_DISPATCHES", section)
-
-    def test_canonical_stop_list_forbids_stopping_for_caps_or_the_reserve(
-        self,
-    ) -> None:
+    def test_canonical_stop_list_rejects_cap_and_count_stops(self) -> None:
         self.assertIn("## Stopping conditions (canonical stop list)", self.text)
         section = _section(self.text, "Stopping conditions (canonical stop list)")
+        self.assertIn("Everything not on this list continues.", section)
         self.assertIn(
-            "Everything not on this list continues; a reached cap, a reserve "
-            "shortfall, or a dispatch count is not on it.",
+            "Never stop for: a corrective count with a strict-subset shrink "
+            "available; an unauthored next change's missing proposal; a missing "
+            "remote upstream; run-state ignore work; or a plan-reachable "
+            "planned-slug collision you can resolve at plan level.",
             section,
         )
         self.assertIn(
-            "Never stop for: a dispatch or repair/audit cap;",
-            section,
-        )
-        self.assertNotIn(
-            "Never stop for: a dispatch, corrective-round, or repair-round "
-            "cap;",
-            section,
-            "a corrective-round cap must not be listed as a generic cap stop",
-        )
-        self.assertIn(
-            "a corrective budget exhausted with no split authorization — that "
-            "uses the plan's own split permission through opsx-split-materializer, "
-            "or narrows to the accepted surface and carries forward, then "
-            "continues; it is not a raw-count stop, records rather than returns a "
-            "proposed decision, and does not ask the operator;",
+            "An out-of-plan occupant is a stop, not a plan-level repair.",
             section,
         )
         self.assertIn(
-            "Everything not on that list continues — including a reached cap "
-            "or a handoff-reserve shortfall.",
+            "the wall-clock runaway guard trips (the optional BUDGET or plan "
+            "budget is exceeded).",
+            section,
+        )
+        for retired in ("a dispatch or repair/audit cap", "reserve shortfall"):
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, section)
+
+    def test_poc_and_phase_share_one_stage_set_and_handoff(self) -> None:
+        self.assertIn("### `poc` and `phase`: one stage set", self.text)
+        section = _section(self.text, "`poc` and `phase`: one stage set", level=3)
+        self.assertIn(
+            "Both tiers run the same stages and the same archive handoff",
+            section,
+        )
+        self.assertIn(
+            "Handoff record — the archiver returns the clean-HEAD record, the "
+            "content proof for the accepted implementation paths, and the plan "
+            "proof.",
+            section,
+        )
+        self.assertIn(
+            "There is no separate verification-only dispatch at poc or phase.",
+            section,
+        )
+        # A named phase gate may block, but it never adds a stage.
+        self.assertIn(
+            "A named phase gate or phase threshold may block at phase; it does "
+            "not add a stage.",
+            section,
+        )
+
+    def test_release_adds_qualification_and_a_fresh_nine_check_audit(self) -> None:
+        section = _section(
+            self.text, "`release`: qualification plus independent audit", level=3
+        )
+        self.assertIn("release runs the same stages, plus:", section)
+        self.assertIn("Qualification", section)
+        self.assertIn("Fresh integration audit", section)
+        # The nine checks live in the handoff-record release section.
+        audit = _section(self.text, "`release`: fresh independent audit", level=3)
+        for check in _ALL_AUDIT_CHECKS:
+            with self.subTest(check=check):
+                self.assertIn(check, audit)
+        self.assertIn(
+            "It returns exactly status, checks, blockers, and next_action",
+            audit,
+        )
+        # An audit is release-only; poc and phase rely on the archiver record.
+        self.assertIn(
+            "There is no phase audit exception and no separate record-only "
+            "audit dispatch. An audit is release-only",
             self.flat,
+        )
+
+    def test_acceptance_tier_precedence_is_node_invocation_plan_poc(self) -> None:
+        self.assertIn(
+            "Resolve it as the selected node's Acceptance: override, then the "
+            "explicit invocation value, then the plan frontmatter, then poc; "
+            "never let the tier lower a mandatory gate or a human gate.",
+            self.flat,
+        )
+        self.assertIn(
+            "Neither a node override nor an explicit invocation value lowers a "
+            "mandatory gate or a human gate.",
+            self.flat,
+        )
+        self.assertIn(
+            "A poc node inside a phase plan pays only poc review scope and poc "
+            "handoff; the plan's phase gates still apply to the phase as a "
+            "whole.",
+            self.flat,
+        )
+
+    def test_standalone_runs_consume_an_already_authored_change(self) -> None:
+        self.assertIn(
+            "A standalone run consumes an already-authored change: there is no "
+            "plan to derive artifacts from, so the author stage is unavailable.",
+            self.flat,
+        )
+        self.assertIn(
+            "Never dispatch opsx-change-writer for it and never author, "
+            "reconstruct, or infer the change from the selector.",
+            self.flat,
+        )
+        self.assertIn(
+            "run the upstream propose/apply path for <slug> first, then "
+            "re-invoke this run with START_CHANGE: <slug>.",
+            self.flat,
+        )
+        # The implementer and reviewer still receive an explicit PLAN_PATH none.
+        self.assertIn(
+            "with PLAN_PATH sent explicitly — the plan path, or exactly none "
+            "for a standalone change.",
+            self.flat,
+        )
+        self.assertIn(
+            "send PLAN_PATH explicitly (the same path, or exactly none).",
+            self.flat,
+        )
+
+    def test_ledger_records_one_six_field_row_without_duplicate_schemas(self) -> None:
+        section = _section(self.text, "Run ledger")
+        self.assertIn(
+            "Record one six-field row in the stage reply for each row: change, "
+            "stage, dispatch, gate result, evidence path, and next action.",
+            section,
+        )
+        self.assertIn(
+            "do not add mandatory arrays or a second record schema",
+            section,
+        )
+        self.assertIn(
+            "Never dispatch a writer for a record-only update, and do not batch "
+            "record-only events into a separate write.",
+            section,
         )
 
     # --- 8.1: carry-forward -------------------------------------------
@@ -455,37 +563,15 @@ class OrchestratorAutonomyContractTests(unittest.TestCase):
         criteria = _section(self.text, "Handoff-ready criteria", level=3)
         self.assertIn(
             "the next change's planned slug is free, already holds that same "
-            "planned change as the active in-progress change, or carries only an "
-            "archived directory — a different change occupying the slug is a "
-            "collision: a plan-reachable occupant is an orchestrator-owned "
-            "repair, while an out-of-plan occupant is a human-only stop with an "
-            "operator decision to resolve or rename the external change; and "
-            "every dependency of the next change is archived or recorded as an "
-            "accepted deferral",
+            "planned change as the active in-progress change, or carries only "
+            "an archived directory; every dependency is archived or recorded "
+            "as an accepted deferral; the next change's own artifacts are not "
+            "required at HEAD",
             criteria,
         )
-        # The only mention of the next change's artifacts is the negation that
-        # they are not required at HEAD before its authoring stage runs.
-        mentions = re.findall(r"[^.;]*proposal\.md[^.;]*", criteria)
-        self.assertEqual(
-            len(mentions),
-            1,
-            f"handoff criteria must mention the next proposal only to negate "
-            f"it: {mentions}",
-        )
-        self.assertIn("are not required at HEAD", mentions[0])
-        self.assertIn(
-            "are not required at HEAD",
-            _sentence_containing(criteria, "proposal.md"),
-        )
-        self.assertIn(
-            "the next change's own proposal.md, design, tasks, and spec deltas "
-            "are not required at HEAD, because its authoring stage runs only "
-            "after this gate releases it",
-            criteria,
-        )
-        # Definition of done is the durable completion list; it must not add
-        # the next change's authored artifacts either.
+        # The criteria never mention the next change's proposal as a
+        # requirement, and the definition of done does not either.
+        self.assertNotIn("proposal.md", criteria)
         done = _section(self.text, "Definition of done")
         self.assertNotIn(
             "proposal",
@@ -495,117 +581,63 @@ class OrchestratorAutonomyContractTests(unittest.TestCase):
 
     # --- 8.5: repair is split by the blocker's owner --------------------
 
-    def test_repair_step_splits_the_blockers_by_repair_owner(self) -> None:
-        sequence = _section(self.text, "Gate sequence", level=3)
+    def test_hygiene_is_dispatched_only_with_repository_repairs(self) -> None:
         self.assertIn(
-            "split the blockers by repair.owner",
-            sequence,
+            "BLOCKERS (repository repairs only — never a resolve-slug-collision "
+            "blocker, which is yours to resolve)",
+            self.flat,
         )
-
-    def test_repair_dispatches_hygiene_only_with_hygiene_owned_blockers(self) -> None:
-        sequence = _section(self.text, "Gate sequence", level=3)
-        for phrase in (
-            "Dispatch opsx-repo-hygiene only with the repository repairs — the "
-            "exact blocker list whose repair.owner is opsx-repo-hygiene — and "
-            "the round number.",
-            "every blocker is a machine-actionable repair or a "
-            "plan-reachable slug collision",
-        ):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, sequence)
+        self.assertIn(
+            "opsx-repo-hygiene is the only worker expected to commit a handoff "
+            "repair.",
+            self.flat,
+        )
 
     def test_slug_collision_is_resolved_by_the_orchestrator_not_the_writer(
         self,
     ) -> None:
-        sequence = _section(self.text, "Gate sequence", level=3)
-        for phrase in (
-            "A blocker whose repair.action is resolve-slug-collision is yours, "
-            "not the writer's: resolve the plan-level conflict yourself, "
-            "without dispatching opsx-repo-hygiene, by not starting or "
-            "authoring the colliding change",
-            "recording which artifact is authoritative",
-        ):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, sequence)
+        # A plan-reachable collision is an orchestrator-owned plan-level repair,
+        # never a hygiene dispatch and never a stop.
+        self.assertIn(
+            "a plan-reachable planned-slug collision you can resolve at plan "
+            "level",
+            self.flat,
+        )
+        self.assertIn(
+            "a resolve-slug-collision blocker, which is yours to resolve",
+            self.flat,
+        )
 
     def test_a_plan_reachable_collision_is_not_a_stop(self) -> None:
-        sequence = _section(self.text, "Gate sequence", level=3)
+        section = _section(self.text, "Stopping conditions (canonical stop list)")
         self.assertIn(
-            "never treat a plan-reachable slug collision as a stop or as a "
-            "hygiene dispatch",
-            sequence,
+            "a plan-reachable planned-slug collision you can resolve at plan "
+            "level",
+            section,
+        )
+        self.assertIn(
+            "An out-of-plan occupant is a stop, not a plan-level repair.",
+            section,
         )
 
     def test_an_out_of_plan_collision_is_a_stop(self) -> None:
-        sequence = _section(self.text, "Gate sequence", level=3)
+        section = _section(self.text, "Stopping conditions (canonical stop list)")
         self.assertIn(
-            "An out-of-plan occupant is different: it is a human-only boundary, "
-            "so return next_action: stop with the operator decision to resolve or "
-            "rename that external change; you do not archive, rename, or rewrite "
-            "it.",
-            sequence,
+            "an out-of-plan change occupies the next change's planned slug — "
+            "only the operator may resolve or rename that external change",
+            section,
         )
 
-    def test_a_slug_collision_is_never_forwarded_to_the_writer(self) -> None:
-        sequence = _section(self.text, "Gate sequence", level=3)
+    def test_collision_resolution_edits_nothing(self) -> None:
+        # The orchestrator has no edit or shell capability, so a collision is
+        # resolved by not starting the colliding change, never by a repository
+        # mutation or a plan edit.
         self.assertIn(
-            "Never ask the writer to rename, move, archive, or delete an active "
-            "change directory",
-            sequence,
+            "You hold no edit and no shell capability.",
+            self.flat,
         )
-
-    def test_collision_resolution_edits_nothing_and_terminates(self) -> None:
-        sequence = _section(self.text, "Gate sequence", level=3)
-        # The resolution is mutation-free: no plan edit, no change-directory
-        # surgery, and no operator question.
-        self.assertNotIn("plan edit", sequence.lower())
-        self.assertNotIn("plan-slug correction", sequence.lower())
-        self.assertNotIn("edit the plan", sequence.lower())
-        self.assertIn("you make no repository mutation to clear a slug", sequence)
-        self.assertIn("you do not ask the operator", sequence)
         self.assertNotIn("plan edit", self.flat.lower())
         self.assertNotIn("plan-slug correction", self.flat.lower())
-
-        # The pass condition is stated once and is reachable.
-        resolution = _section(self.text, "Slug-collision resolution", level=3)
-        self.assertIn("This is not a collision.", resolution)
-        self.assertIn("no mutation and no new start are required", resolution)
-        self.assertIn(
-            "Resolve it by not starting or authoring the colliding change and "
-            "continuing the pipeline",
-            resolution,
-        )
-        self.assertIn(
-            "the plan drives that occupying change to archive through its normal "
-            "flow, which frees the slug, and the next audit of this same handoff "
-            "then passes",
-            resolution,
-        )
-        self.assertIn(
-            "No plan file, change directory, or repository content is edited to "
-            "clear the slug in any case.",
-            resolution,
-        )
-        self.assertIn(
-            "For a plan-reachable collision the check transitions from failed to "
-            "passed",
-            resolution,
-        )
-        self.assertIn(
-            "An out-of-plan change occupies the slug. The active directory "
-            "declares a change id that is not in the plan and is not a declared "
-            "dependency. This is a human-only boundary",
-            resolution,
-        )
-        self.assertIn(
-            "the operator must resolve or rename that external change",
-            resolution,
-        )
-        self.assertIn(
-            "You SHALL NOT archive, rename, move, rewrite, or otherwise mutate an "
-            "out-of-plan change",
-            resolution,
-        )
 
 
 class AuditorAutonomyContractTests(unittest.TestCase):
@@ -621,11 +653,10 @@ class AuditorAutonomyContractTests(unittest.TestCase):
 
     def test_next_change_intake_is_retired_and_readiness_is_narrowed(self) -> None:
         self.assertTrue(self.ids, "the audit check headings were not found")
-        self.assertNotIn(
-            "next-change-intake",
-            self.text,
-            "the retired next-change-intake check must stay gone",
-        )
+        for retired in _RETIRED_AUDIT_CHECKS:
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, self.text)
+                self.assertNotIn(retired, self.ids)
         self.assertIn("next-change-readiness", self.ids)
         self.assertIn(
             "this check SHALL NOT require proposal.md, design.md, tasks.md, or "
@@ -633,66 +664,55 @@ class AuditorAutonomyContractTests(unittest.TestCase):
             "never a blocker, never unqualified, and never a stop.",
             self.flat,
         )
-        self.assertIn("An unauthored next change is passed.", self.flat)
+        self.assertIn(
+            "You SHALL NOT return stop for an unauthored next change",
+            self.flat,
+        )
         self.assertIn("Planned-slug collision", self.flat)
         self.assertIn("Dependency readiness", self.flat)
 
     def test_readiness_check_is_limited_to_collision_and_dependencies(self) -> None:
-        body = _check_body(self.text, 8, "next-change-readiness")
+        body = _check_body(self.text, 7, "next-change-readiness")
         # The planned change already being active is a pass; only a different
         # change occupying the slug is a collision.
         self.assertIn("The planned change is already active", body)
         self.assertIn(
-            "declares <NEXT_CHANGE> as its own change id, so the next change is "
-            "already authored and in progress",
+            "declares <NEXT_CHANGE> as its own change id",
             body,
         )
         self.assertIn(
             "Planned-slug collision: a different change occupies the slug", body
         )
+        self.assertIn("declares a different change id", body)
+        # A plan-reachable occupant is an orchestrator repair; an out-of-plan
+        # occupant is an operator stop. Neither is a hygiene action.
+        self.assertIn("Plan-reachable occupant", body)
+        self.assertIn("repair.action: resolve-slug-collision", body)
+        self.assertIn("repair.owner: orchestrator", body)
+        self.assertIn("Out-of-plan occupant", body)
+        self.assertIn("repair.action: operator-decision", body)
         self.assertIn(
-            "declares a change id other than <NEXT_CHANGE>, so a different change "
-            "occupies the planned slug",
+            "No worker may archive, rename, move, or rewrite an out-of-plan "
+            "change to free the slug.",
             body,
         )
         self.assertIn(
             "every change NEXT_CHANGE depends on, as named by the plan, is "
-            "archived under openspec/changes/archive/",
+            "archived, or is recorded in the run ledger as an accepted "
+            "deferral with its basis",
             body,
-        )
-        # The next proposal may be mentioned only to read its declaration or to
-        # negate it as a requirement.
-        self.assertEqual(
-            body.count("proposal.md"),
-            1,
-            "the readiness check may mention the next proposal only to inspect "
-            "its declaration or to negate it as a requirement",
         )
         self.assertIn(
             "A directory under openspec/changes/archive/ with the same slug is "
-            "reported as informational context, not a blocker.",
+            "informational context, not a blocker.",
             body,
         )
-        # The plan-reachable failed-to-passed transition is stated and needs no
-        # mutation; the out-of-plan branch is an operator stop.
+        # The readiness check never requires the next change's artifacts: the
+        # only mention negates them as a requirement.
+        self.assertEqual(body.count("proposal.md"), 1)
         self.assertIn(
-            "A plan-reachable collision clears only when the occupying directory "
-            "leaves openspec/changes/<NEXT_CHANGE>/ through the normal pipeline "
-            "reaching that change's own archive, which frees the slug",
-            body,
-        )
-        self.assertIn(
-            "An out-of-plan collision clears only when the operator resolves or "
-            "renames the external change",
-            body,
-        )
-        self.assertIn(
-            "the auditor does not authorize archiving, renaming, moving, or "
-            "rewriting it",
-            body,
-        )
-        self.assertIn(
-            "it edits no plan file, change directory, or repository content",
+            "SHALL NOT require proposal.md, design.md, tasks.md, or spec deltas "
+            "for NEXT_CHANGE to exist at HEAD",
             body,
         )
 
@@ -703,8 +723,8 @@ class AuditorAutonomyContractTests(unittest.TestCase):
                 self.assertNotIn(retired, self.text)
                 self.assertNotIn(retired, self.ids)
         self.assertIn(
-            "There is no no-push waiver in this contract: do not request one, "
-            "do not look for one, and do not report one as missing.",
+            "There is no no-push waiver: do not request one, do not look for "
+            "one, and do not report one as missing.",
             self.flat,
         )
         self.assertIn(
@@ -716,25 +736,26 @@ class AuditorAutonomyContractTests(unittest.TestCase):
     # --- 8.2: every hard check survives --------------------------------
 
     def test_every_hard_audit_check_is_still_a_numbered_check(self) -> None:
-        for check in _HARD_AUDIT_CHECKS + (
-            "evidence-at-head",
-            "next-change-readiness",
-            "local-only-delivery",
-        ):
-            with self.subTest(check=check):
+        for check in _HARD_AUDIT_CHECKS:
+            with self.subTest(hard=check):
                 self.assertIn(check, self.ids)
+        self.assertEqual(
+            self.ids,
+            list(_ALL_AUDIT_CHECKS),
+            "the audit report carries exactly the nine checks in order",
+        )
 
     def test_hard_check_paragraph_still_names_the_full_set(self) -> None:
         expected = (
-            "Hard checks are never relaxed by a carry-forward: "
-            + ", ".join(_HARD_AUDIT_CHECKS[:-1])
-            + ", and "
-            + _HARD_AUDIT_CHECKS[-1]
-            + "."
+            "The hard checks are never relaxed by a carry-forward: "
+            "tracked-tree-clean, source-manifest-at-head, plan-at-head (when a "
+            "plan is named), archive-commit-implementation-paths, "
+            "run-state-ignored, and fresh-checkout-checks."
         )
         self.assertIn(expected, self.flat)
         self.assertIn(
-            "Any of them failed or unqualified is handoff_ready: false.",
+            "status is derived from the checks, never asserted alongside them. "
+            "There is no separate handoff_ready field and no shadow verdict.",
             self.flat,
         )
 
@@ -770,29 +791,17 @@ class AuditorAutonomyContractTests(unittest.TestCase):
             self.text, "`next_action: stop` is reserved for human-only boundaries", 3
         )
         self.assertIn(
-            "You SHALL NOT return stop, and SHALL NOT request an operator "
-            "decision, for:",
+            "You SHALL NOT return stop for an unauthored next change, a missing "
+            "remote upstream, run-state ignore work, an evidence retention gap "
+            "that can be superseded or carried forward, an evidence manifest "
+            "that exists but cannot be read or parsed, a plan-reachable "
+            "planned-slug collision the orchestrator can resolve at plan level, "
+            "or an uncommitted accepted source baseline.",
             section,
         )
-        for condition in (
-            "an unauthored next change — its proposal not existing yet is "
-            "expected;",
-            "a missing remote upstream, a push, or a pull request;",
-            "run-state ignore work such as the .opsx-run/ .gitignore entry;",
-            "a perf/evidence script default path;",
-            "a dispatch, review, or repair-round cap;",
-            "an uncommitted accepted source baseline.",
-        ):
-            with self.subTest(condition=condition):
-                self.assertIn(condition, section)
         self.assertIn(
             "Those return next_action: repair with an explicit action, or an "
             "unqualified carry-forward when no scoped repair exists.",
-            section,
-        )
-        self.assertIn(
-            "A cap is never a stop reason: report the concrete remaining work "
-            "instead.",
             section,
         )
 
@@ -818,36 +827,31 @@ class AuditorAutonomyContractTests(unittest.TestCase):
 
     def test_carry_forward_is_part_of_the_output_contract(self) -> None:
         self.assertIn('"carry_forward"', self.text)
-        self.assertIn('"disposition": "unqualified"', self.text)
         self.assertIn(
-            "A populated carry_forward requires repair.action: \"none\" and "
-            "severity: \"warning\"",
+            "When populated it names the missing artifact, the manifest "
+            "reference, the unqualified claim, and its disposition; it requires "
+            'repair.action: "none" and severity: "warning" unless the missing '
+            "artifact is the sole basis of an accepted claim, in which case the "
+            "blocker is blocking and the action is operator-decision.",
             self.flat,
         )
-        # The carry-forward rule relaxes only the evidence check; the hard
-        # checks stay hard.
+        # The carry-forward relaxes only the evidence check; status stays
+        # derived from the checks.
+        body = _check_body(self.text, 6, "evidence-at-head")
+        self.assertIn("unqualified with a carry_forward record", body)
         self.assertIn(
-            "an unqualified check is handoff_ready: false, except "
-            "evidence-at-head under the carry-forward rule below.",
-            self.flat,
+            'That blocker is a severity: warning with repair.action: "none", so '
+            "it does not by itself make status blocked.",
+            body,
         )
-        self.assertIn(
-            "An unqualified evidence-at-head check MAY coexist with "
-            "handoff_ready: true when both hold:",
-            self.flat,
-        )
-        self.assertIn(
-            "a recorded carry_forward is the one case where an unqualified "
-            "evidence check can still coexist with handoff_ready: true",
-            self.flat.lower(),
-        )
+        self.assertNotIn("handoff_ready: true", self.flat)
 
     def test_stop_vocabulary_is_unchanged(self) -> None:
         self.assertIn('"next_action": "continue|repair|stop"', self.text)
         self.assertIn(
             "next_action is continue when ready, repair when a scoped repair "
             "can clear every blocker, and stop only for a true human-only "
-            "boundary as listed in the stop reservation.",
+            "boundary.",
             self.flat,
         )
 
@@ -881,12 +885,9 @@ class HygienePhaseContractTests(unittest.TestCase):
         self.assertIn(
             "the accepted implementation files the auditor named", phase_a
         )
+        self.assertIn("the plan at PLAN_PATH", phase_a)
         self.assertIn(
             "the run-state ignore entry for .opsx-run/ in .gitignore", phase_a
-        )
-        self.assertIn(
-            "any retarget-script repair of a perf/evidence script default path.",
-            phase_a,
         )
 
     def test_repairable_evidence_blocker_cannot_hold_back_phase_a(self) -> None:
@@ -897,8 +898,8 @@ class HygienePhaseContractTests(unittest.TestCase):
             phase_a,
         )
         self.assertIn(
-            "A repairable evidence, manifest, checksum, or script-path "
-            "question SHALL NOT prevent the baseline commit",
+            "A repairable evidence, manifest, or checksum question SHALL NOT "
+            "prevent the baseline commit",
             phase_a,
         )
         self.assertIn("Never let a Phase B blocker prevent this commit.", self.flat)
@@ -954,20 +955,26 @@ class HygienePhaseContractTests(unittest.TestCase):
     def test_amendment_requires_own_current_round_commit_still_at_head(self) -> None:
         self.assertIn("## Amendment authority", self.text)
         section = _section(self.text, "Amendment authority")
-        self.assertIn("A commit is amendable only when both conditions hold:", section)
+        self.assertIn(
+            "A commit is amendable only when all three conditions hold:", section
+        )
         self.assertIn(
             "this writer created it during the current repair round;", section
         )
-        self.assertIn("it is still HEAD.", section)
+        self.assertIn("it is still HEAD;", section)
+        self.assertIn(
+            "an explicit operator statement authorizes that amend.", section
+        )
         self.assertIn(
             "A Phase A commit that already has a Phase B descendant is not HEAD "
             "and therefore is not amendable.",
             section,
         )
         self.assertIn(
-            "When either condition does not hold — the commit belongs to the "
-            "archiver, another worker, an earlier change, or the operator, or it "
-            "already has descendants — create a new commit instead.",
+            "When any condition does not hold — the commit belongs to the "
+            "archiver, another worker, an earlier change, or the operator, it "
+            "already has descendants, or no explicit amend authority exists — "
+            "create a new commit instead.",
             section,
         )
 
@@ -1215,7 +1222,8 @@ class CarryForwardContractTests(unittest.TestCase):
         self.assertIn('"class"', self.review_text)
         self.assertIn('"coverage"', self.review_text)
         self.assertIn(
-            "one coverage[] entry per supplied matrix case",
+            "one coverage[] entry for every case you derived for the active "
+            "change",
             self.review_flat,
         )
         self.assertIn(
