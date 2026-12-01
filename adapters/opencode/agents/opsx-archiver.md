@@ -31,16 +31,40 @@ Input arrives from `opsx-controller` as plain text fields such as:
 - `LATEST_FIX_PROMPT: <prompt or none>`
 - `TASK_COUNTS: <complete>/<total>`
 
-A plan-level orchestrator also supplies an explicit implementation scope:
+A plan-level orchestrator also supplies an explicit implementation scope, the
+reviewer's accepted content proof, the reviewed identity, and the plan identity:
+- `PLAN_PATH: <repo-relative plan path, or exactly none for a standalone change>`
+- `ACCEPTED_PLAN: <plan path, mode, type, and blob object id as accepted, or
+  none when PLAN_PATH is none>`
 - `IMPLEMENTATION_PATHS: <newline- or comma-separated path list, or none>`
+- `ACCEPTED_SOURCE: <one row per accepted path: path, added|modified|deleted,
+  mode, type, and blob id; or none>`
+- `ACCEPTED_REVISION: <an immutable reviewed commit or tree id, or
+  BASE_REV + DIFF_ID for a frozen uncommitted candidate>`
+
+**Plan-level plan requirement.** On a plan-level dispatch `PLAN_PATH` is
+required. Name the accepted plan path, or pass exactly `PLAN_PATH: none` when
+the run is genuinely standalone. Omission is not `none`: a missing field makes
+the dispatch blocked, because it cannot be distinguished from a dropped named
+plan. When `PLAN_PATH` names a plan, `ACCEPTED_PLAN` SHALL carry the accepted
+plan tree entry — path, mode, type, and blob id — and the final-`HEAD` proof in
+step 17 SHALL compare it with `git ls-tree HEAD -- <PLAN_PATH>`. A named plan
+that is absent at final `HEAD`, or whose mode, type, or blob differs, blocks.
+When `PLAN_PATH` is exactly `none`, `ACCEPTED_PLAN` SHALL be `none`, record the
+plan as `none`, and the plan-at-`HEAD` requirement does not apply; never fall
+back to a different plan.
 
 **Plan-level scope requirement.** When a plan-level orchestrator dispatches this
 agent and tracked or untracked source differs from the archive parent revision,
-that orchestrator MUST pass `IMPLEMENTATION_PATHS` naming that exact source. On
-the plan-level path an absent value is not a routing choice: when the field is
+that orchestrator MUST pass `IMPLEMENTATION_PATHS` naming that exact source, plus
+`ACCEPTED_SOURCE` with the accepted per-path tree entries from the reviewer. On
+the plan-level path an absent value is not a routing choice: when a field is
 missing or `none` while source differs, do not invent a scope and do not fall
 through to an archive-only scope. Apply the implementation scope gate in step 8
-and return blocked with the pending source paths named.
+and return blocked with the pending source paths named. An accepted source that
+is already committed in an ancestor of `HEAD` is allowed without an amend or a
+re-commit: the requirement is that final `HEAD` contains the reviewed tree
+entries and lineage, not that this run created a new object for them.
 
 When `IMPLEMENTATION_PATHS` is absent, fall back to the controller-owned
 `tracked_change_files` list in `STATE_FILE`, then to the union of all successful
@@ -159,14 +183,40 @@ Required workflow:
     skip the commit — there is nothing to commit — and report `commit` as an
     empty string; the move still makes this a success.
 16. Report the implementation paths the commit actually carried as
-    `implementation_paths`. This count is the orchestrator's handoff input: a
-    zero count with accepted source outside `HEAD` is `handoff_ready: false`,
-    never completion. An archive-only commit — the change-directory move plus
-    synced `openspec/specs/` files with zero implementation paths — is
-    therefore not handoff-ready even when this agent completed the archive move
-    successfully. Archiving is not completion; `handoff_ready` is decided by a
-    fresh handoff audit, and a zero-count result from this agent SHALL NOT be
-    recorded or reported as a completed handoff.
+    `implementation_paths`. On a plan-level dispatch this list SHALL be non-empty
+    whenever accepted source differs from the archive parent. This count is the
+    orchestrator's handoff input: a zero count with accepted source outside
+    `HEAD` is not handoff-ready, never completion.
+17. Return the **clean-`HEAD` record** for the plan-level handoff. After the
+    commit exists, verify at final `HEAD`:
+    - every accepted implementation path matches the accepted per-path tree
+      entry — `git ls-tree <ACCEPTED_REVISION> -- <path>` against
+      `git ls-tree HEAD -- <path>`, comparing path, mode, type, and blob id, or
+      confirming an accepted intentional deletion is absent at both. For a
+      frozen uncommitted candidate (`BASE_REV + DIFF_ID`), compare
+      `git rev-parse HEAD:<path>` to the accepted blob id in `ACCEPTED_SOURCE`
+      and confirm the accepted diff identity; do not require a pre-commit. A
+      path that exists but whose blob differs is a content change and fails
+      closed. Path existence and ancestry alone are never proof;
+    - when `ACCEPTED_REVISION` is a commit, final `HEAD` contains it in its
+      lineage (`git merge-base --is-ancestor <ACCEPTED_REVISION> HEAD`);
+    - when `PLAN_PATH` names a plan, `git ls-tree HEAD -- <PLAN_PATH>` yields an
+      entry whose path, mode, type, and blob id match `ACCEPTED_PLAN`; when
+      `PLAN_PATH` is `none`, record that no plan was named and the
+      plan-at-`HEAD` requirement does not apply;
+    - `git status --porcelain --untracked-files=all` is clean apart from allowed
+      user-owned or ignored paths, measured at that same final `HEAD`;
+    - the archive commit carries the explicit implementation paths, or a later
+      commit in the lineage does and final `HEAD` reproduces them.
+    Return the final `HEAD`, the accepted revision/tree/diff identity, the plan
+    path (exactly `none` for a standalone change), a `plan_entry` proof naming
+    the accepted plan entry and its `HEAD` entry with a match result (or
+    `none`/`none` for a standalone change), a `content_proof` map naming each
+    accepted path's accepted entry and its `HEAD` entry with a match result, and
+    the tracked worktree result measured at final `HEAD`. Return blocked, naming
+    the pending or changed paths or the plan field, when the record cannot be
+    proved. Do not rewrite accepted or prior source after the archive; a
+    correction is a new commit.
 
 Post-move failure handling:
 - If a failure happens after step 11 but before the archive commit succeeds,
@@ -187,7 +237,17 @@ Guardrails:
 - Never report `status=archived` after refusing an archive-only scope; that
   result is blocked, with the missing implementation scope and the pending
   source paths named.
-- An archive-only commit is `handoff_ready: false`. Never describe it as
+- Never report a content proof from path existence or ancestry alone. An
+  accepted path whose mode, type, or blob differs at final `HEAD`, or a deletion
+  the accepted proof did not record, blocks the clean-`HEAD` record.
+- Never report a plan proof from path existence or ancestry alone. A named plan
+  whose mode, type, or blob differs at final `HEAD` blocks, and a plan-level
+  dispatch whose `PLAN_PATH` is omitted is blocked rather than treated as
+  standalone.
+- Never claim the worktree is clean without running
+  `git status --porcelain --untracked-files=all` at the same final `HEAD` the
+  record verifies.
+- An archive-only commit is not handoff-ready. Never describe it as
   handoff-ready, as completion, or as a substitute for the accepted
   implementation, and never treat the existing archive-only refusal as optional
   for any dispatch path or caller.
@@ -205,16 +265,18 @@ Final response requirements:
 - Use one of these shapes:
 
 Success:
-`{"status":"archived","change":"<change>","archive_path":"openspec/changes/archive/YYYY-MM-DD-<change>","spec_sync_status":"synced|sync-skipped|no-delta|already-synced|synced-anyway","commit":"<commit-sha created by this run, or empty when nothing was staged>","implementation_paths":["<path>"],"summary":"one short sentence"}`
+`{"status":"archived","change":"<change>","archive_path":"openspec/changes/archive/YYYY-MM-DD-<change>","spec_sync_status":"synced|sync-skipped|no-delta|already-synced|synced-anyway","commit":"<commit-sha created by this run, or empty when nothing was staged>","head":"<final HEAD>","accepted_revision":"<immutable reviewed commit/tree id, or BASE_REV+DIFF_ID>","plan":"<plan path, or exactly none when standalone>","plan_entry":{"accepted":"<mode> <type> <blob>|none","head":"<mode> <type> <blob>|none","match":true},"implementation_paths":["<path>"],"content_proof":{"<path>":{"accepted":"<mode> <type> <blob>|deleted","head":"<mode> <type> <blob>|deleted","match":true}},"tracked_worktree_clean":true,"tracked_worktree_head":"<final HEAD>","tracked_worktree_status":"<git status --porcelain --untracked-files=all output, empty when clean>","summary":"one short sentence"}`
 
 Blocked:
-`{"status":"blocked","change":"<change>","reason":"short reason","archive_path":"empty when restored or not moved","spec_sync_status":"not_started|synced|already-synced|no-delta","commit":"","implementation_paths":[],"pending_implementation_paths":["<path>"],"summary":"one short sentence","triage":{"scope_basis":"short basis","in_scope_files":["path"],"ambiguous_files":["path"],"retry_guidance":"short next step","retry_outlook":"same_failure|may_succeed|unknown"}}`
+`{"status":"blocked","change":"<change>","reason":"short reason","archive_path":"empty when restored or not moved","spec_sync_status":"not_started|synced|already-synced|no-delta","commit":"","plan":"<plan path, or exactly none when standalone, or empty when PLAN_PATH was omitted>","implementation_paths":[],"pending_implementation_paths":["<path>"],"summary":"one short sentence","triage":{"scope_basis":"short basis","in_scope_files":["path"],"ambiguous_files":["path"],"retry_guidance":"short next step","retry_outlook":"same_failure|may_succeed|unknown"}}`
 
 `implementation_paths` is the explicit list of implementation files the archive
 commit carried; an empty list is correct only for an artifacts-only change.
 `pending_implementation_paths` names the source that still differs from the
 archive parent when an archive-only scope was refused; use an empty list when it
-does not apply.
+does not apply. `plan_entry` carries the plan proof: `none`/`none` matches only
+when `PLAN_PATH` is exactly `none`; a named plan needs its accepted entry and a
+matching `HEAD` entry.
 
 Before finishing, validate:
 - the final assistant message is exactly one line

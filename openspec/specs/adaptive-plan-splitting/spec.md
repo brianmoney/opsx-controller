@@ -4,8 +4,9 @@
 
 Define how a plan-level `opsx-orchestrator` run decides that a planned change is
 the wrong unit of work and replaces it with a preauthorized, exact set of child
-changes. The capability covers sizing a change before implementation, an
-explicit split-or-re-scope decision after two corrective rounds, the exact
+changes. One cohesive feature is one node by default; splitting is optional and
+precise when used, and is reserved for genuinely orthogonal capabilities or
+independent deploy/rollback units. The capability covers the exact
 `split_authorizations` model-level plan frontmatter contract, eligibility and
 obligation/dependency preservation, and the single authorized writer
 (`opsx-split-materializer`) that freezes a restorable donor and binds a clean
@@ -13,34 +14,34 @@ plan revision before any child is dispatched.
 
 ## Requirements
 
-### Requirement: Changes are sized before implementation
+### Requirement: Changes record an advisory sizing observation
 
 Before dispatching implementation for a planned change, the plan-level
-orchestrator SHALL record a sizing assessment covering the change's obligations,
-expected touched surfaces, expected review surface, and expected corrective
-rounds.
+orchestrator SHALL record an advisory sizing observation covering the change's
+obligations, expected touched surfaces, expected review surface, and whether it
+plausibly closes in one review cycle. The observation SHALL NOT be a blocking
+gate, a numeric score, or a mandatory split trigger. One cohesive feature SHALL
+be one node by default, even when a fixed-size heuristic would call it large.
 
-When the assessment cannot plausibly fit one implement-review-archive loop, or
-when the plan contains an exact split authorization for that parent, the
-orchestrator SHALL make an explicit split-or-continue decision before the
-implement dispatch. Sizing SHALL NOT be deferred until corrective rounds have
-been consumed.
+A split SHALL be considered only when the work is genuinely orthogonal — two
+unrelated capabilities — or when the pieces must be delivered as independent
+deploy/rollback units.
 
-#### Scenario: An oversized change is sized out before implementation
-- **WHEN** the pre-implementation sizing assessment shows that a change combines
-  orthogonal obligations that cannot plausibly close in one review loop
-- **THEN** the orchestrator records the assessment and makes the split-or-
-  continue decision before dispatching implementation
+#### Scenario: A large cohesive change stays one node
+- **WHEN** a prominent feature spans API, page, tests, and docs but is one
+  cohesive concern
+- **THEN** the orchestrator records the observation and dispatches it as one
+  node, without a split
 
-#### Scenario: A preauthorized split is recognized at sizing
-- **WHEN** a change has an exact `split_authorizations` entry and the sizing
-  assessment confirms the parent is oversized
-- **THEN** the split decision can be made before any corrective round is spent
+#### Scenario: Orthogonal capabilities are separated
+- **WHEN** a planned change combines two unrelated capabilities that can be
+  delivered and rolled back independently
+- **THEN** the orchestrator may propose an exact split before implementation
 
 #### Scenario: A well-sized change continues
-- **WHEN** the sizing assessment finds one concern, bounded obligations, and a
-  plausible single-loop review surface
-- **THEN** the orchestrator records the assessment and dispatches implementation
+- **WHEN** the observation finds one concern, bounded obligations, and a
+  plausible single-cycle review surface
+- **THEN** the orchestrator records the observation and dispatches implementation
   without selecting a split
 
 ### Requirement: Split authorizations are exact, model-level named replacements
@@ -95,7 +96,7 @@ A split SHALL be eligible only when all of the following hold:
 - no archived change, archived delta, or synced specification is edited.
 
 The parent SHALL NOT be archived or spec-synced as part of the split. The
-orchestrator's general autonomy, a `cap_override`, a reviewer verdict, or a
+orchestrator's general autonomy, a reviewer verdict, a passing audit, or a
 supervisor role SHALL NOT substitute for an exact authorization.
 
 #### Scenario: A human-gated parent is never split
@@ -269,89 +270,53 @@ reuse a slug.
 - **WHEN** a split record for the same parent is not yet `bound` or terminal
 - **THEN** a second selection for that parent is refused
 
-### Requirement: Two corrective rounds trigger an explicit split-or-re-scope decision
+### Requirement: Splitting is optional and orthogonal-only
 
-After two corrective rounds and before any further corrective dispatch, the
-orchestrator SHALL record an explicit split-or-re-scope decision with its basis.
-It SHALL prefer a split when a previously corrected blocker class has reopened,
-the blocker set is not shrinking across rounds, or the remaining work is
-orthogonal to the parent's stated concern.
+A split SHALL be considered only for genuinely orthogonal work or independent
+deploy/rollback units. There SHALL be no mandatory split threshold, no
+split-or-re-scope decision keyed to a corrective-round count, and no
+corrective-round budget or inheritance.
 
-The decision set SHALL be exactly one of:
-
-1. **Split** — a structural replacement executed by `opsx-split-materializer`,
-   which SHALL be the sole executor of every structural split.
-2. **Re-scope** — narrowing the parent to its accepted surface and carrying the
-   remainder forward as a new slice with an explicit obligation mapping.
-3. **Carry-forward** — recording the remainder as a carry-forward item while
-   independent authorized work continues.
-
-The decision set SHALL NOT include a third corrective round, a bounded-continue
-option, an operator convergence question, or a terminal stop. The orchestrator
-SHALL NOT authorize a third corrective round for the same blocker class, SHALL
-NOT stop because a corrective-round count was reached, and SHALL NOT ask the
-operator for internal convergence authorization.
-
-A split SHALL be selected from an exact `split_authorizations` entry when the
-plan provides one. Where a split is indicated and no exact entry exists, an
-unpreauthorized split SHALL be permitted only where the plan's own split rules or
-plan text permit it; the standard change-writer SHALL then author the child set
-to the same exactness invariants as an authorization — a complete obligation map,
-a dependency remap, and an aggregate exit — and the materializer SHALL execute
-it. Where the plan reserves split approval to the operator, the orchestrator
-SHALL NOT split autonomously: it SHALL honor the plan's declared operator
-checkpoint, or re-scope and carry forward. It SHALL NOT invent a materializer or
+When a split is selected, it SHALL be executed by `opsx-split-materializer`, which
+SHALL be the sole executor of every structural split. A split SHALL be selected
+from an exact `split_authorizations` entry when the plan provides one. Where a
+split is indicated and no exact entry exists, an unpreauthorized split SHALL be
+permitted only where the plan's own split rules or plan text permit it; the
+standard change-writer SHALL then author the child set to the same exactness
+invariants as an authorization — a complete obligation map, a dependency remap,
+and an aggregate exit — and the materializer SHALL execute it. Where the plan
+reserves split approval to the operator, the orchestrator SHALL NOT split
+autonomously: it SHALL honor the plan's declared operator checkpoint, or narrow
+the change and carry the remainder forward. It SHALL NOT invent a materializer or
 a plan edit.
 
-A proposed re-scope/authority decision SHALL be recorded as a ledger artifact
-naming the parent, the proposed child slugs, the scope and obligation mapping,
-the dependency remap, the aggregate exit, and the authority or plan permission
-that is missing. It SHALL NOT be returned as a terminal stop and SHALL NOT block
-independent authorized work.
+When a split is indicated but unauthorized, or the work is cohesive and should
+not split, a proposed re-scope/authority decision SHALL be recorded as a ledger
+artifact naming the parent, the proposed child slugs, the scope and obligation
+mapping, the dependency remap, the aggregate exit, and the authority or plan
+permission that is missing. It SHALL NOT be returned as a terminal stop and SHALL
+NOT block independent authorized work.
 
-Children of a split SHALL inherit the parent's corrective-round consumption by
-blocker class. A blocker class that consumed a corrective round in the parent
-SHALL NOT receive a fresh two-round budget in a child; a blocker class introduced
-by a child's own diff accrues under that child's budget. The ledger SHALL record
-the inherited classes and their consumed counts per child.
+A split child SHALL NOT inherit a corrective-round budget, because there is no
+such budget. The fix-while-narrowing rule applies to each node from its own
+blocker identities.
 
-#### Scenario: A reopened blocker class prefers split
-- **WHEN** the same blocker class that a prior corrective round claimed to fix
-  is reopened after the second round
-- **THEN** the recorded decision prefers a split over another corrective round,
-  and the split is executed by `opsx-split-materializer` under the plan's split
-  permission
+#### Scenario: A cohesive change is not split
+- **WHEN** a change is large but one cohesive concern
+- **THEN** no split is required and the orchestrator drives it as one node
 
-#### Scenario: Non-shrinking blockers prefer split
-- **WHEN** the blocking finding count and severity are not shrinking across the
-  two corrective rounds
-- **THEN** the recorded decision prefers a split over another corrective round
+#### Scenario: Orthogonal work is split under exact authority
+- **WHEN** the work is genuinely orthogonal and the plan contains an exact
+  `split_authorizations` entry
+- **THEN** the orchestrator selects the entry and `opsx-split-materializer`
+  executes the split
 
-#### Scenario: Orthogonal remaining work prefers split
-- **WHEN** the remaining work is orthogonal to the parent's stated concern
-- **THEN** the recorded decision prefers a split over another corrective round
-
-#### Scenario: Unauthorized split returns a proposed decision
+#### Scenario: Unauthorized split records a proposed decision
 - **WHEN** a split is indicated but the plan contains no exact authorization and
   its own split rules do not permit an unpreauthorized split
 - **THEN** the orchestrator records the concrete proposed re-scope/authority
-  decision in the ledger, narrows to the accepted surface, carries the remainder
-  forward, and continues, without returning a terminal stop and without stopping
-  on the raw corrective-round count
-
-#### Scenario: Continue is one bounded correction with a closure test
-- **WHEN** after the second failing review the remaining blocker is
-  `introduced_by_diff` inside the accepted surface and the retired bounded-continue
-  option is considered
-- **THEN** no third corrective round is authorized; the named closure test becomes
-  the acceptance condition of the chosen successor slice or carry-forward record,
-  and the decision is split, re-scope, or carry-forward
-
-#### Scenario: Independent authorized work continues
-- **WHEN** a blocked change awaits a re-scope/authority decision and another
-  ready plan change is already authorized
-- **THEN** the orchestrator may drive that independent change and does not treat
-  the blocked change as authorization to widen scope
+  decision, narrows to the accepted surface, carries the remainder forward, and
+  continues without a terminal stop
 
 #### Scenario: A plan-permitted unpreauthorized split is authored then materialized
 - **WHEN** a split is indicated, the plan contains no exact
@@ -364,18 +329,10 @@ the inherited classes and their consumed counts per child.
 #### Scenario: A plan-reserved split approval is honored
 - **WHEN** the plan reserves split approval to its declared operator checkpoint
 - **THEN** the orchestrator does not split autonomously; it honors that
-  checkpoint, or re-scopes and carries the remainder forward, and it does not
-  invent a materializer or a plan edit
+  checkpoint, or narrows and carries the remainder forward
 
-#### Scenario: A third corrective round is refused
-- **WHEN** the second corrective round's review fails and `MAX_DISPATCHES` still
-  has headroom
-- **THEN** no third corrective round is authorized, no `cap_override` naming one
-  is recorded, and the decision is split, re-scope, or carry-forward
-
-#### Scenario: A split child inherits the parent's consumed rounds
-- **WHEN** a blocker class consumed a corrective round in the parent and a child
-  owns that obligation
-- **THEN** the child's ledger record inherits the consumed count for that class
-  and the child's budget for it is not refreshed, while a blocker class new to
-  that child's own diff accrues under the child's budget
+#### Scenario: Independent authorized work continues
+- **WHEN** a blocked change awaits a re-scope/authority decision and another
+  ready plan change is already authorized
+- **THEN** the orchestrator may drive that independent change and does not treat
+  the blocked change as authorization to widen scope

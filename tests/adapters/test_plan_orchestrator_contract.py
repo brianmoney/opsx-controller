@@ -51,36 +51,88 @@ class PlanOrchestratorContractTests(unittest.TestCase):
         self.assertIn("its source", text)
         self.assertIn("Do not infer the tier from the plan title", text)
 
-    def test_budget_is_always_in_force_with_a_tier_default(self) -> None:
+    def test_budget_is_a_wall_clock_guard_not_a_dispatch_cap(self) -> None:
         text = _ORCHESTRATOR.read_text(encoding="utf-8")
-        self.assertIn("A per-change dispatch budget is always in force", text)
-        self.assertIn("tier default", text)
-        self.assertIn("MAX_DISPATCHES", text)
-        self.assertIn("Check the budget before every dispatch", text)
-        self.assertIn("when a child completes", text)
-        self.assertIn("never reset or silently extend a budget", text)
-        # Each tier must name a concrete default so a run is never unbounded.
-        for tier_cap in ("`poc` 12", "`phase` 30", "`release` 60"):
-            self.assertIn(tier_cap, text)
+        flat = _flat(text)
+        self.assertIn("## Runaway guard and budget", text)
+        self.assertIn(
+            "The only runaway guard is a genuine wall-clock limit",
+            flat,
+        )
+        self.assertIn("When that limit is exceeded", flat)
+        self.assertIn("never invent or reset a budget", flat)
+        self.assertIn("optional `BUDGET` value, or a plan budget", flat)
+        # The retired per-tier dispatch cap must not come back.
+        for retired in (
+            "MAX_DISPATCHES",
+            "tier default",
+            "always in force",
+            "Check the budget before every dispatch",
+        ):
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, text)
 
     def test_the_tier_selects_the_pipeline_not_just_the_threshold(self) -> None:
         text = _ORCHESTRATOR.read_text(encoding="utf-8")
-        self.assertIn("The tier\nselects the pipeline, not only what may block.", text)
-        self.assertIn("**`poc`** — stages 1, 2", text)
-        # The cheap tier must not pay for a split, a coverage matrix, or a
-        # fresh independent auditor.
-        self.assertIn("the\nevidence packet, and the coverage matrix are not required", text)
+        flat = _flat(text)
+        # Resolution order is node override, then invocation, then plan, then poc.
         self.assertIn(
-            "a fresh `opsx-integration-auditor`\nis required only when a repair "
-            "was performed",
-            text,
+            "Resolve it as the selected node's `**Acceptance:**` override, then "
+            "the explicit invocation value, then the plan frontmatter, then "
+            "`poc`",
+            flat,
         )
+        self.assertIn(
+            "Neither a node override nor an explicit invocation value lowers a "
+            "mandatory gate or a human gate.",
+            flat,
+        )
+        # poc and phase run one stage set; phase gates add no stage.
+        self.assertIn("### `poc` and `phase`: one stage set", text)
+        self.assertIn(
+            "Both tiers run the same stages and the same archive handoff",
+            flat,
+        )
+        self.assertIn(
+            "A named phase gate or phase threshold may block at `phase`; it "
+            "does not add a stage.",
+            flat,
+        )
+        # The old per-tier pipeline split and cheap-tier exclusions are retired.
+        for retired in (
+            "The tier selects the pipeline, not only what may block.",
+            "**`poc`** — stages 1, 2",
+            "the evidence packet, and the coverage matrix are not required",
+        ):
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, text)
 
     def test_release_keeps_the_full_ceremony(self) -> None:
         text = _ORCHESTRATOR.read_text(encoding="utf-8")
-        self.assertIn("**`release`** — all ten stages below.", text)
-        # Loosening a tier must never loosen the floor for release.
-        self.assertIn("Never apply release-grade requirements in `poc` tier.", text)
+        flat = _flat(text)
+        self.assertIn(
+            "`release` runs the same stages, plus:", flat
+        )
+        self.assertIn("Fresh integration audit", flat)
+        for check in (
+            "tracked-tree-clean",
+            "source-manifest-at-head",
+            "plan-at-head",
+            "archive-commit-implementation-paths",
+            "run-state-ignored",
+            "evidence-at-head",
+            "next-change-readiness",
+            "local-only-delivery",
+            "fresh-checkout-checks",
+        ):
+            with self.subTest(check=check):
+                self.assertIn(check, text)
+        # An audit is release-only; the other tiers keep the archiver record.
+        self.assertIn(
+            "There is no phase audit exception and no separate record-only "
+            "audit dispatch. An audit is release-only",
+            flat,
+        )
 
     def test_plan_authoring_declares_acceptance(self) -> None:
         text = _PLAN_AUTHORING.read_text(encoding="utf-8")
@@ -176,8 +228,8 @@ class PlanOrchestratorContractTests(unittest.TestCase):
         self.assertIn("runtime input, not an authoring edit", flat)
 
 
-class MaximumSurfaceHeuristicTests(unittest.TestCase):
-    """Plan authoring sizes a change against all five surfaces before writing."""
+class AdvisorySizingObservationTests(unittest.TestCase):
+    """Plan authoring records advisory sizing and splits only orthogonal work."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -186,15 +238,15 @@ class MaximumSurfaceHeuristicTests(unittest.TestCase):
         cls.command = _PLAN_COMMAND.read_text(encoding="utf-8")
         cls.flat_command = _flat(cls.command)
 
-    def test_reference_publishes_every_dimension_and_its_maximum(self) -> None:
-        self.assertIn("### Maximum Change Surface", self.reference)
+    def test_reference_publishes_the_advisory_sizing_range(self) -> None:
+        self.assertIn("### One Feature, One Node", self.reference)
         expected = {
-            "Named surfaces": "3 (one primary plus at most two supporting)",
-            "Pages / endpoints / routes": "3 total",
-            "Acceptance scenarios": "5",
-            "Tasks": "12",
+            "Named surfaces": "~3",
+            "Pages / endpoints / routes": "~3",
+            "Acceptance scenarios": "~5",
+            "Tasks": "~12",
             "Expected production diff": (
-                "400 changed lines (additions + deletions), excluding tests, "
+                "~1000 changed lines (additions + deletions), excluding tests, "
                 "fixtures, and docs"
             ),
         }
@@ -204,6 +256,12 @@ class MaximumSurfaceHeuristicTests(unittest.TestCase):
                     _table_row(self.reference, dimension),
                     f"{dimension} | {maximum}",
                 )
+        self.assertIn("| Observation | Advisory only |", self.reference)
+        self.assertIn(
+            "They are observations recorded with the change, never a blocking "
+            "gate:",
+            self.flat_reference,
+        )
 
     def test_reference_defines_a_named_surface(self) -> None:
         self.assertIn(
@@ -220,73 +278,81 @@ class MaximumSurfaceHeuristicTests(unittest.TestCase):
             self.flat_reference,
         )
 
-    def test_reference_mandates_the_cross_surface_split(self) -> None:
+    def test_reference_splits_only_genuinely_orthogonal_work(self) -> None:
         self.assertIn(
-            "The mandatory split rule is independent of the numeric limits: a "
-            "change that spans",
+            "Decompose only where a change would combine genuinely orthogonal "
+            "capabilities, or where the pieces must be independent "
+            "deploy/rollback units.",
             self.flat_reference,
         )
         self.assertIn(
-            "API + CLI + page + freshness + error taxonomy",
+            "do not split because the diff is large: review the actual cohesion.",
             self.flat_reference,
         )
         self.assertIn(
-            "or three or more named surfaces, SHALL be split before it is "
-            "written. There is no review override for this rule.",
+            "The advisory counts below exist to start a conversation about "
+            "cohesion, not to authorize a mechanical split.",
             self.flat_reference,
         )
-        self.assertIn(
-            "Exceeding a numeric threshold requires the author to split or "
-            "narrow the change.",
-            self.flat_reference,
-        )
+        # The retired mandatory cross-surface split must not return.
+        self.assertNotIn("The mandatory split rule", self.flat_reference)
+        self.assertNotIn("SHALL be split", self.flat_reference)
 
-    def test_command_records_the_five_dimension_assessment(self) -> None:
+    def test_command_records_the_advisory_observation_not_a_gate(self) -> None:
         self.assertIn(
-            "Apply the maximum-surface heuristic to every change before writing "
-            "it: at most 3 named surfaces (one primary plus at most two "
+            "Record an **advisory** sizing observation for each change before "
+            "writing it: an approximate named-surface count, "
+            "pages/endpoints/routes, acceptance scenarios, tasks, and expected "
+            "production diff.",
+            self.flat_command,
+        )
+        self.assertIn("These counts are observations, never gates.", self.flat_command)
+        self.assertIn(
+            "Apply the advisory surface heuristic to every change before writing "
+            "it: around 3 named surfaces (one primary plus at most two "
             "supporting), 3 pages/endpoints/routes, 5 acceptance scenarios, 12 "
-            "tasks, and 400 expected production changed lines (additions + "
-            "deletions), excluding tests, fixtures, and docs.",
-            self.flat_command,
-        )
-        self.assertIn(
-            "A named surface is a distinct externally observable contract",
-            self.flat_command,
-        )
-        self.assertIn(
-            "Record the five-dimension surface assessment for every change in "
-            "its scope and success parameters",
+            "tasks, and around 1000 expected production changed lines "
+            "(additions + deletions), excluding tests, fixtures, and docs.",
             self.flat_command,
         )
 
-    def test_command_mandates_the_cross_surface_split(self) -> None:
+    def test_command_treats_exceeding_a_capacity_as_a_cohesion_signal(self) -> None:
         self.assertIn(
-            "Split a change before writing it when it spans API + CLI + page + "
-            "freshness + error taxonomy, or three or more named surfaces.",
+            "One cohesive feature is one node by default; split only when the "
+            "work is genuinely orthogonal (two unrelated capabilities) or must "
+            "be delivered as independent deploy/rollback units.",
             self.flat_command,
         )
         self.assertIn(
-            "That rule is independent of the numeric limits and has no review "
-            "override; a recorded numeric exception does not waive it either.",
+            "A large cohesive change does not split merely because it crosses a "
+            "numeric threshold.",
+            self.flat_command,
+        )
+        self.assertIn(
+            "Exceeding one is a signal to examine cohesion, not an automatic "
+            "split.",
+            self.flat_command,
+        )
+        self.assertNotIn(
+            "Split a change before writing it when it spans",
             self.flat_command,
         )
 
-    def test_command_self_verifies_and_reports_the_assessment(self) -> None:
+    def test_command_self_verifies_and_reports_the_observation(self) -> None:
         self.assertIn(
-            "Verify every change against the maximum-surface heuristic: named "
-            "surfaces, pages/endpoints/routes, acceptance scenarios, tasks, and "
-            "expected production diff.",
+            "Verify each change's advisory sizing observation is recorded "
+            "(named surfaces, pages/endpoints/routes, acceptance scenarios, "
+            "tasks, and expected production diff)",
             self.flat_command,
         )
         self.assertIn(
-            "Report the recorded five-dimension surface assessment for each "
-            "change, and every change that was split, narrowed, or proposed for "
-            "re-scope with the surface that prompted it.",
+            "A large cohesive change stays one node; propose a split only when "
+            "the work is genuinely orthogonal or must roll back independently.",
             self.flat_command,
         )
         self.assertIn(
-            "never omit the assessment or the decision",
+            "Report the recorded advisory sizing observation for each change, "
+            "and any change it proposed for a split",
             self.flat_command,
         )
 

@@ -56,7 +56,8 @@ split_authorizations:   # optional; exact preauthorized named replacements
 ---
 ```
 
-`acceptance` is the plan's blocking threshold, not a status claim. It is one of:
+`acceptance` is the plan's default blocking threshold, not a status claim. It is
+one of:
 
 - `poc` — a bounded proof of concept. Only a broken core path, a safety or
   credential exposure, or a false claim blocks. Hardening and release-grade
@@ -67,12 +68,16 @@ split_authorizations:   # optional; exact preauthorized named replacements
   qualification, rollback/restore, offline dependencies, the classified suite,
   and detached-process containment are all in scope.
 
-Default to `poc` only when the plan really is a bounded proof of concept. Set
-`phase` or `release` explicitly when those gates are in scope; do not leave a
-release plan at the default. The model-orchestrated `opsx-orchestrator` resolves
-the tier as: explicit invocation value, then this frontmatter field, then
-`poc`. The field is plan metadata; it does not replace the plan's success
-parameters or gates.
+The default is `poc`. Set `phase` or `release` explicitly when those gates are
+in scope; do not leave a release plan at the default. The model-orchestrated
+`opsx-orchestrator` resolves the effective tier for a node as: an explicit
+per-node `**Acceptance:**` override, then the explicit invocation value, then
+the plan frontmatter field, then `poc`. A node override is scoped to that node:
+a `poc` node inside a `phase` plan is valid, and the node pays only `poc`
+process. The field is plan metadata; it does not replace the plan's success
+parameters or gates, and neither the explicit invocation value nor a node
+override SHALL lower a mandatory gate, a human gate, or the controller's safety
+floor.
 
 `human_gates` is an optional list of exact change slugs declared in the same
 plan. A listed change is operator-gated for a model-level plan run: the
@@ -103,15 +108,16 @@ edit, and the plan frontmatter is left unchanged.
 ### Split Authorizations
 
 `split_authorizations` is an optional list of **exact preauthorized named
-replacements** for the model-level `opsx-orchestrator`. It is the only
-preauthorized authority for replacing a planned change with a different set of
-nodes; where it holds no entry for the parent, a split is permitted only where
-the plan's own split rules or text permit one, under the same materializer. It
-is not a conditional-DAG format, it adds no compiled-manifest key, and
-`opsx-plan compile` does not read it. When an entry is selected, the tracked plan
-is revised to contain only the chosen nodes; the parent and every unchosen node
-are absent, so the deterministic compiler still receives an ordinary
-unconditional plan.
+replacements** for the model-level `opsx-orchestrator`. Split machinery is
+opt-in and precise when used, never required for an ordinary cohesive change or
+plan. An entry is the preauthorized authority for replacing a planned change
+with a different set of nodes; where it holds no entry for the parent, a split
+is permitted only where the plan's own split rules or text permit one, under the
+same materializer. It is not a conditional-DAG format, it adds no
+compiled-manifest key, and `opsx-plan compile` does not read it. When an entry
+is selected, the tracked plan is revised to contain only the chosen nodes; the
+parent and every unchosen node are absent, so the deterministic compiler still
+receives an ordinary unconditional plan.
 
 Each entry has this shape:
 
@@ -152,12 +158,12 @@ change the trust/privacy posture, or touch an archived change. The parent SHALL
 NOT be archived or spec-synced as part of the replacement, and its checked tasks
 are never reused as child acceptance.
 
-General autonomy, a reviewer verdict, a `cap_override`, and a supervisor role are
+General autonomy, a reviewer verdict, a passing audit, and a supervisor role are
 not split authority. The orchestrator selects an entry only by exact match and
 fails closed otherwise. When a split is indicated but no exact entry exists, it
-returns a proposed re-scope/authority decision rather than editing the plan or
-stopping on a raw round count. Authors must not describe a split as prose such
-as "split this if it gets hard": conditional prose authorizes nothing.
+records a proposed re-scope/authority decision rather than editing the plan.
+Authors must not describe a split as prose such as "split this if it gets hard":
+conditional prose authorizes nothing.
 
 ### Sections (in order)
 
@@ -186,6 +192,11 @@ Each change body contains these six fields in this exact order:
 - **`**Out of scope:**`** — explicit non-goals for this change.
 - **`**Success parameters:**`** — verifiable, executable criteria that
   confirm the change is complete.
+
+An optional **`**Acceptance:**`** field MAY follow the capability field to
+override the plan's default tier for this node only (`poc`, `phase`, or
+`release`). Omit it to inherit the plan frontmatter. The override never lowers a
+mandatory gate or the controller's safety floor.
 
 ### Closing Sections
 
@@ -370,6 +381,17 @@ When authoring a plan that references commands, verify the client
 registration in the repository rather than copying a spelling from another
 repo. A wrong command form fails at the first invocation.
 
+A single change that is not part of a named plan is driven on the approved
+model-level path by a configured `opsx-orchestrator` invocation with
+`START_CHANGE: <change-id>` — or `CHANGE: <change-id>` with no `PLAN` — which
+resolves one already-authored change by slug and drives it with no compiled
+manifest and no mandatory split. Do not require `opsx-plan compile` for that
+mode and do not present `opsx-run` as the answer for standalone model-level
+work: `opsx-run` is the deterministic single-change controller entrypoint, not
+the model-level standalone route. `/opsx-ship` is a separate legacy conductor
+contract, not the approved standalone path and not a required retry loop for
+this mode.
+
 ## Current OpenSpec Facts
 
 These facts affect how changes are proposed and structured. They hold at the
@@ -410,61 +432,55 @@ as a proposed capability in the plan's `Capability Ownership` section.
 
 ## Loop-Aware Scoping
 
-The orchestrator drives changes through implement-review-archive loops
-(up to `max_rounds` rounds, default 5). Size each change to fit a single
-loop. A change that requires more rounds than the ceiling stalls the plan.
+The orchestrator drives a change through implement, review, fix-while-narrowing,
+and archive. One cohesive feature is one node by default. Sizing counts are
+advisory observations, never gates: an ordinary cohesive change does not split
+because it crosses a numeric threshold.
 
-### One Concern Per Change
+### One Feature, One Node
 
-Decompose requests into small, independently verifiable, independently
-revertable changes. Each change addresses exactly one concern. A change
-that combines a refactor, a feature, and a docs update will fail review
-repeatedly because the reviewer cannot approve one aspect without approving
-all three.
+Decompose only where a change would combine genuinely orthogonal capabilities,
+or where the pieces must be independent deploy/rollback units. A feature, its
+tests, its docs, and its small follow-through stay in one change. Do not split a
+refactor, a feature, and a docs update merely because they touch different
+files, and do not split because the diff is large: review the actual cohesion.
 
-### Maximum Change Surface
+The advisory counts below exist to start a conversation about cohesion, not to
+authorize a mechanical split. They are observations recorded with the change,
+never a blocking gate:
 
-Size each change against all five dimensions before it is written:
-
-| Dimension | Maximum before split or narrowing |
+| Observation | Advisory only |
 |---|---|
-| Named surfaces | 3 (one primary plus at most two supporting) |
-| Pages / endpoints / routes | 3 total |
-| Acceptance scenarios | 5 |
-| Tasks | 12 |
-| Expected production diff | 400 changed lines (additions + deletions), excluding tests, fixtures, and docs |
+| Named surfaces | ~3 |
+| Pages / endpoints / routes | ~3 |
+| Acceptance scenarios | ~5 |
+| Tasks | ~12 |
+| Expected production diff | ~1000 changed lines (additions + deletions), excluding tests, fixtures, and docs |
 
 A **named surface** is a distinct externally observable contract: an API
 endpoint group, a CLI command group, a page/UI route, a freshness or persistence
 contract, an error taxonomy, or a cache layer. A page that adds an API endpoint
 counts as both.
 
-The mandatory split rule is independent of the numeric limits: a change that
-spans **API + CLI + page + freshness + error taxonomy**, or three or more named
-surfaces, SHALL be split before it is written. There is no review override for
-this rule.
-
-Exceeding a numeric threshold requires the author to split or narrow the change.
-There is no operator-authorization exception inside the run, and no exception
-waives the mandatory cross-surface split. The split checkpoint is the default
-response to an oversized change, not another review override: never leave an
-oversized change for corrective rounds to discover. The `/opsx-plan` authoring
-command records the five-dimension assessment for every change and reports any
-change that was split, narrowed, or proposed for re-scope.
+When the observation is far outside the advisory range *and* the work is
+genuinely independent, propose a split. When it is outside the range but the
+work is cohesive, keep one node and let the fix-while-narrowing rule govern.
+Optional split machinery remains precise when used; it is never required for an
+ordinary single change or plan.
 
 ### Size Before Implementation
 
-Size each change for one implement-review-archive loop before implementation,
-not after two failed corrective rounds. A sizing note identifies the change's
-obligations, the surfaces and tests it is likely to touch, its expected review
-surface, and whether it plausibly closes in one loop. The model-level
-`opsx-orchestrator` records this assessment before its implement dispatch and
-uses it, not the round count alone, to decide whether a preauthorized replacement
-is the better unit.
+Record an advisory sizing observation before implementation: the change's
+obligations, likely touched surfaces and tests, expected review surface, and
+whether it plausibly closes in one review cycle. Record it with the change; it
+is an observation, not a numeric score and not a split trigger. The
+`/opsx-plan` authoring command reports the observation and any change it
+proposed for a split, but a plan is complete without a split.
 
-When a change is too large to size confidently, either narrow it in the plan or
-declare an exact `split_authorizations` entry. Do not rely on repeated
-`cap_override` entries to carry an oversized change.
+When the work is genuinely orthogonal and too large to review as one unit,
+either narrow it in the plan or declare an exact `split_authorizations` entry.
+Never rely on repeated `cap_override` entries: there is no cap override in this
+contract.
 
 ### Acceptance-Surface Enumeration
 
@@ -486,53 +502,61 @@ explicit accepted plan change, never a silent review correction. Keep the
 surface proportional to the change: no release-grade hardening on a `poc` change
 and no speculative case the plan has not accepted.
 
-The surface assessment is the five dimensions in **Maximum Change Surface**.
-Record named surfaces, pages/endpoints/routes, acceptance scenarios, task count,
-and expected production diff in the change's scope and success parameters, or in
-the authoring response when the change body carries no sizing note. When the
-enumeration exceeds the maximum, propose the split before writing.
+Record the advisory named surfaces, pages/endpoints/routes, acceptance
+scenarios, task count, and expected production diff in the change's scope and
+success parameters, or in the authoring response when the change body carries no
+sizing note. This is an observation; it does not block authoring.
 
-### Split-or-Re-scope After Two Corrective Rounds
+### Fix While Narrowing
 
-Two corrective rounds are the default budget for one change. After the second
-corrective round's review still fails, and before any further corrective
-dispatch, the decision set is exactly:
+A review that finds a blocking `introduced_by_diff` defect earns a scoped
+corrective fix. The initial review is not a fix round. Correct only the defects
+the reviewed diff introduced or newly exposed; never widen the accepted surface
+to clear a finding.
 
-- **Split** — select the plan's exact `split_authorizations` entry when one
-  exists. When no exact entry exists, a split is permitted only where the plan's
-  own split rules or plan text permit an unpreauthorized split; the children are
-  authored to authorization-equivalent exactness — a complete obligation map, a
-  dependency remap, and an aggregate exit — and `opsx-split-materializer`
-  executes the structural split.
-- **Re-scope** — narrow the current change to its accepted surface and carry the
-  remainder forward as a new slice with an explicit obligation mapping.
-- **Carry-forward** — when neither split nor re-scope is permitted by the plan,
-  record the remainder as a carry-forward item.
+After the fix, dispatch a fresh review and compare the new blocking set with the
+previous one using stable blocker identities. A stable blocker identity is the
+reviewer's `blocker_id`, derived from the underlying defect's requirement and
+locus, never from its severity, wording, or round:
 
-Prefer split when a previously corrected blocker class has reopened, the blocker
-set is not shrinking across rounds, or the remaining work is orthogonal to the
-parent's stated concern; otherwise re-scope or carry forward.
+- **Empty accepted set** — the fresh review has no blocking finding: archive.
+- **Proper subset with closure evidence** — every current blocker identity was
+  in the previous set, the previous set has at least one identity the current set
+  no longer has, and the evidence names how each closed identity was proved
+  closed with verifiable evidence (a path, git object, command, exit code, or
+  count): continue with another scoped fix.
+- **No shrink, a new blocker, a renamed blocker, a split blocker, or a
+  downgraded blocker** — stop. Report the residual blocker set, its evidence,
+  and the operator options. Renaming a blocker, splitting one into several,
+  creating a new one, or reducing its severity to make it disappear does not
+  count as closure.
+- **No longer acceptable** — if the corrected work is outside the accepted tier
+  or would require widening scope, stop rather than continue.
 
-There is no third corrective round, no bounded-continue option, no operator
-convergence question, and no terminal stop on the round count. A proposed
-re-scope/authority decision — a split the plan does not permit — is a recorded
-ledger artifact reported in the run, not a decision request that ends it.
-Independent work that is already authorized by the plan may continue.
+An operator MAY explicitly authorize more fix rounds for one change. The
+authorization is per change, recorded once, and never inherited by a different
+change. There is no `cap_override`, no numeric review or dispatch cap, and no
+corrective-budget inheritance.
 
-A split child does not receive a fresh two-round budget for work that already
-consumed rounds in its parent. Consumption is inherited by blocker class: a
-blocker class that consumed a corrective round in the parent is recorded as
-consumed for the child that owns that obligation, and a class first introduced by
-the child's own diff accrues under that child's budget. A child that exhausts its
-inherited allowance enters the same split-or-re-scope decision as any other
-change.
+The only runaway guard is a genuine elapsed wall-clock deadline, independent of
+round and dispatch counts. The optional `BUDGET` invocation value is that
+deadline: elapsed execution time measured from the run's start, or the harness's
+own deadline for the run, excluding human-wait duration. It is never a review or
+dispatch cap. A plan budget applies only when the plan states a wall-clock limit
+explicitly, with the same elapsed-time meaning; a plan that states none imposes
+none, and no round or dispatch cap stands in its place. When the deadline is
+exceeded, stop and report the residual work and the operator options. A
+per-change timer, when a supervisor records one, measures that change's own
+dispatch intervals with the same execution-elapsed semantics. This is separate
+from the fix-while-narrowing rule: a non-shrinking, new, renamed, split, or
+downgraded blocker still stops the cycle on its own. A clean node's
+six-dispatch / two-cycle profile is reported as an observation, never as a gate.
 
 Controller specs set the floor and a plan may tighten but never loosen them.
 Where plan text and a controller capability spec prescribe different behavior
-for the same situation, the tighter rule governs: a plan may reserve a split for
-its own checkpoint, shorten a corrective budget, narrow the surface limits, add a
-gate, or raise an evidence bar, but it may not permit a bounded third corrective
-round, widen a surface, remove a gate, or weaken a stop condition or a hard
+for the same situation, the tighter rule governs: a plan may add a gate, narrow
+a change's scope, or raise an evidence bar, but it may not lower a mandatory
+gate, widen a surface, remove a gate, weaken a stop condition, or weaken a hard
 handoff check. Plan silence leaves the controller rule unchanged.
 
 ### Executable Success Parameters

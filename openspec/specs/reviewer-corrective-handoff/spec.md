@@ -56,8 +56,11 @@ orchestrator resolves it from the diff and evidence before another round.
 
 A review worker SHALL additionally return a machine-readable `findings` array
 carrying the same current-slice findings the prose handoff describes. Each entry
-SHALL provide its `severity`, a `locus` array, a `statement` describing the
-observed and required behavior, `introduced_by_diff`, and `adjacent_scope`.
+SHALL provide its `blocker_id`, `severity`, a `locus` array, a `statement`
+describing the observed and required behavior, `introduced_by_diff`, and
+`adjacent_scope`. The `blocker_id` SHALL be a stable identity for the underlying
+defect, derived from its requirement and locus rather than from severity,
+wording, or round.
 
 Every `locus` entry SHALL be a repository-root-relative path, optionally
 suffixed with `:<symbol>` naming the function, class, or constant the finding
@@ -180,11 +183,15 @@ clear `latest_fix_prompt` only after recording the passing result.
 - **THEN** `latest_fix_prompt` is empty and subsequent controller state does not
   present the prior corrective handoff as active work
 
-### Requirement: Plan-level review prompts carry an adversarial coverage matrix
+### Requirement: Plan-level reviews use an adversarial coverage matrix the reviewer derives
 
-Before dispatching a plan-level change review, the orchestrator SHALL derive and
-include a required coverage matrix for the change’s surfaces. The matrix SHALL
-include, where applicable:
+A plan-level change review SHALL test the case classes the change’s surfaces
+imply, and report a result for every one. The orchestrator SHALL supply the
+change’s accepted success parameters and slice surfaces; it SHALL NOT generate,
+derive, or impose the matrix itself. The reviewer SHALL derive the matrix from
+the accepted spec, design, and changed surfaces, and a missing matrix in the
+dispatch SHALL NOT be permission to skip cases. The matrix SHALL include, where
+applicable:
 
 - expected read errors: permission denied, unreadable file, malformed persisted
   state, missing state, and the required success/unavailable/error envelope;
@@ -197,7 +204,15 @@ include, where applicable:
   modify.
 
 The matrix SHALL be derived from the accepted spec, design, and changed
-surfaces. It SHALL NOT be a generic checklist unrelated to the change.
+surfaces. It SHALL NOT be a generic checklist unrelated to the change, and the
+orchestrator SHALL NOT supply a substitute matrix or reject a review for deriving
+its own.
+
+#### Scenario: The reviewer, not the orchestrator, derives the matrix
+- **WHEN** the orchestrator dispatches a review with the accepted success
+  parameters and slice surfaces but no case list
+- **THEN** the reviewer derives the case matrix from the accepted spec, design,
+  and changed surfaces and reports a result for every case
 
 #### Scenario: Error-path cases are required
 - **WHEN** a change adds read handlers over generated or persisted state
@@ -232,6 +247,11 @@ explicit follow-up.
 A review that only re-runs the writer’s existing tests SHALL NOT satisfy this
 requirement.
 
+The reviewer’s report SHALL be the single coverage record for the change. The
+orchestrator SHALL reference the report path and its verdict in the ledger and
+final report, and SHALL NOT generate a matrix, copy or re-state the `coverage[]`
+array, or keep a second coverage record beside the report.
+
 #### Scenario: Uncovered required case blocks acceptance
 - **WHEN** a required permission-denied case is not covered by a test or an
   observed reproduction
@@ -246,6 +266,54 @@ requirement.
 - **WHEN** the reviewer returns its verdict
 - **THEN** the final JSON includes a coverage array with case id, result, and
   evidence for every required case
+
+### Requirement: The reviewer adjudicates the persisted-field inventory
+
+For every persisted field that flows into a rendered, templated, or wire surface,
+the implementer SHALL return an inventory row: field, source, trust class,
+boundary, control, and regression. The orchestrator SHALL pass that inventory to
+the fresh reviewer without regenerating it.
+
+The reviewer SHALL independently inspect the actual diff and artifacts, validate
+or correct every supplied row, discover rows the implementer omitted, and
+adjudicate each row as `validated`, `corrected`, `missing`, or `unverified`, with
+the evidence it checked. It SHALL return the adjudicated rows in its
+`field_inventory[]`, and that array SHALL be the inventory the orchestrator
+passes forward as the next round’s `FIELD_INVENTORY`. The reviewer SHALL NOT echo
+a secret value, token, or credential; it redacts the value and reports the field
+and locus only.
+
+A `missing` row that concerns an accepted rendered, templated, or wire surface
+SHALL be a gate-producing blocking finding in the dispatched tier’s own terms — a
+`critical` finding at `poc` and `phase`, and the tier’s blocking severity at
+`release` — with `introduced_by_diff` and `adjacent_scope` set, and SHALL count
+toward `blocking_count` and the verdict. It SHALL NOT be recorded as an advisory.
+An `unverified` row SHALL NOT be a pass: it SHALL be blocking when the accepted
+success parameters depend on that field, and otherwise an advisory naming what
+would qualify it. A `missing` row about behavior outside the accepted success
+parameters SHALL be `adjacent_scope` and SHALL NOT block.
+
+#### Scenario: An omitted accepted-surface field blocks
+- **WHEN** the implementer omits a persisted field that flows into an accepted
+  rendered surface and the reviewer discovers it
+- **THEN** the reviewer returns it with `row_status: missing` and as a blocking
+  finding whose severity blocks at the dispatched tier
+
+#### Scenario: The adjudicated inventory is passed forward
+- **WHEN** a corrective fix follows a review that returned `field_inventory[]`
+- **THEN** the next review receives those adjudicated rows as `FIELD_INVENTORY`
+  and re-adjudicates them instead of receiving a regenerated inventory
+
+#### Scenario: An adjacent-scope omission does not block
+- **WHEN** the omitted field belongs to a surface outside the change’s accepted
+  success parameters
+- **THEN** the reviewer records it `missing` with `adjacent_scope: true` and does
+  not block the active change
+
+#### Scenario: An unverified row is not a pass
+- **WHEN** the reviewer cannot check a row’s control or regression and accepted
+  behavior depends on that field
+- **THEN** the row is `unverified` and blocking, not `validated`
 
 ### Requirement: Post-archive findings are carry-forward items, not reopened changes
 
@@ -317,7 +385,7 @@ which change owns a finding, not the required coverage.
 - **THEN** the later change fails or blocks on its own acceptance criteria with
   the carry-forward item named, and the archived change remains closed
 
-### Requirement: The first review and every re-review establish the full accepted surface
+### Requirement: The first review is full-scope and every re-review covers the regression surface
 
 The first review of a change SHALL be full-scope: it SHALL read the change's
 accepted success parameters, proposal, design, tasks, and spec deltas, the
@@ -325,16 +393,25 @@ actual diff, and the evidence packet, and it SHALL enumerate every blocking
 finding it can establish from that scope, not only findings visible in the
 stated diff.
 
-Every re-review SHALL also read the whole accepted surface and the prior
-findings. It SHALL NOT review only the last correction. It SHALL report each
-prior finding as closed, still open, or superseded.
+Every review SHALL be performed by a **fresh independent** reviewer, never by
+the writer and never by a session the writer spawned. The reviewer SHALL review a
+**frozen diff** bound to the exact reviewed revision (`REVIEWED_REVISION`) or to
+an immutable accepted candidate. A diff that changes during review SHALL be
+reported as a moving target and SHALL NOT be reviewed as a mixed revision.
+
+Every re-review that follows a scoped fix SHALL read the corrective diff, the
+prior findings, and the regression surface the findings could plausibly affect.
+It SHALL NOT review only the last correction, and it SHALL report each prior
+finding as closed, still open, or superseded. It SHALL escalate to full scope
+only when the corrective diff changed the accepted surface rather than
+correcting within it.
 
 A reviewer SHALL NOT introduce a current-slice blocking finding in a later round
-when the same evidence was available in round 1 and the diff has not changed in
-a way that exposes it. Such a finding SHALL be recorded as a reviewer process
-defect and SHALL NOT by itself extend the corrective-round budget. New evidence,
-a changed diff, or a prior finding that was not actually closed MAY justify a
-later current-slice finding.
+when the same evidence was available in the first review and the diff has not
+changed in a way that exposes it. Such a finding SHALL be recorded as a reviewer
+process defect and SHALL NOT by itself extend the fix cycle. New evidence, a
+changed diff, or a prior finding that was not actually closed MAY justify a later
+current-slice finding.
 
 Severity SHALL remain stable for the same defect class across rounds. A class may
 change severity only with an explicit adjudication note that names the new
@@ -346,26 +423,88 @@ evidence.
 - **THEN** the first review reports findings for all four areas it can establish,
   not only for the latest diff hunk
 
+#### Scenario: A fresh reviewer is used every round
+- **WHEN** a corrective fix is dispatched
+- **THEN** the next review is a different session that the orchestrator spawned,
+  not the writer and not the writer's child
+
+#### Scenario: A moving diff fails the review
+- **WHEN** the diff changes after the reviewer starts
+- **THEN** the reviewer reports a moving target and does not pass a mixed
+  revision
+
 #### Scenario: Serial discovery is a process defect
-- **WHEN** round 3 reports a current-slice defect whose evidence was present and
-  unchanged in round 1
+- **WHEN** a later review reports a current-slice defect whose evidence was
+  present and unchanged in the first review
 - **THEN** the orchestrator records a reviewer process defect and does not grant
-  an additional corrective round solely for that finding
+  an additional fix solely for that finding
 
 #### Scenario: New evidence permits a later finding
 - **WHEN** a correction changes the diff and newly exposes a current-slice
   failure
 - **THEN** the reviewer may report it as `introduced_by_diff` in the next round
 
-#### Scenario: A re-review reads the whole artifact
+#### Scenario: A re-review reads the regression surface
 - **WHEN** a second review follows a narrow correction
-- **THEN** it reads the accepted scope and the full diff, not only the correction,
-  and reports each prior finding's status
+- **THEN** it reads the corrective diff, the prior findings, and the regression
+  surface, and reports each prior finding's status
 
 #### Scenario: Severity is stable across rounds
-- **WHEN** the same defect class is blocking in round 1 and advisory in round 2
+- **WHEN** the same defect class is blocking in one round and advisory in the next
 - **THEN** the reviewer records an explicit adjudication note naming the reason
   for the change
+
+### Requirement: Prior blockers close only through a stable identity and structured evidence
+
+Every blocking finding SHALL carry a stable `blocker_id` derived from its
+requirement and locus, never from its severity, wording, or round. The same defect
+SHALL keep the same id across rounds; a renamed or split defect SHALL be a new id
+and therefore a new blocker.
+
+The first review SHALL return an empty `prior_blockers[]` because it has no prior
+blocking findings. Every re-review SHALL return a machine-readable
+`prior_blockers[]` array with exactly one entry per prior blocking `blocker_id`
+from `PRIOR_FINDINGS`, each carrying:
+
+- `blocker_id` — the stable identity;
+- `state` — `closed`, `still_open`, or `superseded`;
+- `closure_evidence` — verifiable proof the defect is gone (a path, git object,
+  command, exit code, or count), or `none` when it is not closed;
+- `superseded_by` — the new `blocker_id` when `state` is `superseded`, or `none`;
+- `severity_before` and `severity_now`.
+
+A `closed` entry without verifiable `closure_evidence` SHALL be treated as
+`still_open`. A severity downgrade SHALL NOT count as closure, and a renamed or
+split defect SHALL NOT count as closure of the original blocker.
+
+The orchestrator SHALL consume `prior_blockers[]` rather than reconstruct closure
+from prose. When a re-review follows prior blockers and returns an empty or
+incomplete `prior_blockers[]`, or reports a `closed` entry without verifiable
+evidence, the orchestrator SHALL fail closed: it SHALL NOT archive and SHALL
+report the residual blockers with their evidence.
+
+#### Scenario: The first review has no prior blockers to close
+- **WHEN** a reviewer performs the first review of a change
+- **THEN** it returns `prior_blockers: []` and the orchestrator does not treat
+  that empty array as closure proof for any defect
+
+#### Scenario: Structured closure evidence permits archive
+- **WHEN** a prior `critical` finding returns with `state: closed` and
+  `closure_evidence` naming the regression test, command, exit code, and count
+  that prove the defect is gone, and the review has no blocking finding
+- **THEN** the orchestrator treats the accepted set as empty and may archive
+
+#### Scenario: An empty closure record fails closed
+- **WHEN** a re-review after prior blockers reports no blocking finding but
+  returns `prior_blockers: []`
+- **THEN** the orchestrator does not archive and reports the residual blockers
+  with their evidence
+
+#### Scenario: A severity downgrade is not closure
+- **WHEN** a re-review reports a prior `critical` blocker as `closed` only because
+  its severity is now lower, with no verifiable `closure_evidence`
+- **THEN** the entry is `still_open` and the orchestrator does not treat the
+  accepted set as empty
 
 ### Requirement: Reviewers judge the slice's accepted success parameters
 
@@ -415,10 +554,12 @@ remain blocking. This requirement lowers ceremony, not truthfulness.
 - **THEN** the reviewer records the hardening as a follow-up, not a blocking
   finding
 
-### Requirement: Coverage separates current-slice failures from adjacent scope
+### Requirement: The reviewer owns coverage and separates current-slice failures from adjacent scope
 
-The reviewer SHALL keep one `coverage[]` entry per supplied matrix case. Each
-entry SHALL include:
+The reviewer SHALL derive the coverage matrix from the change's accepted spec,
+design, and changed surfaces; the orchestrator SHALL NOT impose a separate matrix
+or make a missing matrix permission to skip cases. The reviewer SHALL keep one
+`coverage[]` entry per case it derived. Each entry SHALL include:
 
 - `scope` — `current-slice` or `adjacent`;
 - `result` — `covered`, `not-applicable`, or `not-covered`;
@@ -432,6 +573,11 @@ next slice's behavior now.
 
 A coverage entry that omits `scope` SHALL be incomplete. A `not-covered` case
 SHALL NOT be promoted to `covered` because a later slice will cover it.
+
+#### Scenario: The reviewer derives the matrix
+- **WHEN** the orchestrator does not supply a coverage matrix
+- **THEN** the reviewer derives one from the accepted artifacts and changed
+  surfaces and reports every case
 
 #### Scenario: A current-slice gap blocks
 - **WHEN** a required current-slice permission-denied case has no test or

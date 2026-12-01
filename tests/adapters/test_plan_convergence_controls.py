@@ -1,20 +1,23 @@
 """Behavior tests for the plan convergence controls.
 
 The runtime is prompt-only, so the cases below exercise the pure decision
-protocol in ``convergence_fixture.py``: finding classification, the
-split-or-re-scope decision after a broad first review or an exhausted
-corrective budget, honest cost presentation, and the stale-idle-marker rule.
-They prove the normative protocol, not live model behavior.
+protocol in ``convergence_fixture.py``: finding classification and scope,
+fix-while-narrowing keyed to stable blocker identity, advisory sizing, the
+reviewer's coverage and field-inventory adjudication, honest cost
+presentation, and the stale-idle-marker rule. They prove the normative
+protocol, not live model behavior.
 
 Two families live here:
 
 * **Behavior tests** over ``convergence_fixture.py`` — the decision protocol.
 * **Static contract tests** over the shipped agent and authoring surfaces. A
-  prompt surface is the product, so a missing paragraph is a missing feature.
+  prompt surface is the product, so structural contract facts are asserted in
+  their section rather than by quoting retired prose.
 """
 
 from __future__ import annotations
 
+import inspect
 import re
 import unittest
 from pathlib import Path
@@ -26,10 +29,6 @@ _REPO = Path(__file__).resolve().parents[2]
 _ORCHESTRATOR = _REPO / "adapters" / "opencode" / "agents" / "opsx-orchestrator.md"
 _REVIEW = _REPO / "adapters" / "opencode" / "agents" / "opsx-review.md"
 _CHANGE_WRITER = _REPO / "adapters" / "opencode" / "agents" / "opsx-change-writer.md"
-_AUDITOR = (
-    _REPO / "adapters" / "opencode" / "agents" / "opsx-integration-auditor.md"
-)
-_HYGIENE = _REPO / "adapters" / "opencode" / "agents" / "opsx-repo-hygiene.md"
 _IMPLEMENTER_BODY = _REPO / "core" / "phase-agents" / "implementer.md"
 _PLAN_AUTHORING = _REPO / "core" / "plan-authoring.md"
 _PLAN_COMMAND = _REPO / "adapters" / "opencode" / "commands" / "opsx-plan.md"
@@ -59,20 +58,6 @@ def _section(text: str, heading: str, level: int = 2) -> str:
     return _flat(body)
 
 
-def _table_row(text: str, dimension: str) -> str:
-    """Return one markdown table row as ``dimension | value``."""
-
-    for line in text.splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if cells and cells[0] == dimension:
-            return " | ".join(cells)
-    raise AssertionError(f"missing table row for {dimension!r}")
-
-
-def _finding(classification: str, blocking: bool = True) -> fx.Finding:
-    return fx.Finding(classification=classification, blocking=blocking)
-
-
 class ClassificationTests(unittest.TestCase):
     """Classification precedence and the pre-adjudication ``unknown`` state."""
 
@@ -84,358 +69,335 @@ class ClassificationTests(unittest.TestCase):
                     "adjacent_scope",
                 )
 
-    def test_introduced_yes_is_the_only_round_earning_class(self) -> None:
+    def test_introduced_yes_is_the_only_fix_earning_class(self) -> None:
         self.assertEqual(
             fx.classify_finding(False, "yes"),
             "introduced_by_diff",
         )
         self.assertEqual(fx.classify_finding(False, "no"), "pre_existing")
 
-    def test_unknown_is_its_own_pre_adjudication_state(self) -> None:
+    def test_unknown_is_a_pre_adjudication_state_not_a_class(self) -> None:
         self.assertEqual(fx.classify_finding(False, "unknown"), "unknown")
-        self.assertIn("unknown", fx.FINDING_CLASSES)
-        self.assertNotEqual(fx.classify_finding(False, "unknown"), "pre_existing")
+        self.assertNotIn("unknown", fx.FINDING_CLASSES)
+        self.assertEqual(
+            set(fx.FINDING_CLASSES),
+            {"introduced_by_diff", "adjacent_scope", "pre_existing"},
+        )
 
     def test_an_unrecognized_introduced_value_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             fx.classify_finding(False, "maybe")
 
 
-class ConvergenceDecisionTests(unittest.TestCase):
-    """The decision set is correct | split | rescope | carry-forward."""
+class ScopeDisciplineTests(unittest.TestCase):
+    """Scope decides between a fix, a follow-up, and a process defect."""
 
-    def test_adjacent_only_findings_do_not_earn_a_round(self) -> None:
-        findings = (
-            _finding(fx.classify_finding(True, "no")),
-            _finding(fx.classify_finding(True, "yes")),
-        )
-        for surfaces in ((), ("api-contract", "cli")):
-            for authorization in fx.SPLIT_AUTHORIZATIONS:
-                with self.subTest(surfaces=surfaces, authorization=authorization):
-                    decision = fx.convergence_decision(
-                        rounds_used=0,
-                        findings=findings,
-                        first_review=fx.FirstReview(broad=False),
-                        surfaces=surfaces,
-                        split_authorization=authorization,
-                    )
-                    self.assertNotEqual(decision, "correct")
-        # Without split permission the adjacent item is a recorded follow-up.
+    def test_adjacent_scope_becomes_a_follow_up(self) -> None:
         self.assertEqual(
-            fx.convergence_decision(
-                rounds_used=0,
-                findings=findings,
-                first_review=fx.FirstReview(),
-                surfaces=(),
-                split_authorization="none",
+            fx.scope_action("adjacent", establishable_in_earlier_round=False),
+            "follow-up",
+        )
+
+    def test_a_late_current_slice_finding_is_a_reviewer_process_defect(self) -> None:
+        self.assertEqual(
+            fx.scope_action("current-slice", establishable_in_earlier_round=True),
+            "reviewer-process-defect",
+        )
+        self.assertEqual(
+            fx.scope_action("current-slice", establishable_in_earlier_round=False),
+            "in-scope",
+        )
+
+    def test_an_unknown_scope_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            fx.scope_action("future-slice")
+
+
+class FixWhileNarrowingTests(unittest.TestCase):
+    """Stable blocker identity, not a round count, governs convergence."""
+
+    def test_an_empty_blocking_set_archives(self) -> None:
+        decision = fx.fix_while_narrowing(("b1", "b2"), ())
+        self.assertEqual(decision.kind, "archive")
+        self.assertIn("empty-blocking-set", decision.reasons)
+
+    def test_a_proper_subset_with_closure_evidence_fixes(self) -> None:
+        decision = fx.fix_while_narrowing(
+            ("b1", "b2", "b3"),
+            (fx.ReviewFinding("b2"),),
+            (
+                fx.ClosureClaim("b1", "proved-closed", "test_cache_expiry passes"),
+                fx.ClosureClaim("b3", "proved-closed", "git show HEAD:src/x.py"),
             ),
-            "carry-forward",
         )
+        self.assertEqual(decision.kind, "fix")
+        self.assertIn("proper-subset-with-closure-evidence", decision.reasons)
 
-    def test_pre_existing_finding_is_carry_forward(self) -> None:
-        decision = fx.convergence_decision(
-            rounds_used=1,
-            findings=(_finding("pre_existing"),),
-            first_review=fx.FirstReview(),
-            surfaces=(),
-            split_authorization="none",
+    def test_three_and_more_shrinking_rounds_are_allowed(self) -> None:
+        # There is no round budget: every strictly shrinking set with closure
+        # evidence earns the next scoped fix, however many rounds deep it is.
+        rounds = (
+            (("b1", "b2", "b3", "b4"), ("b2", "b3", "b4")),
+            (("b2", "b3", "b4"), ("b3", "b4")),
+            (("b3", "b4"), ("b4",)),
+            (("b4",), ()),
         )
-        self.assertEqual(decision, "carry-forward")
-
-    def test_introduced_defect_earns_a_round_within_the_budget(self) -> None:
-        for rounds_used in (0, 1):
-            with self.subTest(rounds_used=rounds_used):
-                decision = fx.convergence_decision(
-                    rounds_used=rounds_used,
-                    findings=(_finding("introduced_by_diff"),),
-                    first_review=fx.FirstReview(),
-                    surfaces=("api-contract",),
-                    split_authorization="exact",
+        for index, (previous, current) in enumerate(rounds, start=1):
+            closure = tuple(
+                fx.ClosureClaim(blocker, "proved-closed", f"closed in round {index}")
+                for blocker in previous
+                if blocker not in current
+            )
+            with self.subTest(round=index):
+                decision = fx.fix_while_narrowing(
+                    previous,
+                    tuple(fx.ReviewFinding(blocker) for blocker in current),
+                    closure,
                 )
-                self.assertEqual(decision, "correct")
-
-    def test_unknown_classification_is_resolved_before_a_round(self) -> None:
-        unresolved = _finding(fx.classify_finding(False, "unknown"))
-        for authorization in fx.SPLIT_AUTHORIZATIONS:
-            with self.subTest(authorization=authorization):
-                self.assertNotEqual(
-                    fx.convergence_decision(
-                        rounds_used=0,
-                        findings=(unresolved,),
-                        first_review=fx.FirstReview(),
-                        surfaces=(),
-                        split_authorization=authorization,
-                    ),
-                    "correct",
+                self.assertEqual(
+                    decision.kind,
+                    "archive" if not current else "fix",
                 )
-        # Once the orchestrator adjudicates it as introduced, it earns a round.
-        self.assertEqual(
-            fx.convergence_decision(
-                rounds_used=0,
-                findings=(_finding(fx.classify_finding(False, "yes")),),
-                first_review=fx.FirstReview(),
-                surfaces=(),
-                split_authorization="none",
-            ),
-            "correct",
-        )
 
-    def test_exhausted_budget_has_no_operator_or_third_round_outcome(self) -> None:
-        expected = {
-            "exact": "split",
-            "plan-permitted": "split",
-            "plan-reserved": "rescope",
-            "none": "carry-forward",
-        }
-        seen = set()
-        for authorization, outcome in expected.items():
-            with self.subTest(authorization=authorization):
-                decision = fx.convergence_decision(
-                    rounds_used=fx.CORRECTIVE_BUDGET,
-                    findings=(_finding("introduced_by_diff"),),
-                    first_review=fx.FirstReview(broad=False),
-                    surfaces=(),
-                    split_authorization=authorization,
-                )
-                self.assertEqual(decision, outcome)
-                seen.add(decision)
-        self.assertEqual(seen, {"split", "rescope", "carry-forward"})
-        self.assertEqual(
-            set(fx.CORRECTIVE_DECISIONS),
-            {"correct", "split", "rescope", "carry-forward"},
-        )
-        for retired in (
-            "correct",
-            "bounded-continue",
-            "operator-question",
-            "ask-operator",
-            "stop",
-            "third-round",
-        ):
+    def test_the_model_has_no_round_or_budget_input(self) -> None:
+        parameters = inspect.signature(fx.fix_while_narrowing).parameters
+        for retired in ("rounds_used", "budget", "cap", "inherited_rounds"):
             with self.subTest(retired=retired):
-                self.assertNotIn(retired, seen)
-        for forbidden in (
-            "bounded-continue",
-            "operator-question",
-            "ask-operator",
-            "stop",
-            "third-round",
-        ):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, fx.CORRECTIVE_DECISIONS)
+                self.assertNotIn(retired, parameters)
+        self.assertFalse(hasattr(fx, "CORRECTIVE_BUDGET"))
+        self.assertNotIn("budget", " ".join(fx.FIX_DECISIONS))
 
-    def test_exact_authorization_is_selected_before_correction(self) -> None:
-        tagged = (
-            fx.Finding(classification="introduced_by_diff", surface="api-contract"),
-            fx.Finding(classification="introduced_by_diff", surface="error-taxonomy"),
+    def test_a_non_shrinking_set_stops(self) -> None:
+        decision = fx.fix_while_narrowing(
+            ("b1", "b2"),
+            (fx.ReviewFinding("b1"), fx.ReviewFinding("b2")),
         )
-        for review in (
-            fx.FirstReview(is_first=True, broad=True),
-            # Two distinct blocking surfaces are broad on their own, without the
-            # review's own sizing verdict.
-            fx.FirstReview(is_first=True, broad=False),
-        ):
-            with self.subTest(review=review):
-                self.assertEqual(
-                    fx.convergence_decision(
-                        rounds_used=0,
-                        findings=tagged,
-                        first_review=review,
-                        surfaces=(),
-                        split_authorization="exact",
-                    ),
-                    "split",
+        self.assertEqual(decision.kind, "stop")
+        self.assertIn("no-shrink", decision.reasons)
+
+    def test_a_new_blocker_stops_even_when_the_set_gets_smaller(self) -> None:
+        decision = fx.fix_while_narrowing(
+            ("b1", "b2", "b3"),
+            (fx.ReviewFinding("b1"), fx.ReviewFinding("b9")),
+            (
+                fx.ClosureClaim("b2", "proved-closed", "test passes"),
+                fx.ClosureClaim("b3", "proved-closed", "test passes"),
+            ),
+        )
+        self.assertEqual(decision.kind, "stop")
+        self.assertIn("new-blocker", decision.reasons)
+
+    def test_a_renamed_or_split_blocker_stops(self) -> None:
+        for disposition in ("renamed", "split"):
+            with self.subTest(disposition=disposition):
+                decision = fx.fix_while_narrowing(
+                    ("b1", "b2"),
+                    (fx.ReviewFinding("b1"), fx.ReviewFinding("b2-split")),
+                    (fx.ClosureClaim("b2", disposition, "narrowed naming"),),
                 )
-        # One blocking surface is not broad, so the exact authorization is not
-        # selected before a correction that the budget still allows.
+                self.assertEqual(decision.kind, "stop")
+                self.assertIn(f"{disposition}-blocker", decision.reasons)
+
+    def test_a_downgraded_blocker_stops(self) -> None:
+        # A claim that the blocker was downgraded is not closure.
+        claimed = fx.fix_while_narrowing(
+            ("b1", "b2"),
+            (fx.ReviewFinding("b1"), fx.ReviewFinding("b2", "note")),
+            (fx.ClosureClaim("b2", "downgraded", "severity reduced to note"),),
+        )
+        self.assertEqual(claimed.kind, "stop")
+        self.assertIn("downgraded-blocker", claimed.reasons)
+
+        # Nor is a silent severity reduction, even with no claim at all.
+        silent = fx.fix_while_narrowing(
+            ("b1", "b2"),
+            (fx.ReviewFinding("b1"), fx.ReviewFinding("b2", "warning")),
+        )
+        self.assertEqual(silent.kind, "stop")
+        self.assertIn("downgraded-blocker", silent.reasons)
+
+    def test_a_blocker_absent_without_closure_evidence_stops(self) -> None:
+        decision = fx.fix_while_narrowing(
+            ("b1", "b2"),
+            (fx.ReviewFinding("b1"),),
+            (fx.ClosureClaim("b2", "proved-closed", ""),),
+        )
+        self.assertEqual(decision.kind, "stop")
+        self.assertIn("missing-closure-evidence", decision.reasons)
+
+    def test_work_outside_the_accepted_surface_stops_instead_of_widening(self) -> None:
+        decision = fx.fix_while_narrowing(
+            ("b1", "b2"),
+            (fx.ReviewFinding("b1"),),
+            (fx.ClosureClaim("b2", "proved-closed", "designed in"),),
+            outside_accepted=True,
+        )
+        self.assertEqual(decision.kind, "stop")
+        self.assertIn("scope-outside-accepted", decision.reasons)
+
+    def test_release_tier_also_blocks_warnings(self) -> None:
+        # At poc a warning neither blocks nor matches a prior blocker.
         self.assertEqual(
-            fx.convergence_decision(
-                rounds_used=0,
-                findings=(tagged[0],),
-                first_review=fx.FirstReview(is_first=True, broad=False),
-                surfaces=(),
-                split_authorization="exact",
+            fx.fix_while_narrowing((), (fx.ReviewFinding("b1", "warning"),)).kind,
+            "archive",
+        )
+        # At release the same warning is a blocking finding, and a new blocking
+        # id with no prior set is a new blocker.
+        decision = fx.fix_while_narrowing(
+            (),
+            (fx.ReviewFinding("b1", "warning"),),
+            tier="release",
+        )
+        self.assertEqual(decision.kind, "stop")
+        self.assertIn("new-blocker", decision.reasons)
+
+    def test_an_exact_per_change_authorization_allows_another_fix_round(self) -> None:
+        blocked = fx.fix_while_narrowing(
+            ("b1", "b2"),
+            (fx.ReviewFinding("b1"), fx.ReviewFinding("b2")),
+            change="cache-policy",
+            authorization=fx.FixAuthorization("cache-policy"),
+        )
+        self.assertEqual(blocked.kind, "fix")
+        self.assertTrue(blocked.authorized)
+        self.assertIn("operator-authorized-fix-round", blocked.reasons)
+
+    def test_an_authorization_is_never_inherited_by_another_change(self) -> None:
+        decision = fx.fix_while_narrowing(
+            ("b1", "b2"),
+            (fx.ReviewFinding("b1"), fx.ReviewFinding("b2")),
+            change="cache-expiry",
+            authorization=fx.FixAuthorization("cache-policy"),
+        )
+        self.assertEqual(decision.kind, "stop")
+        self.assertFalse(decision.authorized)
+        self.assertIn("authorization-not-this-change", decision.reasons)
+
+
+class SizingAdvisoryTests(unittest.TestCase):
+    """The ~1000-line count is advisory; only cohesion decides a split."""
+
+    def test_a_large_cohesive_change_stays_one_node(self) -> None:
+        advice, reasons = fx.sizing_advice(
+            fx.SizingObservation(
+                named_surfaces=2,
+                pages=2,
+                scenarios=4,
+                tasks=9,
+                production_diff_lines=1_400,
+            )
+        )
+        self.assertEqual(advice, "keep-one-node")
+        self.assertIn("production_diff_lines", reasons)
+        self.assertIn("cohesive", reasons)
+
+    def test_the_advisory_threshold_never_forces_a_split(self) -> None:
+        observation = fx.SizingObservation(
+            named_surfaces=9,
+            pages=9,
+            scenarios=9,
+            tasks=99,
+            production_diff_lines=5_000,
+        )
+        self.assertEqual(fx.sizing_advice(observation)[0], "keep-one-node")
+
+    def test_orthogonality_or_independent_delivery_is_the_split_trigger(self) -> None:
+        orthogonal = fx.sizing_advice(
+            fx.SizingObservation(orthogonal_capabilities=True)
+        )
+        independent = fx.sizing_advice(
+            fx.SizingObservation(independent_delivery=True)
+        )
+        self.assertEqual(orthogonal[0], "split")
+        self.assertIn("orthogonal-capabilities", orthogonal[1])
+        self.assertEqual(independent[0], "split")
+        self.assertIn("independent-delivery", independent[1])
+
+
+class CoverageAndFieldInventoryTests(unittest.TestCase):
+    """Coverage is reviewer-owned and the inventory is adjudicated row by row."""
+
+    def test_a_covered_current_slice_case_has_no_gap(self) -> None:
+        self.assertEqual(
+            fx.coverage_gaps(
+                (fx.CoverageEntry("cache-collision", "covered", "current-slice"),)
             ),
-            "correct",
+            (),
         )
 
-    def test_a_broad_first_review_does_not_dispatch_a_correction(self) -> None:
-        expected = {
-            "exact": "split",
-            "plan-permitted": "split",
-            "plan-reserved": "rescope",
-            "none": "carry-forward",
-        }
-        tagged = (
-            fx.Finding(classification="introduced_by_diff", surface="cli"),
-            fx.Finding(classification="introduced_by_diff", surface="freshness"),
+    def test_a_coverage_entry_without_scope_is_incomplete(self) -> None:
+        self.assertEqual(
+            fx.coverage_gaps((fx.CoverageEntry("cache-collision", "covered"),)),
+            ("missing-scope:cache-collision",),
         )
-        for authorization, outcome in expected.items():
-            for findings, review in (
-                (
-                    (_finding("introduced_by_diff"),),
-                    fx.FirstReview(is_first=True, broad=True),
-                ),
-                (
-                    tagged,
-                    fx.FirstReview(is_first=True, broad=False),
-                ),
-            ):
-                with self.subTest(authorization=authorization, findings=findings):
-                    decision = fx.convergence_decision(
-                        rounds_used=0,
-                        findings=findings,
-                        first_review=review,
-                        surfaces=(),
-                        split_authorization=authorization,
-                    )
-                    self.assertEqual(decision, outcome)
-                    self.assertNotEqual(decision, "correct")
 
-    def test_a_rereview_inside_the_budget_does_not_rerun_the_checkpoint(self) -> None:
-        # ACPC-D3-REVIEW-01: the broad-surface checkpoint belongs to the first
-        # review. An eligible re-review inside the two-round budget is a
-        # corrective round, whatever surfaces its findings name.
-        tagged = (
-            fx.Finding(classification="introduced_by_diff", surface="api-contract"),
-            fx.Finding(classification="introduced_by_diff", surface="cli"),
-        )
+    def test_a_not_covered_current_slice_case_blocks(self) -> None:
         self.assertEqual(
-            fx.convergence_decision(
-                rounds_used=1,
-                findings=tagged,
-                first_review=fx.FirstReview(is_first=False),
-                split_authorization="exact",
+            fx.coverage_gaps(
+                (fx.CoverageEntry("max-size", "not-covered", "current-slice"),)
             ),
-            "correct",
+            ("blocking-gap:max-size",),
         )
-        # The same input at the first review is broad: two distinct blocking
-        # surfaces select the split before any correction.
-        self.assertEqual(
-            fx.convergence_decision(
-                rounds_used=1,
-                findings=tagged,
-                first_review=fx.FirstReview(is_first=True),
-                split_authorization="exact",
-            ),
-            "split",
-        )
-        # Pre-first-review implementation evidence still evaluates the
-        # checkpoint: D3 places it at the earliest evidence.
-        self.assertEqual(
-            fx.convergence_decision(
-                rounds_used=0,
-                findings=tagged,
-                first_review=fx.FirstReview(
-                    is_first=False, implementation_evidence=True
-                ),
-                split_authorization="exact",
-            ),
-            "split",
-        )
-        # All three breadth triggers are first-review-only on a re-review.
-        for facts in (
-            fx.SurfaceFacts(blocking_surfaces=("api-contract", "cli")),
-            fx.SurfaceFacts(unprovable_scenarios=fx.BROAD_SCENARIO_COUNT),
-            fx.SurfaceFacts(uncorrelated_loci=fx.BROAD_LOCUS_COUNT),
-        ):
-            with self.subTest(facts=facts):
-                self.assertEqual(
-                    fx.convergence_decision(
-                        rounds_used=1,
-                        findings=(_finding("introduced_by_diff"),),
-                        first_review=fx.FirstReview(is_first=False),
-                        surfaces=facts,
-                        split_authorization="exact",
-                    ),
-                    "correct",
-                )
-        # The exhausted-budget decision is unchanged on a re-review.
-        expected = {
-            "exact": "split",
-            "plan-permitted": "split",
-            "plan-reserved": "rescope",
-            "none": "carry-forward",
-        }
-        for authorization, outcome in expected.items():
-            with self.subTest(authorization=authorization):
-                self.assertEqual(
-                    fx.convergence_decision(
-                        rounds_used=fx.CORRECTIVE_BUDGET,
-                        findings=tagged,
-                        first_review=fx.FirstReview(is_first=False),
-                        split_authorization=authorization,
-                    ),
-                    outcome,
-                )
 
-    def test_two_blocking_surfaces_make_the_change_broad(self) -> None:
-        # D3's named-surface trigger is about the blocking findings, not about
-        # how many surfaces the change happens to have.
-        api = fx.Finding(classification="introduced_by_diff", surface="api-contract")
-        second_api = fx.Finding(
-            classification="introduced_by_diff", surface="api-contract"
+    def test_a_not_covered_adjacent_case_is_a_recorded_follow_up(self) -> None:
+        self.assertEqual(
+            fx.coverage_gaps(
+                (fx.CoverageEntry("next-phase", "not-covered", "adjacent"),)
+            ),
+            (),
         )
-        cli = fx.Finding(classification="introduced_by_diff", surface="cli")
-        non_blocking = fx.Finding(
-            classification="introduced_by_diff", blocking=False, surface="cli"
-        )
-        adjacent = fx.Finding(classification="adjacent_scope", surface="cli")
-        pre_existing = fx.Finding(classification="pre_existing", surface="cli")
-        unknown = fx.Finding(classification="unknown", surface="cli")
 
-        self.assertFalse(fx.SurfaceFacts().with_findings((api,)).is_broad())
-        # Two findings in one surface are still one surface of correction.
-        self.assertFalse(fx.SurfaceFacts().with_findings((api, second_api)).is_broad())
-        # A surface carries the trigger only through a blocking introduced defect.
-        self.assertFalse(
-            fx.SurfaceFacts().with_findings((api, non_blocking)).is_broad()
+    def _row(self, field: str, status: str = "validated") -> fx.FieldInventoryRow:
+        return fx.FieldInventoryRow(
+            field=field,
+            source="src/cache/policy.py",
+            trust_class="internal",
+            boundary="never leaves the process",
+            control="validated on write",
+            regression="tests/test_cache.py",
+            status=status,
         )
-        self.assertFalse(
-            fx.SurfaceFacts().with_findings((api, adjacent)).is_broad()
-        )
-        # A pre_existing carry-forward and an unadjudicated unknown finding
-        # require no correction in this change, so their surface tag is inert.
-        self.assertFalse(
-            fx.SurfaceFacts().with_findings((api, pre_existing)).is_broad()
-        )
-        self.assertFalse(
-            fx.SurfaceFacts().with_findings((api, unknown)).is_broad()
-        )
-        self.assertTrue(fx.SurfaceFacts().with_findings((api, cli)).is_broad())
 
-        # The findings alone carry the trigger into the decision.
+    def test_a_complete_accepted_surface_has_no_gap(self) -> None:
         self.assertEqual(
-            fx.convergence_decision(
-                rounds_used=0,
-                findings=(api, cli),
-                first_review=fx.FirstReview(is_first=True, broad=False),
-                surfaces=(),
-                split_authorization="plan-permitted",
+            fx.inventory_gaps(
+                (self._row("policy"), self._row("expiry", "corrected")),
+                ("policy", "expiry"),
             ),
-            "split",
+            (),
         )
-        # The other two triggers are unchanged.
+
+    def test_an_omitted_accepted_field_is_missing(self) -> None:
         self.assertEqual(
-            fx.convergence_decision(
-                rounds_used=0,
-                findings=(_finding("introduced_by_diff"),),
-                first_review=fx.FirstReview(is_first=True, broad=False),
-                surfaces=fx.SurfaceFacts(unprovable_scenarios=3),
-                split_authorization="plan-permitted",
-            ),
-            "split",
+            fx.inventory_gaps((self._row("policy"),), ("policy", "expiry")),
+            ("missing:expiry",),
         )
+
+    def test_a_missing_or_unverified_row_on_the_accepted_surface_is_gate_producing(
+        self,
+    ) -> None:
+        gaps = fx.inventory_gaps(
+            (self._row("policy", "missing"), self._row("expiry", "unverified")),
+            ("policy", "expiry"),
+        )
+        self.assertEqual(set(gaps), {"missing:policy", "unverified:expiry"})
+
+    def test_a_missing_field_outside_the_accepted_surface_does_not_gap(self) -> None:
         self.assertEqual(
-            fx.convergence_decision(
-                rounds_used=0,
-                findings=(_finding("introduced_by_diff"),),
-                first_review=fx.FirstReview(is_first=True, broad=False),
-                surfaces=fx.SurfaceFacts(uncorrelated_loci=3),
-                split_authorization="plan-permitted",
-            ),
-            "split",
+            fx.inventory_gaps((self._row("unused", "missing"),), ("policy",)),
+            ("missing:policy",),
         )
+
+    def test_the_inventory_never_carries_a_value(self) -> None:
+        record = self._row("policy").as_record()
+        self.assertEqual(tuple(record), fx.INVENTORY_KEYS)
+        self.assertNotIn("value", record)
+        self.assertFalse(fx.exposes_secret(" ".join(record.values())))
+
+    def test_a_credential_shaped_value_is_detected_not_reported(self) -> None:
+        self.assertFalse(fx.exposes_secret("redacted: src/cache/policy.py:42"))
+        self.assertTrue(fx.exposes_secret("api_key=sk-not-a-real-credential"))
+        self.assertTrue(fx.exposes_secret("token: abcdef0123456789"))
 
 
 class CostSummaryTests(unittest.TestCase):
@@ -499,8 +461,6 @@ class CostSummaryTests(unittest.TestCase):
         self.assertTrue(summary.present_as_zero)
 
     def test_an_empty_run_is_not_a_genuine_zero(self) -> None:
-        # ACPC-F4: no stage record is no evidence of zero usage, so a bare
-        # `$0.00` is forbidden and the burn is unknown.
         summary = fx.cost_summary([])
         self.assertEqual(summary.tokens_in, 0)
         self.assertEqual(summary.tokens_out, 0)
@@ -530,9 +490,6 @@ class CostSummaryTests(unittest.TestCase):
         self.assertEqual(summary.tokens_in, 0)
 
     def test_incomplete_usage_is_not_a_genuine_zero(self) -> None:
-        # One observed zero with two missing categories is an incomplete usage
-        # record: the missing categories are unknown, not zero, so the stage
-        # cannot support a bare `$0`.
         partial = fx.StageUsage(tokens_in=0, cost_status="estimated")
         summary = fx.cost_summary((partial,))
         self.assertEqual(summary.tokens_in, 0)
@@ -540,8 +497,6 @@ class CostSummaryTests(unittest.TestCase):
         self.assertEqual(summary.not_reported_stage_count, 1)
         self.assertFalse(summary.present_as_zero)
 
-        # A partial record with real usage is priced when a figure exists, but
-        # the usage record stays incomplete and forbids the zero presentation.
         observed = fx.cost_summary(
             (
                 fx.StageUsage(
@@ -556,8 +511,6 @@ class CostSummaryTests(unittest.TestCase):
         self.assertEqual(observed.not_reported_stage_count, 1)
         self.assertFalse(observed.present_as_zero)
 
-        # A complete zero stage beside the incomplete stage does not rescue the
-        # presentation: one incomplete stage forbids the bare `$0`.
         mixed = fx.cost_summary(
             (
                 fx.StageUsage(
@@ -644,87 +597,31 @@ class StaleStatusTests(unittest.TestCase):
 
 
 class OrchestratorConvergenceContractTests(unittest.TestCase):
-    """`opsx-orchestrator` owns the budget, the classes, and the checkpoint."""
+    """The conductor classifies, narrows, and owns no round budget."""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.text = _text(_ORCHESTRATOR)
         cls.flat = _flat(cls.text)
 
-    def test_the_corrective_budget_is_two_rounds_and_a_third_is_refused(self) -> None:
-        self.assertIn("## Split-or-re-scope after two corrective rounds", self.text)
-        section = _section(
-            self.text, "Split-or-re-scope after two corrective rounds"
-        )
-        self.assertIn(
-            "A corrective round is one corrective implementation dispatch "
-            "followed by the review that verifies it.",
-            section,
-        )
-        self.assertIn("The initial review is not a corrective round.", section)
-        self.assertIn(
-            "The default budget is two corrective rounds per change",
-            section,
-        )
-        self.assertIn(
-            "After the second corrective round ends with a failing review, "
-            "record one explicit split-or-re-scope decision with its basis, and "
-            "do not grant a third corrective round:",
-            section,
-        )
-        self.assertIn(
-            "A third-round cap_override is refused even when MAX_DISPATCHES has "
-            "headroom, and a dispatch, repair, or audit override never authorizes "
-            "a corrective round.",
-            section,
-        )
-        self.assertIn(
-            "There is no operator-authorization path for internal convergence, "
-            'and "continue with one bounded corrective round" is not an option.',
-            section,
-        )
-        for kind in ("Split", "Re-scope", "Carry-forward"):
-            with self.subTest(kind=kind):
-                self.assertIn(f"{kind} —", section)
-
-    def test_findings_are_classified_before_another_round(self) -> None:
-        self.assertIn("## Review convergence and finding classification", self.text)
+    def test_findings_are_classified_before_another_fix(self) -> None:
         section = _section(
             self.text, "Review convergence and finding classification"
         )
         self.assertIn(
-            "Before dispatching another corrective round, classify every finding "
-            "as exactly one of:",
+            "Before dispatching another correction, classify every finding as "
+            "exactly one of:",
             section,
         )
-        self.assertIn(
-            "introduced_by_diff — the reviewed diff introduced the observed "
-            "failure, or newly exposed or worsened an existing path.",
-            section,
-        )
-        self.assertIn(
-            "This is the only class that earns a corrective round.",
-            section,
-        )
-        self.assertIn(
-            "adjacent_scope — the behavior is real but outside the change's "
-            "accepted success parameters",
-            section,
-        )
-        self.assertIn(
-            "pre_existing — the defect predates the reviewed diff and is not "
-            "newly exposed or worsened by it.",
-            section,
-        )
+        for cls_name in ("introduced_by_diff", "adjacent_scope", "pre_existing"):
+            with self.subTest(cls_name=cls_name):
+                self.assertIn(cls_name, section)
+        self.assertIn("Only this class earns a scoped fix.", section)
         self.assertIn("adjacent_scope: true → adjacent_scope;", section)
-        self.assertIn(
-            "else introduced_by_diff: yes → introduced_by_diff;",
-            section,
-        )
+        self.assertIn("else introduced_by_diff: yes → introduced_by_diff;", section)
         self.assertIn("else pre_existing.", section)
         self.assertIn(
-            "unknown is not a fourth class and SHALL NOT earn a corrective round",
-            section,
+            "unknown is not a fourth class and never earns a fix", section
         )
         self.assertIn(
             "Adjudicate a disputed classification yourself from the evidence "
@@ -732,39 +629,134 @@ class OrchestratorConvergenceContractTests(unittest.TestCase):
             section,
         )
 
-    def test_the_first_review_is_a_split_checkpoint(self) -> None:
-        self.assertIn("### Broad first review is a split checkpoint", self.text)
-        section = _section(self.text, "Broad first review is a split checkpoint", 3)
+    def test_fix_while_narrowing_is_keyed_to_stable_identity(self) -> None:
+        section = _section(self.text, "Fix while narrowing", level=3)
         self.assertIn(
-            "The first review is a sizing checkpoint as well as a verdict.",
+            "compare the new blocking set with the previous one by stable "
+            "blocker identity",
             section,
         )
-        for trigger in (
-            "its blocking findings require correction in two or more distinct "
-            "named surfaces from: API contract, CLI, page/UI, freshness, error "
-            "taxonomy, cache invariants;",
-            "the change claims three or more acceptance scenarios that cannot be "
-            "proved by one focused check; or",
-            "its blocking finding set spans three or more distinct loci and is "
-            "not explained by one shared root cause.",
+        for label in (
+            "Empty accepted set",
+            "Proper subset with closure evidence",
+            "No shrink, a new blocker, a renamed blocker, a split blocker, or a "
+            "downgraded blocker",
+            "No longer acceptable",
         ):
-            with self.subTest(trigger=trigger):
-                self.assertIn(trigger, section)
+            with self.subTest(label=label):
+                self.assertIn(label, section)
         self.assertIn(
-            "When the first review is broad, make the split-or-re-scope decision "
-            "before dispatching any corrective implementation.",
+            "every current blocker identity was in the previous set",
             section,
         )
         self.assertIn(
-            "The same checkpoint applies when implementation evidence shows the "
-            "change exceeds the maximum surface heuristic before the first review "
-            "runs",
+            "the evidence names how each closed identity was proved closed",
+            section,
+        )
+        self.assertIn(
+            "Renaming, splitting, adding, or downgrading a blocker does not "
+            "count as closure.",
+            section,
+        )
+        self.assertIn(
+            "recorded once, and never inherited by another change.",
+            section,
+        )
+        self.assertIn(
+            "There is no cap_override, no numeric review or dispatch cap, and no "
+            "round-budget inheritance.",
+            section,
+        )
+
+    def test_there_is_no_round_budget_or_count_keyed_decision(self) -> None:
+        section = _section(self.text, "No convergence round budget", level=3)
+        self.assertIn("There is no two-round corrective budget", section)
+        self.assertIn(
+            "no split-or-re-scope decision keyed to a round count",
+            section,
+        )
+        self.assertIn("no numeric review or dispatch cap", section)
+        self.assertIn(
+            "Review convergence is governed by Fix while narrowing", section
+        )
+        self.assertIn(
+            "The only runaway guard is the optional wall-clock BUDGET", section
+        )
+
+    def test_sizing_is_an_advisory_observation_not_a_gate(self) -> None:
+        section = _section(self.text, "One feature, one node", level=3)
+        self.assertIn("One cohesive feature is one node by default.", section)
+        self.assertIn(
+            "Numeric sizing counts are advisory observations, not gates",
+            section,
+        )
+        self.assertIn(
+            "record an advisory sizing observation for every change before the "
+            "implement dispatch",
+            section,
+        )
+
+    def test_general_autonomy_is_not_split_authority(self) -> None:
+        section = _section(self.text, "When a split is warranted", level=3)
+        self.assertIn(
+            "A reviewer verdict, general autonomy, or a passing audit is not "
+            "split authority.",
+            section,
+        )
+        self.assertIn(
+            "When a split is indicated but unauthorized, record the proposed "
+            "decision in the ledger, narrow or carry forward, and continue.",
+            section,
+        )
+
+
+class OrchestratorCoverageContractTests(unittest.TestCase):
+    """The reviewer owns coverage and the inventory handoff is one-way."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = _text(_ORCHESTRATOR)
+
+    def test_the_reviewer_owns_the_single_coverage_record(self) -> None:
+        section = _section(self.text, "Review: independence and coverage")
+        self.assertIn("The reviewer owns coverage.", section)
+        self.assertIn(
+            "The reviewer's report is the single coverage record.", section
+        )
+        self.assertIn(
+            "never copy, re-derive, or re-state the coverage[] array", section
+        )
+        self.assertIn(
+            "A fresh independent reviewer is dispatched every review round.",
+            section,
+        )
+
+    def test_the_field_inventory_handoff_is_adjudicated_and_forwarded(self) -> None:
+        section = _section(self.text, "Evidence")
+        self.assertIn(
+            "the implementer returns an inventory row: field, source, trust "
+            "class, boundary, control, and regression.",
+            section,
+        )
+        self.assertIn("Pass that FIELD_INVENTORY to the fresh reviewer.", section)
+        self.assertIn(
+            "adjudicates each as validated, corrected, missing, or unverified",
+            section,
+        )
+        self.assertIn(
+            "a missing row on the accepted surface is a blocking finding",
+            section,
+        )
+        self.assertIn("The reviewer never echoes a secret value", section)
+        self.assertIn(
+            "Pass the reviewer's returned field_inventory[] forward as the next "
+            "round's FIELD_INVENTORY; never regenerate it.",
             section,
         )
 
 
 class ReviewerConvergenceContractTests(unittest.TestCase):
-    """`opsx-review` is full-scope, classifies, and never widens scope."""
+    """`opsx-review` is full-scope, classifies, and owns coverage."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -772,15 +764,8 @@ class ReviewerConvergenceContractTests(unittest.TestCase):
         cls.flat = _flat(cls.text)
 
     def test_frontmatter_uses_the_current_permission_schema(self) -> None:
-        """The reviewer's read-only guard must actually bind.
+        """The reviewer's read-only guard must actually bind."""
 
-        OpenCode's schema is the singular `permission:` key speaking an object.
-        The retired model was a plural `permissions:` list of
-        `action`/`resource`/`effect` triples, which parses as an unknown key and
-        silently leaves the agent at default (unrestricted) permissions. This
-        file was the last one still using it, so the deny-all guard never
-        applied. Guard the shape rather than the wording.
-        """
         frontmatter = self.text.split("---\n", 2)[1]
         self.assertIn("\npermission:\n", frontmatter)
         self.assertNotIn("\npermissions:", frontmatter)
@@ -788,19 +773,14 @@ class ReviewerConvergenceContractTests(unittest.TestCase):
         self.assertNotIn("resource:", frontmatter)
         self.assertNotIn("effect:", frontmatter)
 
-        # The capability floor the retired block was trying to express.
         for line in ("  read: allow", "  edit: deny", "  task: deny", "  bash:"):
             self.assertIn(line, frontmatter)
-        # Mutating shell verbs stay denied even though bash is otherwise open.
         for deny in ('"git commit*": deny', '"git push*": deny', '"rm *": deny'):
             self.assertIn(deny, frontmatter)
 
     def test_first_review_is_full_scope_and_rereviews_are_delta_scoped(self) -> None:
-        self.assertIn("## Review scope discipline", self.text)
         section = _section(self.text, "Review scope discipline")
         self.assertIn("The first review is full-scope.", section)
-        # A re-review after a correction is delta-scoped to the corrective diff
-        # plus its regression surface; that is what keeps a second round cheap.
         self.assertIn("is delta-scoped", section)
         self.assertIn(
             "enumerate every current-slice blocking (critical) finding you can "
@@ -813,8 +793,8 @@ class ReviewerConvergenceContractTests(unittest.TestCase):
             section,
         )
         self.assertIn(
-            "A current-slice blocking finding that could have been established in "
-            "round 1 from the same evidence",
+            "A current-slice blocking finding that could have been established "
+            "in round 1",
             section,
         )
         self.assertIn(
@@ -835,13 +815,12 @@ class ReviewerConvergenceContractTests(unittest.TestCase):
         self.assertIn("else introduced_by_diff: yes → introduced_by_diff;", section)
         self.assertIn("else pre_existing.", section)
         self.assertIn(
-            "Only introduced_by_diff findings enter the prose FINDINGS section, "
-            "the fix_prompt, or the machine-readable findings array.",
+            "Only introduced_by_diff findings enter the prose FINDINGS section",
             section,
         )
         self.assertIn(
-            "introduced_by_diff: unknown is not a fourth class and does not earn "
-            "a round",
+            "introduced_by_diff: unknown is not a fourth class and does not "
+            "earn a round",
             section,
         )
 
@@ -850,15 +829,10 @@ class ReviewerConvergenceContractTests(unittest.TestCase):
         for result in ("covered", "not-applicable", "not-covered"):
             with self.subTest(result=result):
                 self.assertIn(f"{result} —", reporting)
+        self.assertIn("current-slice — the case exercises behavior", reporting)
+        self.assertIn("adjacent — the case concerns a next slice or hardening", reporting)
         self.assertIn(
-            "current-slice — the case exercises behavior the change's accepted "
-            "success parameters require now.",
-            reporting,
-        )
-        self.assertIn(
-            "adjacent — the case concerns a next slice or hardening this change "
-            "did not accept",
-            reporting,
+            "A coverage entry without scope is incomplete", reporting
         )
         self.assertIn(
             "A review that only re-runs the writer's existing tests does not "
@@ -872,76 +846,67 @@ class ReviewerConvergenceContractTests(unittest.TestCase):
             out_of_scope,
         )
         self.assertIn(
-            "A pass MAY carry out_of_scope[] entries: they are records and do not "
-            "change the verdict.",
-            out_of_scope,
+            "A pass MAY carry out_of_scope[] entries", out_of_scope
         )
         self.assertIn("adjacent_scope — true or false.", out_of_scope)
 
+    def test_field_inventory_is_adjudicated_and_never_echoes_a_secret(self) -> None:
+        section = _section(self.text, "Accepted content proof and field inventory")
+        self.assertIn(
+            "validate it row by row: field, source, trust class, boundary, "
+            "control, and regression.",
+            section,
+        )
+        self.assertIn(
+            "adjudicate every row as validated, corrected, missing, or "
+            "unverified, with the evidence you checked.",
+            section,
+        )
+        self.assertIn("A missing row is gate-producing, not advisory.", section)
+        self.assertIn(
+            "Never echo a secret value, token, or credential; redact it and "
+            "report the field and locus only.",
+            section,
+        )
+
 
 class ChangeWriterSizingContractTests(unittest.TestCase):
-    """`opsx-change-writer` bounds the acceptance surface before writing."""
+    """`opsx-change-writer` observes sizing and only proposes splits."""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.text = _text(_CHANGE_WRITER)
         cls.flat = _flat(cls.text)
 
-    def test_the_maximum_surface_table_is_published(self) -> None:
-        self.assertIn("## Pre-writing surface assessment", self.text)
-        expected = {
-            "Named surfaces": "3 (one primary plus at most two supporting)",
-            "Pages / endpoints / routes": "3 total",
-            "Acceptance scenarios": "5",
-            "Tasks": "12",
-            "Expected production diff": (
-                "400 changed lines (additions + deletions), excluding tests, "
-                "fixtures, and docs"
-            ),
-        }
-        for dimension, maximum in expected.items():
-            with self.subTest(dimension=dimension):
-                self.assertEqual(
-                    _table_row(self.text, dimension),
-                    f"{dimension} | {maximum}",
-                )
-
-    def test_the_cross_surface_split_is_mandatory(self) -> None:
-        section = _section(self.text, "Pre-writing surface assessment")
+    def test_sizing_is_advisory_and_cohesion_decides(self) -> None:
+        section = _section(self.text, "Pre-writing surface observation")
         self.assertIn(
-            "A split proposal is required — split_proposal.required: true — when "
-            "either condition holds:",
+            "Record an advisory sizing observation for CHANGE before writing "
+            "any artifact",
+            section,
+        )
+        self.assertIn("it is an observation, not a gate.", section)
+        self.assertIn(
+            "Propose a split — split_proposal.required: true — only when the "
+            "change is genuinely orthogonal",
             section,
         )
         self.assertIn(
-            "the change spans API + CLI + page + freshness + error taxonomy, or "
-            "three or more named surfaces.",
-            section,
-        )
-        self.assertIn(
-            "The second condition is the mandatory split rule. It is independent "
-            "of the numeric limits: no review override, no operator authorization "
-            "inside the run, and no recorded exception waives it.",
-            section,
-        )
-        self.assertIn(
-            "When a split is required, do not author the oversized change and do "
-            "not leave it for review to narrow.",
+            "A large cohesive change does not split merely because it crosses a "
+            "numeric threshold.",
             section,
         )
 
     def test_the_acceptance_surface_is_enumerated_before_writing(self) -> None:
         section = _section(self.text, "Acceptance-surface enumeration")
         for item in (
-            "error taxonomy — every error class, envelope, and terminal state the "
-            "change's behavior can produce;",
+            "error taxonomy — every error class, envelope, and terminal state",
             "scope and registry cases — the missing, invalid, valid, disabled, "
             "aliased, duplicate, and unauthorized cases that apply;",
             "cache invariants — key composition, collision behavior, "
-            "invalidation, single-flight, stale-while-revalidate, and no-write or "
-            "no-subprocess rules;",
-            "parity checks — each pair of surfaces that must agree, such as "
-            "API/CLI/page;",
+            "invalidation, single-flight, stale-while-revalidate, and no-write "
+            "or no-subprocess rules;",
+            "parity checks — each pair of surfaces that must agree",
             "guards — authentication, authorization, tenant, and limit checks.",
         ):
             with self.subTest(item=item):
@@ -952,9 +917,9 @@ class ChangeWriterSizingContractTests(unittest.TestCase):
             section,
         )
         self.assertIn(
-            "Do not let a review correction silently widen the enumerated "
-            "acceptance surface.",
-            self.flat,
+            "A case that does not apply is recorded as not applicable rather "
+            "than dropped silently.",
+            section,
         )
 
     def test_the_writer_proposes_a_split_and_never_executes_it(self) -> None:
@@ -983,7 +948,7 @@ class ChangeWriterSizingContractTests(unittest.TestCase):
 
 
 class ImplementerRiskOrderContractTests(unittest.TestCase):
-    """`opsx-implementer` plan mode leads with the highest-risk invariant."""
+    """`opsx-implementer` plan mode leads with risk and returns the inventory."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -1007,206 +972,94 @@ class ImplementerRiskOrderContractTests(unittest.TestCase):
         ):
             with self.subTest(step=step):
                 self.assertIn(step, section)
-        self.assertIn(
-            "A change with no scope or cache layer starts at the highest-risk "
-            "invariant it does have rather than jumping to its page or its polish.",
-            section,
-        )
 
     def test_verification_is_the_changes_exact_focused_tests(self) -> None:
         section = _section(self.text, "Plan-orchestrator mode")
         self.assertIn(
             "Run the exact focused tests the change defines for each step; those "
-            "tests are the evidence for that step, and you do not substitute a "
-            "broad repository suite for them.",
+            "tests are the evidence for that step",
             section,
         )
         self.assertIn(
-            "Do not perform a broad refactor, rename unrelated code, or add a new "
-            "test layer to prove a behavior already proved at a lower layer.",
-            section,
-        )
-        self.assertIn(
-            "Return blocked only for a real contract conflict: the corrective "
-            "handoff contradicts the accepted artifacts, a required prerequisite "
-            "is missing, or the environment cannot run the required check.",
-            section,
+            "Return blocked only for a real contract conflict", section
         )
         self.assertIn("A stylistic question is not a contract conflict", section)
 
-    def test_the_convergence_budget_is_context_not_permission(self) -> None:
+    def test_the_field_inventory_is_part_of_the_output_contract(self) -> None:
         section = _section(self.text, "Plan-orchestrator mode")
         self.assertIn(
-            "CONVERGENCE_CYCLE — the corrective rounds this change has already "
-            "consumed (0 before the first corrective round).",
+            "Return the field inventory for every persisted field that flows "
+            "into a rendered, templated, or wire surface",
             section,
         )
-        self.assertIn(
-            "CONVERGENCE_BUDGET — the corrective-round budget in force: the "
-            "two-round default, or the plan's tighter value when it sets one.",
-            section,
-        )
-        self.assertIn(
-            "A corrective round already at or past the budget does not let you "
-            "widen scope, skip a focused test, or substitute blocked for the work",
-            section,
-        )
-
-
-class OperatorAttestationContractTests(unittest.TestCase):
-    """Attestation is authoritative for its subject on every surface."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.orchestrator = _text(_ORCHESTRATOR)
-        cls.auditor = _text(_AUDITOR)
-        cls.hygiene = _text(_HYGIENE)
-
-    def test_the_orchestrator_records_the_full_attestation_subject(self) -> None:
-        self.assertIn("## Operator attestation", self.orchestrator)
-        section = _section(self.orchestrator, "Operator attestation")
-        for field in (
-            "subject — quiescence, authority, gate, evidence, or scope;",
-            "statement — the operator's words, verbatim;",
-            "scope — the exact change, commit, or artifact it covers;",
-            "source — invocation, message, or ledger;",
-            "recorded_at — the run timestamp.",
+        for key in (
+            '"field": "<persisted field>"',
+            '"source": "<where it is written>"',
+            '"trust_class":',
+            '"boundary":',
+            '"control":',
+            '"regression":',
         ):
-            with self.subTest(field=field):
-                self.assertIn(field, section)
+            with self.subTest(key=key):
+                self.assertIn(key, self.text)
         self.assertIn(
-            "It is authoritative for its named subject: do not re-derive, "
-            "re-check, or ask again about a state the operator has confirmed.",
-            section,
-        )
-        self.assertIn(
-            "A quiescence attestation ends the quiescence question: do not poll "
-            "the child, restart a probe, or require a second confirmation.",
-            section,
-        )
-        self.assertIn(
-            "Attestation cannot make a false repository claim true, cannot "
-            "substitute for a hard content check the auditor can read from HEAD, "
-            "and cannot widen the change's accepted scope",
-            section,
-        )
-        self.assertIn(
-            "When an attestation conflicts with a hard repository fact, record "
-            "the conflict and stop for a human-only decision; never silently "
-            "prefer either side.",
+            "field_inventory SHALL be [] only when the change persists no field",
             section,
         )
 
-    def test_the_auditor_and_hygiene_accept_and_reuse_recorded_evidence(self) -> None:
-        auditor = _section(self.auditor, "Proportional evidence")
-        self.assertIn(
-            "Accept a recorded operator attestation for the state or authority "
-            "question it names, and do not re-derive, re-check, or ask again about "
-            "that question.",
-            auditor,
-        )
-        self.assertIn("Reuse recorded ledger evidence.", auditor)
-        self.assertIn(
-            "read that path at HEAD and compare it with the recorded hash instead "
-            "of re-collecting a duplicate",
-            auditor,
-        )
-        self.assertIn("Record each reuse in evidence_reused[].", auditor)
-        self.assertIn(
-            "An accepted attestation removes a question; it never changes a check "
-            "result.",
-            auditor,
-        )
-        self.assertIn(
-            "Attestation SHALL NOT waive source-manifest-at-head, plan-at-head, or "
-            "archive-commit-implementation-paths.",
-            auditor,
-        )
-        hygiene = _section(self.hygiene, "Operator authority and recorded evidence")
-        self.assertIn(
-            "An operator attestation is an explicit statement in the invocation, "
-            "a dispatch reply, or a recorded message.",
-            hygiene,
-        )
-        self.assertIn(
-            "It is authoritative for its named subject, and you SHALL NOT "
-            "re-derive, re-check, or ask again about a state the operator has "
-            "confirmed.",
-            hygiene,
-        )
-        self.assertIn("Reuse recorded ledger evidence.", hygiene)
-        self.assertIn(
-            "reference the recorded hash instead of re-collecting a duplicate "
-            "transcript",
-            hygiene,
-        )
-        self.assertIn(
-            "An attestation authorizes only the named commit or action, never a "
-            "wider pathspec.",
-            hygiene,
-        )
+    def test_there_is_no_round_budget_permission_in_plan_mode(self) -> None:
+        section = _section(self.text, "Plan-orchestrator mode")
+        self.assertNotIn("CONVERGENCE_BUDGET", section)
+        self.assertNotIn("CONVERGENCE_CYCLE", section)
+        self.assertNotIn("two-round", section)
 
 
-class CostStatusAndBookkeepingContractTests(unittest.TestCase):
-    """Cost, stale markers, and bookkeeping are recorded honestly and bounded."""
+class OperatorStatementsContractTests(unittest.TestCase):
+    """An operator statement is quoted once and never widens or proves scope."""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.text = _text(_ORCHESTRATOR)
 
-    def test_per_stage_cost_and_burn_is_recorded(self) -> None:
-        self.assertIn("## Per-stage cost and burn", self.text)
-        section = _section(self.text, "Per-stage cost and burn")
-        for field in (
-            "tokens_in, tokens_out, and cache_read_tokens;",
-            "cost_status — estimated, unresolved, unavailable, or not-reported;",
-            "estimated_cost, and its pricing catalog version when estimated;",
-            "usage_source — telemetry, the child's report, or the operator.",
-        ):
-            with self.subTest(field=field):
-                self.assertIn(field, section)
+    def test_no_attestation_schema_and_no_widening(self) -> None:
+        section = _section(self.text, "Operator statements")
         self.assertIn(
-            "The run ledger and the final report carry per-stage tokens and cost "
-            "status, run totals for the three token categories, a priced_subtotal, "
-            "and an unpriced_stage_count.",
+            "When it affects a decision, quote it once and use it for the "
+            "subject it names.",
             section,
         )
         self.assertIn(
-            "A stage with observed usage and an unresolved or unavailable cost is "
-            "unpriced; never fold it into zero.",
+            "There is no attestation schema and no mandatory record shape.",
             section,
         )
         self.assertIn(
-            "A stage with no reported usage is not-reported, and the report says "
-            "the burn is unknown rather than inventing a number.",
+            "cannot make a false repository claim true", section
+        )
+        self.assertIn(
+            "cannot substitute for a hard content check the auditor can read "
+            "from HEAD",
             section,
         )
         self.assertIn(
-            "A bare $0 or $0.00 total is forbidden while any stage is unresolved, "
-            "unavailable, or not-reported",
-            section,
-        )
-        final_report = _section(self.text, "Final report")
-        self.assertIn(
-            "Do not report a bare $0 or $0.00 total while any stage is unpriced "
-            "or not-reported.",
-            final_report,
-        )
-        self.assertIn(
-            "the priced_subtotal and the unpriced_stage_count",
-            final_report,
+            "cannot widen the change's accepted scope.", section
         )
 
+
+class BookkeepingAndLivenessContractTests(unittest.TestCase):
+    """Bookkeeping is one stage row and liveness never interrupts a live child."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = _text(_ORCHESTRATOR)
+
     def test_a_stale_idle_marker_does_not_interrupt_a_live_child(self) -> None:
-        section = _section(self.text, "Status and communication")
+        section = _section(self.text, "Liveness", level=3)
         self.assertIn(
             "An idle session marker is an observation, not an interruption.",
             section,
         )
         self.assertIn(
-            "record a stale_idle_marker observation with the marker source and the "
-            "evidence that the child is live, and continue waiting.",
-            section,
+            "do not log a stale-idle marker and continue waiting.", section
         )
         self.assertIn(
             "Do not re-dispatch the stage, cancel the child, open a duplicate "
@@ -1214,46 +1067,22 @@ class CostStatusAndBookkeepingContractTests(unittest.TestCase):
             section,
         )
         self.assertIn(
-            "Treat a stage as interrupted only when no live child exists, no "
-            "terminal result is available, and the ledger records it in flight, "
-            "and the absence is confirmed by the harness or the operator; then "
-            "reconcile once from the ledger before re-dispatching",
-            section,
-        )
-        ledger = _section(self.text, "Run ledger")
-        self.assertIn(
-            "Record every stale_idle_marker observation with the marker source and "
-            "the live-child evidence used to ignore it.",
-            ledger,
+            "reconcile once from the ledger before re-dispatching", section
         )
 
-    def test_bookkeeping_is_bounded_to_one_writer_per_stage(self) -> None:
-        self.assertIn("### Bounded bookkeeping", self.text)
-        section = _section(self.text, "Bounded bookkeeping", 3)
+    def test_bookkeeping_is_one_stage_row_with_no_record_only_dispatch(self) -> None:
+        section = _section(self.text, "Run ledger")
+        self.assertIn("Record one six-field row in the stage reply", section)
         self.assertIn(
-            "at most one ledger-writer dispatch per stage, appending the stage "
-            "checkpoint and every record-only event in a single batch;",
-            section,
+            "Never dispatch a writer for a record-only update", section
         )
         self.assertIn(
-            "a record-only update — a status line, a dispatch count, a copied "
-            "coverage array — never justifies a separate coder session;",
-            section,
-        )
-        self.assertIn(
-            "workers return their records in their normal output contract and you "
-            "batch them into the stage-boundary write;",
-            section,
-        )
-        self.assertIn(
-            "a stage with no decision change and no new evidence takes no writer "
-            "dispatch at all.",
-            section,
+            "do not batch record-only events into a separate write.", section
         )
 
 
 class PlanAuthoringSizingContractTests(unittest.TestCase):
-    """The reference and the `/opsx-plan` command size before writing."""
+    """The reference and `/opsx-plan` size advisory, never as a gate."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -1262,87 +1091,69 @@ class PlanAuthoringSizingContractTests(unittest.TestCase):
         cls.command = _text(_PLAN_COMMAND)
         cls.flat_command = _flat(cls.command)
 
-    def test_the_reference_publishes_the_maximum_surface(self) -> None:
-        self.assertIn("### Maximum Change Surface", self.reference)
-        expected = {
-            "Named surfaces": "3 (one primary plus at most two supporting)",
-            "Pages / endpoints / routes": "3 total",
-            "Acceptance scenarios": "5",
-            "Tasks": "12",
-            "Expected production diff": (
-                "400 changed lines (additions + deletions), excluding tests, "
-                "fixtures, and docs"
+    def test_the_reference_publishes_advisory_counts(self) -> None:
+        section = _section(self.reference, "One Feature, One Node", level=3)
+        self.assertIn("genuinely orthogonal capabilities", section)
+        self.assertIn(
+            "freshness or persistence contract",
+            section,
+        )
+        self.assertIn(
+            "~1000 changed lines (additions + deletions), excluding tests, "
+            "fixtures, and docs",
+            section,
+        )
+        self.assertIn("never a blocking gate", section)
+        self.assertIn(
+            "When it is outside the range but the work is cohesive, keep one "
+            "node",
+            section,
+        )
+
+    def test_the_reference_records_fix_while_narrowing(self) -> None:
+        section = _section(self.reference, "Fix While Narrowing", level=3)
+        for phrase in (
+            "A review that finds a blocking introduced_by_diff defect earns a "
+            "scoped corrective fix.",
+            "The initial review is not a fix round.",
+            "using stable blocker identities",
+            "Proper subset with closure evidence",
+            "No shrink, a new blocker, a renamed blocker, a split blocker, or a "
+            "downgraded blocker",
+            "The authorization is per change, recorded once, and never inherited "
+            "by a different change.",
+            "There is no cap_override, no numeric review or dispatch cap, and no "
+            "corrective-budget inheritance.",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, section)
+
+    def test_the_command_records_advisory_sizing_and_exact_splits(self) -> None:
+        self.assertIn(
+            "Record an advisory sizing observation for each change before "
+            "writing it",
+            self.flat_command,
+        )
+        self.assertIn(
+            "These counts are observations, never gates.",
+            self.flat_command,
+        )
+        self.assertIn(
+            "split only when the work is genuinely orthogonal (two unrelated "
+            "capabilities) or must be delivered as independent deploy/rollback "
+            "units.",
+            self.flat_command,
+        )
+        self.assertIn(
+            "Declare split_authorizations only when the plan preauthorizes an "
+            "exact named replacement for genuinely orthogonal work.",
+            self.flat_command,
+        )
+        self.assertIn(
+            "Report the recorded advisory sizing observation for each change",
+            _flat(
+                self.command.split("Final response requirements:", 1)[1]
             ),
-        }
-        for dimension, maximum in expected.items():
-            with self.subTest(dimension=dimension):
-                self.assertEqual(
-                    _table_row(self.reference, dimension),
-                    f"{dimension} | {maximum}",
-                )
-        self.assertIn(
-            "A page that adds an API endpoint counts as both.",
-            self.flat_reference,
-        )
-        self.assertIn(
-            "or three or more named surfaces, SHALL be split before it is "
-            "written. There is no review override for this rule.",
-            self.flat_reference,
-        )
-
-    def test_the_reference_records_the_convergence_decision(self) -> None:
-        section = _section(
-            self.reference, "Split-or-Re-scope After Two Corrective Rounds", 3
-        )
-        self.assertIn(
-            "Two corrective rounds are the default budget for one change.",
-            section,
-        )
-        self.assertIn(
-            "There is no third corrective round, no bounded-continue option, no "
-            "operator convergence question, and no terminal stop on the round "
-            "count.",
-            section,
-        )
-        self.assertIn(
-            "A proposed re-scope/authority decision — a split the plan does not "
-            "permit — is a recorded ledger artifact reported in the run, not a "
-            "decision request that ends it.",
-            section,
-        )
-        self.assertIn("Consumption is inherited by blocker class", section)
-        self.assertIn(
-            "A child that exhausts its inherited allowance enters the same "
-            "split-or-re-scope decision as any other change.",
-            section,
-        )
-        self.assertIn(
-            "Controller specs set the floor and a plan may tighten but never "
-            "loosen them.",
-            section,
-        )
-
-    def test_the_command_records_and_reports_the_assessment(self) -> None:
-        self.assertIn(
-            "Apply the maximum-surface heuristic to every change before writing "
-            "it",
-            self.flat_command,
-        )
-        self.assertIn(
-            "Record the five-dimension surface assessment for every change in its "
-            "scope and success parameters",
-            self.flat_command,
-        )
-        self.assertIn(
-            "Split a change before writing it when it spans API + CLI + page + "
-            "freshness + error taxonomy, or three or more named surfaces.",
-            self.flat_command,
-        )
-        self.assertIn(
-            "Report the recorded five-dimension surface assessment for each "
-            "change, and every change that was split, narrowed, or proposed for "
-            "re-scope with the surface that prompted it.",
-            self.flat_command,
         )
 
 

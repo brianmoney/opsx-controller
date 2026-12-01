@@ -17,13 +17,22 @@ client-neutral reference is `core/plan-authoring.md`. Plan-authoring agents
 and operators should follow that document; adapter-specific surfaces should
 point to it rather than restating authoring rules.
 
-The execution model is direct dispatch only: `opsx-plan` sequences a compiled
-plan and dispatches the implement, review, and archive workers through the
-plan's stage invokes, and a plan missing any of `implement_invoke`,
-`review_invoke`, or `archive_invoke` fails closed at load time. Plan-level
-orchestration (`opsx-plan` / `opsx-run`) is the controller's scope; per-change
-propose, apply, archive, and verify work belongs to upstream OpenSpec commands
-and skills, not to a controller-owned per-change workflow.
+Two dispatch models coexist, and neither replaces the other:
+
+- **Deterministic compiled dispatch** — `opsx-plan` / `opsx-run` sequence a
+  compiled plan and dispatch the implement, review, and archive workers through
+  the plan's stage invokes. A plan missing any of `implement_invoke`,
+  `review_invoke`, or `archive_invoke` fails closed at load time.
+- **Model-level conduction** — `opsx-orchestrator` reads a markdown plan directly
+  and drives its changes in dependency order through the same workers. It also
+  drives one standalone, already-authored change selected by slug
+  (`START_CHANGE: <slug>`, or `CHANGE: <slug>` with no `PLAN`) with no compiled
+  manifest and no mandatory split.
+
+Plan-level orchestration is the controller's scope. Per-change propose, apply,
+archive, and verify work belongs to upstream OpenSpec commands and skills, not
+to a controller-owned per-change workflow: a standalone run consumes an
+already-authored change and never authors, reconstructs, or infers it.
 
 ## Delegation: sub-agents are the default
 
@@ -83,73 +92,83 @@ The hand-authored OpenCode agents `opsx-orchestrator`, `opsx-change-writer`,
 
 - `opsx-orchestrator` is the plan-level conductor. It holds no shell or edit
   capability and drives a markdown plan change-by-change, dispatching the change
-  writer, the implementer, a fresh reviewer, the archiver, and then the
-  Phase Transition Gate. It drives every change outside the resolved
-  human-gate set end-to-end — authoring, implementation, corrective rounds,
-  evidence disposition, local commits, and whether the next change's authoring
-  may start — and records each decision with its basis. It holds the two-round
-  corrective budget, the finding classification, and the split-or-re-scope
-  decision described in *Convergence, review, and cost controls*. It does not ask
-  the operator for an internal repository, evidence, commit, or intake decision.
-- `opsx-change-writer` authors or amends exactly one change's OpenSpec
-  artifacts. It sizes the change against the maximum-surface heuristic first,
-  enumerates the acceptance surface (error taxonomy, scope/registry cases, cache
-  invariants, parity checks, guards) before writing, and proposes a split instead
-  of authoring an oversized change. It does not implement source, archive, or
-  commit.
+  writer, the implementer, a fresh reviewer, the archiver, and then the handoff
+  record. It drives every change outside the resolved human-gate set end-to-end —
+  authoring, implementation, scoped fixes, evidence disposition, local commits,
+  and whether the next change's authoring may start — and records each decision
+  with its basis. One cohesive feature is one node by default; it holds the
+  finding classification and the fix-while-narrowing rule, not a round budget. It
+  does not ask the operator for an internal repository, evidence, commit, or
+  intake decision.
+- `opsx-change-writer` authors or amends exactly one change's OpenSpec artifacts.
+  It records an **advisory** sizing observation first, enumerates the acceptance
+  surface (error taxonomy, scope/registry cases, cache invariants, parity checks,
+  guards) before writing, and proposes a split only when the work is genuinely
+  orthogonal or must roll back independently. It does not implement source,
+  archive, or commit.
 - `opsx-review` is the generic read-only reviewer with acceptance tiers,
-  findings dispositions, and a required coverage matrix. The first review and
-  every re-review are full-scope; it reports a coverage `scope`
-  (`current-slice` or `adjacent`), classifies every finding
-  `introduced_by_diff` / `adjacent_scope` / `pre_existing`, and judges only the
-  change's accepted success parameters. It carries no plan-specific paths or
-  requirements.
-- `opsx-integration-auditor` is the fresh, read-only handoff auditor. It proves
-  or disproves `handoff_ready` from the committed repository state and never
-  edits, stages, commits, pushes, or archives. Its only product is the
-  machine-readable audit report. It checks `local-only-delivery` rather than a
-  pushed branch, treats an unauthored next change as expected (only a
-  planned-slug collision or an unmet dependency fails `next-change-readiness`),
-  and reports an evidence gap as a bounded `repair-evidence` repair or an
-  `unqualified` `carry_forward` record instead of an operator decision. It
-  accepts a recorded operator attestation for the state or authority question it
-  names, reuses hash-bound ledger evidence instead of re-collecting it, and never
-  waives a hard content check it can read from `HEAD`. A planned-slug collision
-  is a plan-level `resolve-slug-collision` repair when the occupant is a plan
-  change or declared dependency; an out-of-plan occupant is an
-  `operator-decision` stop because no worker may archive, rename, or rewrite it.
+  findings dispositions, and reviewer-owned coverage. A **fresh independent**
+  reviewer is dispatched every round; it reviews a frozen diff bound to the exact
+  reviewed revision or immutable accepted candidate. The first review is
+  full-scope; each re-review covers the corrective diff plus its regression
+  surface. It reports a coverage `scope` (`current-slice` or `adjacent`),
+  classifies every finding `introduced_by_diff` / `adjacent_scope` /
+  `pre_existing`, and judges only the change's accepted success parameters. Its
+  report is the **single** coverage and inventory record: the orchestrator
+  references it and never generates a matrix or copies the `coverage[]` array.
+  It also inspects and adjudicates the persisted-field inventory row by row
+  (`validated`, `corrected`, `missing`, `unverified`), returns a
+  gate-producing blocking finding when an accepted-surface row is missing, and
+  its adjudicated rows are passed forward as `FIELD_INVENTORY`. It carries no
+  plan-specific paths or requirements.
+- `opsx-integration-auditor` is the fresh, read-only **release** handoff auditor.
+  `poc` and `phase` use the archiver's clean-`HEAD` record instead; the auditor
+  is dispatched only at `release`. It proves or disproves reproducibility from
+  the committed repository state and never edits, stages, commits, pushes, or
+  archives. Its only product is the machine-readable report with exactly
+  `status`, `checks`, `blockers`, and `next_action` — no shadow verdict. It runs
+  nine checks (no perf-script check) and binds each check to the verified `HEAD`
+  in its own evidence. It checks `local-only-delivery` rather than a pushed
+  branch, treats an unauthored next change as expected, and reports an evidence
+  gap as a bounded `repair-evidence` repair or an `unqualified` carry-forward
+  record instead of an operator decision. It quotes an operator statement once
+  where it affects a decision, proves claims from content and `HEAD` rather than
+  self-report, and never waives a hard content check. A planned-slug collision is
+  a plan-level `resolve-slug-collision` repair when the occupant is a plan change
+  or declared dependency; an out-of-plan occupant is an `operator-decision` stop.
 - `opsx-repo-hygiene` is the scoped handoff writer. It commits exactly the
-  accepted implementation pathspecs the auditor named, ignores run-local state,
-  and repairs handoff-blocking scripts or evidence. It accepts recorded operator
-  authority for the commit it names and reuses hash-bound ledger evidence, while
-  still refusing a wider pathspec. It repairs in phases: a safe
-  baseline commit (accepted source, the plan, the `.opsx-run/` ignore entry, a
-  script-path retarget) that proceeds even while an evidence question is still
-  open, then a bounded evidence phase that preserves historical originals
-  byte-for-byte. It refuses to invent scope, never changes product behavior, and
-  amends only a commit it created in the current round while that commit is
-  still `HEAD`.
+  accepted implementation pathspecs the record names, ignores run-local state,
+  and repairs handoff-blocking evidence. It accepts recorded operator authority
+  for the commit it names and reuses recorded evidence, while still refusing a
+  wider pathspec. It repairs in phases: a safe baseline commit (accepted source,
+  the plan, the `.opsx-run/` ignore entry) that proceeds even while an evidence
+  question is still open, then a bounded evidence phase that preserves historical
+  originals byte-for-byte. It refuses to invent scope, never changes product
+  behavior, and amends only a commit it created in the current round while that
+  commit is still `HEAD`.
 - `opsx-split-materializer` is the single authorized writer for a plan split,
   whether it comes from an exact `split_authorizations` entry or from a
   plan-permitted unpreauthorized split the standard change-writer authored to
-  authorization-equivalent exactness. It freezes a restorable donor (identity,
-  source and evidence hashes, lineage), revises the tracked plan to contain only
-  the chosen child nodes, rehomes only the authorized unaccepted candidate paths,
-  binds a local commit, and verifies the compiled node/edge set. It does not
-  archive or spec-sync the parent, change the acceptance or phase tier, gates,
-  human boundary, trust posture, or archived work, reuse parent checkmarks as
-  child acceptance, or push. It is not a generic writer: a plan split with
-  neither an exact authorization nor a cited plan permission, or with no
-  available materializer, fails closed for that split, and the orchestrator
-  records the proposed re-scope/authority decision and narrows or carries the
-  remainder forward.
+  authorization-equivalent exactness. Split machinery is optional and precise
+  when used. It freezes a restorable donor (identity, source and evidence hashes,
+  lineage), revises the tracked plan to contain only the chosen child nodes,
+  rehomes only the authorized unaccepted candidate paths, binds a local commit,
+  and verifies the compiled node/edge set. It does not archive or spec-sync the
+  parent, change the acceptance or phase tier, gates, human boundary, trust
+  posture, or archived work, reuse parent checkmarks as child acceptance, or
+  push. A split with neither an exact authorization nor a cited plan permission,
+  or with no available materializer, fails closed for that split, and the
+  orchestrator records the proposed re-scope/authority decision and narrows or
+  carries the remainder forward.
 
 `opsx-implementer` carries both the original controller-round contract and a
 plan-orchestrator mode; the mode is selected from the input fields. Keep the
 controller-round contract intact when editing that canonical body. In plan mode
 it implements in risk order — scope/registry validation, error taxonomy, cache
-invariants, freshness, then page/UI and polish — and verifies each step with the
-change's exact focused tests.
+invariants, freshness, then page/UI and polish — verifies each step with the
+change's exact focused tests, and returns the field inventory (field, source,
+trust class, boundary, control, regression) for every persisted field that flows
+into a rendered, templated, or wire surface.
 
 All six are OpenCode-only today. Port them to `core/phase-agents` and the
 other adapters once the shared contracts stabilize; do not hand-edit their
@@ -167,21 +186,19 @@ read by `opsx-orchestrator`, distinct from the **compiled-manifest
 controller: a plan may use both, neither substitutes for the other, and
 `human_gates` adds no manifest key and needs no compile change.
 
-Plan sizing and split authority are also explicit. Before implementation the
-orchestrator records a sizing assessment against the maximum-surface heuristic in
-`core/plan-authoring.md` — three named surfaces, three pages/endpoints/routes,
-five acceptance scenarios, twelve tasks, and a 400-line expected production diff
-— and a change spanning API + CLI + page + freshness + error taxonomy, or three
-or more named surfaces, is split before it is written. After two corrective
-rounds it makes a split-or-re-scope decision; there is no third-round override.
+Plan sizing and split authority are explicit but advisory. One cohesive feature
+is one node by default. The orchestrator records an advisory sizing observation
+(named surfaces, pages/endpoints/routes, acceptance scenarios, tasks, and expected
+production diff around 1000 changed lines); those counts are observations, never
+gates. The only split triggers are genuinely orthogonal capabilities or
+independent deploy/rollback units. Optional split machinery remains exact when
+used, never required for an ordinary single change or plan. A plan may declare a
+per-node `**Acceptance:**` override; it applies to that node only and never
+lowers a mandatory gate. Plan acceptance defaults to `poc`, and `poc` and `phase`
+run the same stages and archive handoff.
 
-Sizing is a `phase` and `release` obligation. At `poc` the sizing assessment and
-the mandatory-split rule do not apply: an oversized `poc` change narrows to its
-accepted surface and carries the remainder forward, and it is never split. Do
-not create a split node to satisfy a heuristic at the tier whose point is to
-ship.
-Split authority is not implicit in general autonomy, a cap override, a reviewer
-verdict, or a supervisor role. A split is permitted only from an exact
+Split authority is not implicit in general autonomy, a reviewer verdict, a
+passing audit, or a supervisor role. A split is permitted only from an exact
 `split_authorizations` frontmatter entry naming the parent, exact child slugs,
 child dependencies, an obligation map that gives every parent obligation to
 exactly one child, and an aggregate exit, or from the plan's own split rules
@@ -189,70 +206,98 @@ under the `opsx-split-materializer` writer. `split_authorizations` is model-leve
 plan data read by `opsx-orchestrator`, not a compiled-manifest key or
 conditional DAG; selecting it revises the tracked plan so it contains only the
 chosen nodes. With neither an exact authorization nor a cited plan permission,
-or without an authorized materializer, the orchestrator records a concrete
-proposed re-scope/authority decision in the ledger and narrows or carries the
-remainder forward instead of stopping on a raw round count. Independent,
-already-authorized work may continue.
+or without an authorized materializer, the orchestrator records a proposed
+re-scope/authority decision in the ledger and narrows or carries the remainder
+forward instead of stopping.
 
-### Convergence, review, and cost controls
+There is no mandatory compile for a standalone model-level change. The approved
+standalone path is a configured `opsx-orchestrator` invocation with
+`START_CHANGE: <change-id>` — or `CHANGE: <change-id>` with no `PLAN` — which
+drives one already-authored change by slug with no compiled manifest and no
+mandatory split, honors the resolved human-gate set, and defaults the acceptance
+tier to `poc` with an optional explicit tier that never lowers a mandatory gate.
+`opsx-run` remains the deterministic single-change controller entrypoint, not
+the model-level standalone route. `/opsx-ship` is a separate legacy conductor
+contract; it is not the approved standalone path and is never a required retry
+loop for this mode.
 
-Corrective rounds default to **two per change**. A corrective round is one
-corrective implementation dispatch followed by the review that verifies it; the
-initial review is not one. The first two are an internal orchestrator decision
-when the prior review's findings are eligible. After the second failing review
-the orchestrator records one split-or-re-scope-or-carry-forward decision and
-continues: it SHALL NOT grant a third corrective round, treat one as a
-`cap_override`, or ask the operator for convergence authorization. A child of a
-split inherits its parent's corrective-round consumption by blocker class, so a
-split cannot reset the budget.
+### Fix while narrowing, review, and evidence
 
-Every finding is classified before another round: `introduced_by_diff` is the
-only class that earns one, `adjacent_scope` becomes a proposed new slice or a
+A review that finds a blocking `introduced_by_diff` defect earns a scoped fix.
+The initial review is not a fix round. After the fix, a fresh review compares the
+new blocking set with the previous one by stable blocker identity:
+
+- empty set — archive;
+- a proper subset of the previous set with evidence naming how each closed
+  blocker was proved closed — continue with another scoped fix;
+- no shrink, a new blocker, a renamed blocker, a split blocker, or a downgraded
+  blocker — stop, report the residual blockers, their evidence, and the operator
+  options;
+- no longer acceptable — stop rather than widen scope.
+
+An operator MAY explicitly authorize more fix rounds for one change; the
+authorization is per change, recorded once, and never inherited. There is no
+`cap_override`, no numeric review or dispatch cap, and no corrective-budget
+inheritance. One runaway guard is a genuine wall-clock limit on the run — the
+optional `BUDGET` value, or a plan budget when it names one — independent of
+corrective rounds and dispatch counts. When that limit is exceeded, stop and
+report the residual work and operator options. There is no unchanged-diff rule
+and no numeric corrective or dispatch cap standing in for it. A clean node's
+six-dispatch / two-cycle profile is an observation, not a gate.
+
+Every finding is classified before another fix: `introduced_by_diff` is the only
+class that earns one, `adjacent_scope` becomes a proposed new slice or a
 follow-up, and `pre_existing` is a carry-forward item. `unknown` is adjudicated
-from evidence first and never earns a round on its own. The first review is
-full-scope and doubles as a sizing checkpoint: a broad blocking set, or a change
-spanning three or more named surfaces, triggers the split-or-re-scope decision
-before any corrective implementation. Every re-review is full-scope too, and a
-current-slice finding that round 1 could have established from the same evidence
-is a reviewer process defect, not a reason for another round.
+from evidence first and never earns a fix on its own. A current-slice finding
+that an earlier round could have established from the same evidence is a reviewer
+process defect, not a reason for another round.
 
-Bookkeeping is bounded: at most one ledger-writer dispatch per stage, batching
-all record-only events, and a record-only update never justifies its own `coder`
-session. Operator attestation about quiescence, authority, or a gate is
-authoritative for the subject it names and is not re-derived — but it cannot make
-a false repository claim true, waive a hard content check, or widen accepted
-scope. A stale idle marker does not interrupt a live, in-flight child: record
-`stale_idle_marker` with the evidence and keep waiting.
+The implementer returns the field inventory for every persisted field that flows
+into a rendered, templated, or wire surface. The fresh reviewer independently
+inspects the actual diff, validates or corrects every row, discovers rows the
+implementer omitted, and adjudicates each as `validated`, `corrected`, `missing`,
+or `unverified`; it never echoes a secret value. A `missing` row on the accepted
+surface is a blocking finding in the dispatched tier's terms, not an advisory.
+The reviewer owns coverage and returns the single coverage record; the
+orchestrator does not generate or supply a matrix, and it references the
+reviewer's report rather than copying the `coverage[]` array into the ledger or
+the final report. The reviewer's adjudicated inventory is passed forward as the
+next round's `FIELD_INVENTORY`.
 
-Each stage records `tokens_in`, `tokens_out`, `cache_read_tokens`, and a
-`cost_status` of `estimated`, `unresolved`/`unpriced`, `unavailable`, or
-`not-reported`. The run report carries per-stage tokens and cost status, the
-three run token totals, a `priced_subtotal`, and an `unpriced_stage_count`; a
-bare `$0` is forbidden while any stage is unpriced or `not-reported`.
+Bookkeeping never warrants a record-only dispatch. Record one six-field row in
+the stage reply — change, stage, dispatch, gate result, evidence path, next
+action — plus prose for a decision and its basis. Do not dispatch a ledger
+writer, and do not batch record-only events into a separate write. An operator
+statement that affects a decision is quoted once; there is no attestation
+schema. It cannot make a false repository claim true, waive a hard content
+check, or widen accepted scope. An idle session marker does not interrupt a
+live, in-flight child: do not log a stale-idle marker; keep waiting.
+
+Evidence is paths, git object/`HEAD` identities, commands, exit codes, and
+counts; a hash is used only for out-of-git or cross-host proof. Usage accounting
+is optional: report observed tokens/cost or say `not reported`, and never pad a
+missing measurement with `$0`.
 
 **Precedence.** Controller capability specs set the floor for a plan run. An
-accepted plan MAY tighten that floor — reserving a split for its own declared
-checkpoint, shortening a budget, narrowing a surface limit, adding a gate, or
-raising an evidence bar — but SHALL NOT loosen it: no third corrective round, no
-widened surface or scope, no removed gate, no lowered acceptance tier, no
-weakened stop condition or hard handoff check. Plan silence leaves the controller
-rule in force; a loosening provision is void for that run and recorded as plan
-drift.
+accepted plan MAY tighten that floor — adding a gate, narrowing a change's
+scope, or raising an evidence bar — but SHALL NOT loosen it: no lowered mandatory
+gate, widened surface, removed gate, weakened stop condition, or weakened hard
+handoff check. Plan silence leaves the controller rule in force; a loosening
+provision is void for that run and recorded as plan drift.
+
+### Tier-4 safety floor
+
+Every mode and tier holds the same floor: a credential or token disclosure always
+blocks and is never quoted; a pre-existing disclosure does not automatically
+expand scope; claims are proved from content and `HEAD`, not self-report; no push,
+pull request, merge, or amend without explicit operator authority; human gates
+are preserved; a post-archive finding is a carry-forward item and never reopens
+the archive; an operator statement cannot waive a hard content check.
 
 Delivery is local. Commits and amendments are made through `opsx-archiver` and
 `opsx-repo-hygiene` on the local branch: no push, no remote branch, no pull
 request, no merge, and no no-push waiver. A configured upstream, if one happens
 to exist, is informational and changes nothing.
-
-`MAX_DISPATCHES` and the repair/audit rounds are planning allowances, not
-terminal stops. Before exceeding one, the orchestrator records a `cap_override`
-ledger entry naming the cap and its source, the count already consumed, the
-concrete remaining work, why continuing is safer than stopping, and the
-checkpoint at which it re-evaluates; then it continues. The three-dispatch
-handoff reserve is likewise an allowance: a shortfall is recorded, not terminal.
-The review corrective-round budget is not an advisory cap: a third corrective
-round is refused even when `MAX_DISPATCHES` has headroom, and no dispatch,
-repair, or audit override authorizes one.
 
 A finding discovered after archive is a carry-forward item, never a reopened
 change. Record the originating archived change, the current change, the locus
@@ -261,47 +306,70 @@ change. Record the originating archived change, the current change, the locus
 its archived delta, or insert an unplanned follow-up change mid-plan; report the
 remaining follow-ups once the plan's orchestrator-owned changes finish.
 
-### Phase Transition Gate
+### Handoff: archiver record at poc/phase, audit at release
 
-A change is not complete when it is archived; it is complete when the next
-change can start reproducibly from `HEAD`. After archive and before selecting
-the next change, `opsx-orchestrator` dispatches a fresh
-`opsx-integration-auditor`. It advances only on `handoff_ready: true`.
-A blocked audit goes to `opsx-repo-hygiene` only for the repository repairs it
-names, that is, the blockers whose `repair.owner` is `opsx-repo-hygiene`, and
-never for a plan-reachable `resolve-slug-collision` blocker, which the
-orchestrator resolves at plan level by not starting or authoring the colliding
-change and recording which artifact is authoritative, with no repository
-mutation. An out-of-plan slug occupant is not a repair: it is an
-`operator-decision` stop, because no worker may archive, rename, move, or rewrite
-an external change. A fresh audit follows either repair path. Two repair/audit rounds are a
-planning allowance, not a terminal cap: a further round is permitted with a
-recorded `cap_override`, and the run stops only when no scoped repair remains or
-the blocker needs a human-only decision.
+A change is not complete when it is archived; it is complete when the next change
+can start reproducibly from `HEAD`.
 
-The audit proves reproducibility: clean tracked tree, accepted source and plan at
-`HEAD`, the archive lineage carrying the implementation paths, `.opsx-run/`
-ignored, evidence manifests read from `HEAD`, and perf/evidence scripts that
-do not recreate an archived change directory. It also requires
-`local-only-delivery` (a committed local `HEAD`; an existing upstream is
-informational) and a fresh checkout that can run the focused checks plus
-`openspec validate --all --strict`. Evidence manifests are read from `HEAD`,
-never from the worktree; every indexed entry needs a non-empty `path` and
-`sha256`, and a worktree-only or malformed manifest is blocked rather than
-passed. An unauthored next change is not an intake blocker — its proposal is
-authored after handoff releases it — and only a planned-slug collision or an
-unmet dependency fails `next-change-readiness`.
+At `poc` and `phase`, the archiver returns a clean-`HEAD` record: the verified
+final `HEAD`, the immutable accepted revision or tree/diff identity, the
+explicit non-empty `implementation_paths`, and per-path content proof for each
+accepted source path and for the plan when one is named. Content proof is the
+accepted tree entry — path, mode, type, and blob identity, or an intentional
+deletion — compared byte-for-byte with the same path at final `HEAD`; path
+existence or ancestry alone is not proof. The reviewer records the accepted
+per-path proof from the actual artifacts, and the archiver, orchestrator, and
+release auditor compare it to the verified final `HEAD`. The clean-`HEAD` record
+also carries the tracked worktree status measured at that same final `HEAD`.
+The orchestrator verifies the exact revision. There is no verification-only
+dispatch at these tiers. A named plan absent from final `HEAD`, or present with
+content different from the accepted plan, blocks; a standalone run with no plan
+named has no plan-at-`HEAD` requirement and never falls back to a different
+plan. Already-committed accepted source in an ancestor is allowed without amend
+or re-commit, provided final `HEAD` contains the reviewed versions and lineage;
+the accepted paths are still listed and still proved. A frozen uncommitted
+candidate is accepted through a reproducible per-path snapshot identity (a
+recorded blob id and diff identity at `BASE`, or a tree object) without
+requiring a pre-commit, and any different revision or content is rejected. The
+record fails closed when the implementation set is omitted or empty while
+source differs from the archive parent, when content is missing, uncommitted,
+or changed, or when the archive names only artifact paths without an explicit
+source record (unless a genuinely artifacts-only change is expressly scoped as
+such).
 
-`handoff_ready` is part of the orchestrator's run ledger, definition of done, and
-final report. The orchestrator SHALL NOT report "no open blockers" while it is
-false or unknown.
+At `release`, a fresh `opsx-integration-auditor` independently reads the same
+facts at `HEAD`. It runs nine checks — `tracked-tree-clean`,
+`source-manifest-at-head`, `plan-at-head`, `archive-commit-implementation-paths`,
+`run-state-ignored`, `evidence-at-head`, `next-change-readiness`,
+`local-only-delivery`, and `fresh-checkout-checks` — and returns exactly
+`status`, `checks`, `blockers`, and `next_action`. A blocked audit goes to
+`opsx-repo-hygiene` only for the repository repairs it names, never for a
+plan-reachable `resolve-slug-collision` blocker, which the orchestrator resolves
+at plan level with no repository mutation. An out-of-plan slug occupant is an
+`operator-decision` stop. A fresh audit follows a repair.
+
+The report proves reproducibility from `HEAD`: clean tracked tree measured at
+the verified `HEAD`, every accepted source path and the named plan present at
+`HEAD` with the accepted tree entry (mode, type, blob) or intentional deletion,
+the accepted revision in lineage when it is a commit, the archive lineage
+carrying the explicit implementation paths, `.opsx-run/` ignored, evidence
+manifests read from `HEAD`, local-only delivery, and a fresh checkout that can
+run the focused checks plus `openspec validate --all --strict`. An unauthored
+next change is not an intake blocker; only a planned-slug collision or an unmet
+dependency fails `next-change-readiness`.
+
+The verified handoff result is part of the orchestrator's run ledger, definition
+of done, and final report. The orchestrator SHALL NOT report "no open blockers"
+while the handoff is not ready, and SHALL NOT report a bare shadow verdict: the
+release `status` is derived from `checks`.
 
 An archive-only commit — an archive move plus synced specs with zero
-implementation paths, while accepted source remains outside `HEAD` — is
-`handoff_ready: false`, not completion; the existing archive-only refusal
-remains in force. An operator waiver to archive without committing source is
-recorded verbatim and is a **stop**, not a handoff: the next change starts only
-after the operator grants new authority to commit and a fresh audit passes.
+implementation paths, while accepted source remains outside `HEAD` — is not
+handoff-ready and is not completion. An operator waiver to archive without
+committing source is recorded verbatim and is a **stop**, not a handoff: the next
+change starts only after the operator grants new authority to commit and a fresh
+handoff verification passes. Post-archive work must not silently rewrite accepted
+or prior source.
 
 ## Maintainer Notes: deploy after every change
 

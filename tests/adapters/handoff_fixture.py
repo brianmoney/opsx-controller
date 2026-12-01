@@ -18,17 +18,23 @@ temporary git repository, so the tests can assert the observable contract:
   is informational;
 * local-only delivery passes with no remote upstream, and an existing upstream
   is informational;
-* an evidence retention gap is a scoped repair when the artifact is readable, an
-  ``unqualified`` carry-forward when it is gone but independently and
+* an evidence retention gap is a scoped repair when the artifact is readable, a
+  nested ``carry_forward`` warning when it is gone but independently and
   claim-scoped supported, and a human-only stop when it is the sole basis of an
   accepted claim;
 * a malformed or unreadable evidence manifest is an evidence check result inside
   the report, never an escaping exception and never a silent pass, while a
   repository with no evidence manifest at all passes the evidence check;
+* release-qualification evidence counts only through a committed manifest entry
+  that resolves at ``HEAD``;
+* an accepted source or plan proof is compared path by path on mode, type, and
+  blob identity, and a content mismatch is a post-archive freeze violation, not
+  a commit repair;
+* ``PLAN_PATH`` omission is an input defect, ``PLAN_PATH: none`` is the only
+  standalone form, and a named plan never falls back to a different plan;
 * ``human_gates`` resolves from explicit input, then plan frontmatter, and a
   gated change is never started;
-* a cap override permits another repair round and a cap alone never stops;
-* the next change is selected only after ``handoff_ready: true``.
+* the next change is selected only after the audit ``status`` is ``ready``.
 
 Nothing here ships to an adapter. It exists so the fixture is deterministic,
 stdlib-only, and exercises real git behavior instead of mocked state.
@@ -56,7 +62,6 @@ IMPLEMENTATION_PATHS = (
     "src/api/handlers.py",
 )
 PLAN_PATH = "docs/plans/sample-plan.md"
-PERF_SCRIPT_PATH = "scripts/perf-check.sh"
 FOCUSED_CHECK_PATH = "scripts/focused-check.sh"
 USER_OWNED_PATH = "notes/local.md"
 RUN_STATE_DIR = ".opsx-run/2026-11-22-sample-plan"
@@ -69,6 +74,17 @@ EVIDENCE_PATH = "docs/evidence/bench.txt"
 EVIDENCE_SUPERSEDE_PATH = "docs/evidence/bench.v2.txt"
 GONE_EVIDENCE_PATH = "docs/evidence/retired-bench.txt"
 EVIDENCE_BODY = "benchmark: 12.5 ms median\n"
+
+#: Release-qualification evidence is only proved through the committed manifest.
+#: A claim that names this artifact without a matching ``evidence[]`` entry is
+#: unbound and must be unqualified, never passed.
+QUALIFICATION_CLAIM_ID = "release-qualification"
+QUALIFICATION_PATH = "docs/evidence/release-qualification.txt"
+QUALIFICATION_BODY = (
+    f"claim: {QUALIFICATION_CLAIM_ID}\n"
+    "host: clean-instance-3\n"
+    "compose: digest-bound\n"
+)
 
 #: A support path an accepted claim may declare without it ever being committed.
 #: Support counts only when it resolves at ``HEAD``, so this declaration proves
@@ -121,26 +137,6 @@ ARCHIVE_ONLY_WAIVER = (
     "archive-only scope stands and no baseline commit is authorized."
 )
 
-#: The perf script's committed default, which points at the pre-archive change
-#: directory and therefore recreates an archived change path when run at HEAD.
-PERF_SCRIPT_BODY = """#!/usr/bin/env bash
-# Retained benchmark entrypoint for the change.
-set -eu
-OUT="${1:-openspec/changes/sample-change/evidence}"
-mkdir -p "$OUT"
-printf 'perf ok\\n'
-"""
-
-#: The repaired default: retained evidence belongs in run-local state, not in
-#: the archived change tree.
-PERF_SCRIPT_REPAIRED_BODY = """#!/usr/bin/env bash
-# Retained benchmark entrypoint for the change.
-set -eu
-OUT="${1:-.opsx-run/sample-perf/evidence}"
-mkdir -p "$OUT"
-printf 'perf ok\\n'
-"""
-
 FOCUSED_CHECK_BODY = """#!/usr/bin/env bash
 # Focused check that must pass from a fresh checkout of HEAD.
 set -eu
@@ -171,6 +167,18 @@ class Fixture:
     change: str = CHANGE
     next_change: str = NEXT_CHANGE
     accepted: tuple[str, ...] = IMPLEMENTATION_PATHS
+    #: The reviewer's accepted per-path proof used by the handoff checks:
+    #: ``path``, ``change``, ``mode``, ``type``, ``blob`` (or ``deleted``).
+    accepted_source: tuple[dict, ...] = ()
+    #: The accepted plan tree entry (``path``, ``mode``, ``type``, ``blob``), or
+    #: ``None`` for an explicit ``PLAN_PATH: none``.
+    accepted_plan: dict | None = None
+    #: The immutable reviewed identity. A commit id is checked for lineage.
+    accepted_revision: str = ""
+    #: ``PLAN_PATH`` as the dispatch sent it: a path, ``none``, or ``""`` for an
+    #: omitted field that is never treated as standalone.
+    plan_path: str = PLAN_PATH
+    artifacts_only: bool = False
     user_owned: tuple[str, ...] = (USER_OWNED_PATH,)
     deferred: tuple[str, ...] = ()
     dependencies: dict = field(default_factory=lambda: dict(PLAN_DEPENDENCIES))
@@ -220,6 +228,46 @@ def head_sha(repo: Path) -> str:
     return _git(repo, "rev-parse", "HEAD").strip()
 
 
+def head_entry(repo: Path, path: str) -> dict | None:
+    """Return the ``HEAD`` tree entry for *path*: path, mode, type, blob."""
+
+    proc = _run(["git", "ls-tree", "HEAD", "--", path], repo)
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    meta, _, listed = proc.stdout.strip().partition("\t")
+    parts = meta.split()
+    if len(parts) != 3:
+        return None
+    mode, obj_type, blob = parts
+    return {"path": listed or path, "mode": mode, "type": obj_type, "blob": blob}
+
+
+def worktree_entry(repo: Path, path: str) -> dict | None:
+    """Return the frozen-candidate tree entry a worktree file would produce."""
+
+    file = repo / path
+    if not file.is_file():
+        return None
+    blob = _git(repo, "hash-object", "--", path).strip()
+    mode = "100755" if file.stat().st_mode & 0o111 else "100644"
+    return {"path": path, "mode": mode, "type": "blob", "blob": blob}
+
+
+def accepted_source_from_head(
+    repo: Path, paths: tuple[str, ...] | list[str], change: str = CHANGE
+) -> tuple[dict, ...]:
+    """Build the accepted per-path proof from the current ``HEAD`` entries."""
+
+    rows: list[dict] = []
+    for path in paths:
+        entry = head_entry(repo, path)
+        if entry is None:
+            rows.append({"path": path, "change": "deleted", "deleted": True})
+        else:
+            rows.append({**entry, "change": change})
+    return tuple(rows)
+
+
 def status_lines(repo: Path) -> list[str]:
     out = _git(repo, "status", "--porcelain", "--untracked-files=all")
     return [line for line in out.splitlines() if line.strip()]
@@ -254,7 +302,7 @@ def build(root: Path) -> Fixture:
 
     Resulting state, in order:
 
-    1. a baseline commit with the change artifacts, the perf script, the
+    1. a baseline commit with the change artifacts, the focused check, the
        committed evidence artifact, and a user-owned note. The next change is
        deliberately **unauthored**: its authoring stage runs after handoff;
     2. an archive-only commit that moves the change directory and syncs one
@@ -284,7 +332,6 @@ def build(root: Path) -> Fixture:
         root / "openspec/changes" / CHANGE / "tasks.md",
         "- [x] 1.1 done\n",
     )
-    _write(root / PERF_SCRIPT_PATH, PERF_SCRIPT_BODY)
     _write(root / FOCUSED_CHECK_PATH, FOCUSED_CHECK_BODY)
     _write(root / EVIDENCE_PATH, EVIDENCE_BODY)
     _write(root / SUPPORT_PATH, SUPPORT_BODY)
@@ -326,7 +373,7 @@ def build(root: Path) -> Fixture:
     _write(root / PLAN_PATH, PLAN_BODY)
     _write(
         root / CHECKPOINT_PATH,
-        "stage: handoff\nchange: " + CHANGE + "\nhandoff_ready: unknown\n",
+        "stage: handoff\nchange: " + CHANGE + "\nstatus: unknown\n",
     )
     _write(root / USER_OWNED_PATH, "local notes, edited by the operator\n")
 
@@ -366,8 +413,19 @@ def build(root: Path) -> Fixture:
     _git(root, "add", "--", MANIFEST_PATH)
     _git(root, "commit", "-q", "-m", "docs(evidence): record the acceptance manifest")
 
+    # The reviewer's accepted proof for a frozen candidate: the worktree bytes
+    # and current entries, not a later commit. The audit compares these rows to
+    # final HEAD.
+    accepted_source = tuple(
+        {**worktree_entry(root, path), "change": CHANGE}
+        for path in IMPLEMENTATION_PATHS
+    )
+    plan_entry = worktree_entry(root, PLAN_PATH)
+
     return Fixture(
         root=root,
+        accepted_source=accepted_source,
+        accepted_plan=plan_entry,
         archive_commit=archive_commit,
         archive_implementation_paths=implementation,
     )
@@ -440,6 +498,23 @@ def _manifest_entry_error(manifest: dict) -> str:
     for index, claim in enumerate(claims):
         if not isinstance(claim, dict):
             return f"accepted_claims[{index}] is not a JSON object"
+    qualification = manifest.get("release_qualification", [])
+    if not isinstance(qualification, list):
+        return "field 'release_qualification' is not a JSON list"
+    for index, claim in enumerate(qualification):
+        if not isinstance(claim, dict):
+            return f"release_qualification[{index}] is not a JSON object"
+        claim_id = claim.get("claim")
+        if not isinstance(claim_id, str) or not claim_id:
+            return f"release_qualification[{index}].claim is not a non-empty string"
+        evidence = claim.get("evidence", [])
+        if not isinstance(evidence, list) or not all(
+            isinstance(path, str) and path for path in evidence
+        ):
+            return (
+                f"release_qualification[{index}].evidence is not a list of "
+                "non-empty strings"
+            )
     return ""
 
 
@@ -937,63 +1012,78 @@ def _is_run_state(path: str, fixture: Fixture) -> bool:
     return path.startswith(".opsx-run/") or f"/{fixture.run_id}/" in path
 
 
-def audit(fixture: Fixture) -> dict:
-    """Model the auditor's read-only checks against the fixture repository.
+def _entry_text(entry: dict) -> str:
+    """Render a tree entry (or deletion) for mismatch evidence."""
 
-    Returns the machine-readable handoff report documented in the change's
-    spec: ``status``, ``handoff_ready``, ``change``, ``head``, ``checks[]``,
-    ``blockers[]``, ``carry_forwards[]``, ``informational[]``, and
-    ``next_action``.
+    if entry.get("deleted"):
+        return "deleted"
+    return f"{entry.get('mode', '?')} {entry.get('type', '?')} {entry.get('blob', '?')}"
+
+
+def qualification_state(fixture: Fixture, manifest: dict | None = None) -> dict:
+    """Report release-qualification claims whose evidence is not in the manifest.
+
+    A qualification claim is proved only through a committed ``evidence[]`` entry
+    that resolves at ``HEAD``. Naming a path in ``release_qualification`` without
+    the matching entry leaves the claim unbound: the evidence check reports it
+    ``unqualified`` and never passes it, whatever the artifact's presence.
+    """
+
+    if manifest is None:
+        manifest = load_manifest(fixture)
+    entries = {
+        entry.get("path", "") for entry in manifest.get("evidence", [])
+    }
+    claims = list(manifest.get("release_qualification", []))
+    unbound: list[dict] = []
+    for claim in claims:
+        for path in claim.get("evidence", []):
+            if path not in entries:
+                unbound.append({"claim": claim.get("claim", ""), "path": path})
+    return {"claims": claims, "unbound": unbound, "bound": not unbound}
+
+
+def audit(fixture: Fixture) -> dict:
+    """Model the release auditor's read-only checks against the fixture.
+
+    Returns exactly the four-key machine-readable report from the contract:
+    ``status``, ``checks``, ``blockers``, and ``next_action``. ``status`` is
+    derived from the checks, every check carries nine fixed ids, and each
+    check's evidence is bound to the verified ``HEAD``.
     """
 
     repo = fixture.root
+    head = head_sha(repo)
     manifest_read = read_manifest(fixture)
-    # A manifest that exists but cannot be used is a check result, not an
-    # escaping exception: record it in the evidence check and its blocker. An
-    # *absent* manifest is the contract's no-manifest case: nothing references a
-    # committed evidence manifest, so `evidence-at-head` passes, and the accepted
-    # source set comes from the dispatch input (`fixture.accepted`) instead.
     manifest_state = manifest_read["state"]
     manifest = manifest_read["manifest"] or {}
     unreadable = manifest_state == "unreadable"
     uncommitted = manifest_state == "uncommitted"
     absent = manifest_state == "absent"
-    manifest_error = (
-        manifest_read["reason"] if unreadable or uncommitted else ""
-    )
-    if absent:
-        accepted_entries = [
-            {"path": path, "sha256": ""} for path in fixture.accepted
-        ]
-        plan_entry = {"path": PLAN_PATH, "sha256": ""}
-    else:
-        accepted_entries = list(manifest.get("accepted") or [])
-        plan_entry = manifest.get("plan") or {}
-    head = head_sha(repo)
+    manifest_error = manifest_read["reason"] if unreadable or uncommitted else ""
+
     checks: list[dict] = []
     blockers: list[dict] = []
-    carry_forwards: list[dict] = []
-    informational: list[str] = []
+    carry_forward_checks: set[str] = set()
 
-    def check(
-        check_id: str,
-        result: str,
-        command: str,
-        evidence: str,
-        sha: str = "",
-    ) -> None:
+    def check(check_id: str, result: str, command: str, evidence: str) -> None:
+        if f"HEAD {head}" not in evidence:
+            evidence = f"{evidence}; verified HEAD {head}"
         checks.append(
             {
                 "id": check_id,
                 "result": result,
                 "command": command,
                 "evidence": evidence,
-                "sha256": sha,
             }
         )
 
-    # 1. tracked tree clean except explicitly allowed user-owned or ignored
-    #    paths.
+    def add_blocker(entry: dict) -> dict:
+        entry.setdefault("severity", "blocking")
+        blockers.append(entry)
+        return entry
+
+    # 1. tracked-tree-clean -------------------------------------------------
     dirty = _paths_from_status(fixture)
     allowed = set(fixture.user_owned)
     unclassified = sorted(
@@ -1001,6 +1091,41 @@ def audit(fixture: Fixture) -> dict:
         for path in dirty
         if path not in allowed and not _is_run_state(path, fixture)
     )
+    accepted_paths = {
+        row.get("path", "")
+        for row in fixture.accepted_source
+        if row.get("path")
+    }
+    named_plan = (
+        fixture.plan_path
+        if fixture.plan_path not in ("", "none")
+        else ""
+    )
+    pending_scope = accepted_paths | ({named_plan} if named_plan else set())
+    pending_scope.add(MANIFEST_PATH)
+    outside_scope = [
+        path for path in unclassified if path not in pending_scope
+    ]
+    for path in outside_scope:
+        add_blocker(
+            {
+                "id": "tracked-tree-dirty",
+                "location": path,
+                "evidence": (
+                    f"git status --porcelain --untracked-files=all reports "
+                    f"{dirty.get(path, '?')} at {path} at HEAD {head}"
+                ),
+                "repair": {
+                    "action": "operator-decision",
+                    "owner": "",
+                    "pathspecs": [],
+                    "operator_decision": (
+                        f"resolve the dirty tracked path {path} outside the "
+                        "accepted handoff scope before the next change starts"
+                    ),
+                },
+            }
+        )
     if unclassified:
         check(
             "tracked-tree-clean",
@@ -1014,156 +1139,403 @@ def audit(fixture: Fixture) -> dict:
             "passed",
             "git status --porcelain --untracked-files=all",
             "only allowed user-owned or ignored paths remain dirty",
-            sha256_bytes("\n".join(status_lines(repo)).encode()),
         )
 
-    # 2. every accepted source-manifest path exists at HEAD with the accepted
-    #    content.
-    missing_source: list[str] = []
-    for entry in accepted_entries:
-        path = entry["path"]
-        expected = entry.get("sha256") or ""
-        if not _git_ok(repo, "cat-file", "-e", f"HEAD:{path}"):
-            missing_source.append(path)
-            continue
-        if expected and (
-            sha256_bytes(_git_bytes(repo, "cat-file", "-p", f"HEAD:{path}"))
-            != expected
+    # 2. source-manifest-at-head -------------------------------------------
+    accepted_rows = list(fixture.accepted_source)
+    if fixture.artifacts_only:
+        check(
+            "source-manifest-at-head",
+            "passed",
+            "git ls-tree HEAD -- <path>",
+            "artifacts-only change expressly scoped; no accepted source required",
+        )
+    elif not accepted_rows:
+        add_blocker(
+            {
+                "id": "implementation-scope-missing",
+                "location": "ACCEPTED_SOURCE",
+                "evidence": (
+                    "the dispatch carried no accepted per-path proof and the "
+                    "change is not expressly artifacts-only"
+                ),
+                "repair": {
+                    "action": "operator-decision",
+                    "owner": "",
+                    "pathspecs": [],
+                    "operator_decision": (
+                        "supply the reviewer's accepted per-path proof, or "
+                        "expressly scope the change as artifacts-only"
+                    ),
+                },
+            }
+        )
+        check(
+            "source-manifest-at-head",
+            "failed",
+            "git ls-tree HEAD -- <path>",
+            "no explicit accepted implementation set",
+        )
+    else:
+        uncommitted_paths: list[str] = []
+        violations: list[str] = []
+        for row in accepted_rows:
+            path = row.get("path", "")
+            if row.get("deleted"):
+                observed = head_entry(repo, path)
+                if observed is not None:
+                    violations.append(
+                        f"{path}: accepted intentional deletion but HEAD has "
+                        f"{_entry_text(observed)}"
+                    )
+                continue
+            expected = (
+                row.get("mode", ""),
+                row.get("type", ""),
+                row.get("blob", ""),
+            )
+            if not all(expected):
+                violations.append(
+                    f"{path}: accepted proof lacks mode/type/blob"
+                )
+                continue
+            observed = head_entry(repo, path)
+            if observed is None:
+                candidate = worktree_entry(repo, path)
+                if candidate is not None and (
+                    candidate["mode"],
+                    candidate["type"],
+                    candidate["blob"],
+                ) == expected:
+                    uncommitted_paths.append(path)
+                else:
+                    violations.append(
+                        f"{path}: missing at HEAD; accepted {_entry_text(row)}"
+                    )
+                continue
+            actual = (
+                observed.get("mode", ""),
+                observed.get("type", ""),
+                observed.get("blob", ""),
+            )
+            if actual != expected:
+                violations.append(
+                    f"{path}: accepted {_entry_text(row)}, HEAD "
+                    f"{_entry_text(observed)}"
+                )
+        if fixture.accepted_revision and _git_ok(
+            repo, "cat-file", "-e", fixture.accepted_revision
         ):
-            missing_source.append(path)
-    if manifest_error:
-        # The accepted set lives in the manifest; a manifest that cannot be used
-        # means this check cannot be proved. It is `unqualified`, never a pass.
-        check(
-            "source-manifest-at-head",
-            "unqualified",
-            "git cat-file -p HEAD:<path> | sha256sum",
-            f"cannot prove the accepted set: {manifest_error}",
-        )
-    elif missing_source:
-        blockers.append(
-            {
-                "id": "implementation-uncommitted",
-                "severity": "blocking",
-                "location": ", ".join(missing_source),
-                "evidence": "git cat-file -e HEAD:<path>",
-                "repair": {
-                    "action": "commit-pathspecs",
-                    "pathspecs": missing_source,
-                    "operator_decision": "none",
-                },
-            }
-        )
-        check(
-            "source-manifest-at-head",
-            "failed",
-            "git cat-file -p HEAD:<path> | sha256sum",
-            ", ".join(missing_source),
-        )
-    else:
-        check(
-            "source-manifest-at-head",
-            "passed",
-            "git cat-file -p HEAD:<path> | sha256sum",
-            f"{len(accepted_entries)} accepted source path(s) verified at HEAD",
-        )
-
-    # 3. the plan the next change will read exists at HEAD.
-    plan_path = plan_entry.get("path", "")
-    plan_sha = plan_entry.get("sha256", "") or ""
-    if manifest_error:
-        check(
-            "plan-at-head",
-            "unqualified",
-            "git cat-file -e HEAD:<plan>",
-            f"cannot prove the plan hash: {manifest_error}",
-        )
-    elif not plan_path:
-        check(
-            "plan-at-head",
-            "failed",
-            "git cat-file -e HEAD:<plan>",
-            f"{MANIFEST_PATH} declares no plan entry",
-        )
-    elif not _git_ok(repo, "cat-file", "-e", f"HEAD:{plan_path}") or (
-        plan_sha
-        and sha256_bytes(_git_bytes(repo, "cat-file", "-p", f"HEAD:{plan_path}"))
-        != plan_sha
-    ):
-        blockers.append(
-            {
-                "id": "plan-uncommitted",
-                "severity": "blocking",
-                "location": plan_path,
-                "evidence": f"git cat-file -e HEAD:{plan_path}",
-                "repair": {
-                    "action": "commit-pathspecs",
-                    "pathspecs": [plan_path],
-                    "operator_decision": "none",
-                },
-            }
-        )
-        check(
-            "plan-at-head",
-            "failed",
-            f"git cat-file -e HEAD:{plan_path}",
-            plan_path,
-        )
-    else:
-        check(
-            "plan-at-head",
-            "passed",
-            f"git cat-file -e HEAD:{plan_path}",
-            plan_path,
-            plan_sha,
-        )
-
-    # 4. the archive lineage contains the accepted implementation paths. The
-    #    archive commit itself may carry them; when it does not, a later
-    #    handoff repair commit on the same lineage may, because the requirement
-    #    is that the implementation is reproducible from HEAD, not that one
-    #    particular commit object holds it.
-    changed: list[str] = []
-    for sha in _git(
-        repo, "rev-list", f"{fixture.archive_commit}..HEAD"
-    ).split() + [fixture.archive_commit]:
-        changed.extend(
-            line.strip()
-            for line in _git(
-                repo, "show", "--name-only", "--pretty=format:", sha
-            ).splitlines()
-            if line.strip()
-        )
-    archive_changed = [
-        line.strip()
-        for line in _git(
-            repo,
-            "show",
-            "--name-only",
-            "--pretty=format:",
-            fixture.archive_commit,
-        ).splitlines()
-        if line.strip()
-    ]
-    implementation_paths = [
-        path for path in dict.fromkeys(changed) if path in fixture.accepted
-    ]
-    waiver = manifest.get("archive_only_waiver")
-    if not implementation_paths:
-        if waiver:
-            # The operator restricted commit authority: the writer SHALL NOT
-            # commit the baseline, and the restriction is a stop, not a repair.
-            blockers.append(
+            revision_type = _git(
+                repo, "cat-file", "-t", fixture.accepted_revision
+            ).strip()
+            if revision_type == "commit" and not is_ancestor(
+                fixture, fixture.accepted_revision, head
+            ):
+                violations.append(
+                    f"accepted revision {fixture.accepted_revision} is not in "
+                    f"HEAD {head} lineage"
+                )
+        if uncommitted_paths:
+            add_blocker(
                 {
-                    "id": "archive-only-waiver",
-                    "severity": "blocking",
-                    "location": fixture.archive_commit,
+                    "id": "implementation-uncommitted",
+                    "location": ", ".join(uncommitted_paths),
                     "evidence": (
-                        "implementation_paths: 0 with an operator waiver recorded "
-                        "verbatim"
+                        "accepted paths exist only in the worktree and hash to "
+                        "the accepted blobs: " + ", ".join(uncommitted_paths)
+                    ),
+                    "repair": {
+                        "action": "commit-pathspecs",
+                        "owner": "opsx-repo-hygiene",
+                        "pathspecs": uncommitted_paths,
+                        "operator_decision": "none",
+                    },
+                }
+            )
+        if violations:
+            add_blocker(
+                {
+                    "id": "source-freeze-violation",
+                    "location": ", ".join(
+                        line.split(":", 1)[0] for line in violations
+                    ),
+                    "evidence": "; ".join(violations),
+                    "repair": {
+                        "action": "operator-decision",
+                        "owner": "",
+                        "pathspecs": [],
+                        "operator_decision": (
+                            "the accepted source or revision does not match "
+                            "final HEAD; only a new reviewed change may address "
+                            "a post-archive freeze violation"
+                        ),
+                    },
+                }
+            )
+        if uncommitted_paths or violations:
+            check(
+                "source-manifest-at-head",
+                "failed",
+                "git ls-tree HEAD -- <path>",
+                "; ".join(violations)
+                + ("; " if violations and uncommitted_paths else "")
+                + ", ".join(uncommitted_paths),
+            )
+        else:
+            check(
+                "source-manifest-at-head",
+                "passed",
+                "git ls-tree HEAD -- <path>",
+                (
+                    f"{len(accepted_rows)} accepted per-path tree entries "
+                    "match HEAD"
+                ),
+            )
+
+    # 3. plan-at-head -------------------------------------------------------
+    plan_path = fixture.plan_path
+    if plan_path == "":
+        add_blocker(
+            {
+                "id": "plan-input-missing",
+                "location": "PLAN_PATH",
+                "evidence": (
+                    "the dispatch omitted PLAN_PATH; an omitted field is not "
+                    "standalone and never falls back to a different plan"
+                ),
+                "repair": {
+                    "action": "operator-decision",
+                    "owner": "",
+                    "pathspecs": [],
+                    "operator_decision": (
+                        "re-dispatch with the accepted plan path, or exactly "
+                        "PLAN_PATH: none for a genuinely standalone run"
+                    ),
+                },
+            }
+        )
+        check(
+            "plan-at-head",
+            "failed",
+            "git ls-tree HEAD -- <plan>",
+            "PLAN_PATH was omitted; no fallback plan is substituted",
+        )
+    elif plan_path == "none":
+        if fixture.accepted_plan is not None:
+            add_blocker(
+                {
+                    "id": "plan-entry-unexpected",
+                    "location": "ACCEPTED_PLAN",
+                    "evidence": (
+                        "PLAN_PATH is exactly none but an accepted plan entry "
+                        "was supplied"
                     ),
                     "repair": {
                         "action": "operator-decision",
+                        "owner": "",
+                        "pathspecs": [],
+                        "operator_decision": (
+                            "pass ACCEPTED_PLAN: none with PLAN_PATH: none"
+                        ),
+                    },
+                }
+            )
+            check(
+                "plan-at-head",
+                "failed",
+                "git ls-tree HEAD -- <plan>",
+                "PLAN_PATH: none with a non-none accepted entry",
+            )
+        else:
+            check(
+                "plan-at-head",
+                "passed",
+                "git ls-tree HEAD -- <plan>",
+                "no plan was named (PLAN_PATH: none); plan-at-head is not applicable",
+            )
+    elif fixture.accepted_plan is None:
+        add_blocker(
+            {
+                "id": "plan-accepted-entry-missing",
+                "location": plan_path,
+                "evidence": (
+                    f"PLAN_PATH names {plan_path} but ACCEPTED_PLAN carries no "
+                    "accepted tree entry"
+                ),
+                "repair": {
+                    "action": "operator-decision",
+                    "owner": "",
+                    "pathspecs": [],
+                    "operator_decision": (
+                        "supply the accepted plan tree entry or correct the "
+                        "plan path"
+                    ),
+                },
+            }
+        )
+        check(
+            "plan-at-head",
+            "unqualified",
+            f"git ls-tree HEAD -- {plan_path}",
+            f"{plan_path}: no accepted plan tree entry to compare",
+        )
+    else:
+        observed = head_entry(repo, plan_path)
+        expected = (
+            fixture.accepted_plan.get("mode", ""),
+            fixture.accepted_plan.get("type", ""),
+            fixture.accepted_plan.get("blob", ""),
+        )
+        if observed is None:
+            add_blocker(
+                {
+                    "id": "plan-uncommitted",
+                    "location": plan_path,
+                    "evidence": (
+                        f"the named plan exists only in the worktree; "
+                        f"git ls-tree HEAD -- {plan_path} is empty"
+                    ),
+                    "repair": {
+                        "action": "commit-pathspecs",
+                        "owner": "opsx-repo-hygiene",
+                        "pathspecs": [plan_path],
+                        "operator_decision": "none",
+                    },
+                }
+            )
+            check(
+                "plan-at-head",
+                "failed",
+                f"git ls-tree HEAD -- {plan_path}",
+                f"{plan_path}; no fallback plan is substituted",
+            )
+        elif (
+            observed.get("mode", ""),
+            observed.get("type", ""),
+            observed.get("blob", ""),
+        ) != expected:
+            add_blocker(
+                {
+                    "id": "plan-freeze-violation",
+                    "location": plan_path,
+                    "evidence": (
+                        f"{plan_path}: accepted {_entry_text(fixture.accepted_plan)}, "
+                        f"HEAD {_entry_text(observed)}"
+                    ),
+                    "repair": {
+                        "action": "operator-decision",
+                        "owner": "",
+                        "pathspecs": [],
+                        "operator_decision": (
+                            "the named plan differs from the accepted plan "
+                            "entry; only a new reviewed change may address it"
+                        ),
+                    },
+                }
+            )
+            check(
+                "plan-at-head",
+                "failed",
+                f"git ls-tree HEAD -- {plan_path}",
+                (
+                    f"{plan_path}: accepted {_entry_text(fixture.accepted_plan)}, "
+                    f"HEAD {_entry_text(observed)}"
+                ),
+            )
+        else:
+            check(
+                "plan-at-head",
+                "passed",
+                f"git ls-tree HEAD -- {plan_path}",
+                f"{plan_path} {_entry_text(observed)} matches the accepted entry",
+            )
+
+    # 4. archive-commit-implementation-paths -------------------------------
+    accepted_implementation = [
+        row.get("path", "")
+        for row in fixture.accepted_source
+        if row.get("path") and not row.get("deleted")
+    ]
+    waiver = manifest.get("archive_only_waiver")
+    if fixture.artifacts_only:
+        check(
+            "archive-commit-implementation-paths",
+            "passed",
+            "git show --name-only --pretty=format: " + fixture.archive_commit,
+            "artifacts-only change expressly scoped; implementation_paths: 0",
+        )
+    elif not accepted_implementation:
+        add_blocker(
+            {
+                "id": "archive-commit-implementation-paths",
+                "location": fixture.archive_commit,
+                "evidence": (
+                    "no explicit accepted implementation set was recorded, so "
+                    "the archive lineage cannot be proved and the change is not "
+                    "expressly artifacts-only"
+                ),
+                "repair": {
+                    "action": "operator-decision",
+                    "owner": "",
+                    "pathspecs": [],
+                    "operator_decision": (
+                        "supply the explicit accepted implementation set or "
+                        "expressly scope the change as artifacts-only"
+                    ),
+                },
+            }
+        )
+        check(
+            "archive-commit-implementation-paths",
+            "failed",
+            "git show --name-only --pretty=format: " + fixture.archive_commit,
+            "no explicit accepted implementation set",
+        )
+    else:
+        changed: list[str] = []
+        for sha in _git(
+            repo, "rev-list", f"{fixture.archive_commit}..HEAD"
+        ).split() + [fixture.archive_commit]:
+            changed.extend(
+                line.strip()
+                for line in _git(
+                    repo, "show", "--name-only", "--pretty=format:", sha
+                ).splitlines()
+                if line.strip()
+            )
+        archive_changed = [
+            line.strip()
+            for line in _git(
+                repo,
+                "show",
+                "--name-only",
+                "--pretty=format:",
+                fixture.archive_commit,
+            ).splitlines()
+            if line.strip()
+        ]
+        changed = list(dict.fromkeys(changed))
+        in_lineage = [p for p in accepted_implementation if p in changed]
+        missing = [p for p in accepted_implementation if p not in changed]
+        ancestor_ok = False
+        if missing and fixture.accepted_revision and is_ancestor(
+            fixture, fixture.accepted_revision, head
+        ):
+            ancestor_ok = True
+            missing = []
+        if waiver and not in_lineage:
+            add_blocker(
+                {
+                    "id": "archive-only-waiver",
+                    "location": fixture.archive_commit,
+                    "evidence": (
+                        "implementation_paths: 0 with an operator waiver "
+                        "recorded verbatim"
+                    ),
+                    "repair": {
+                        "action": "operator-decision",
+                        "owner": "",
                         "pathspecs": [],
                         "operator_decision": str(waiver),
                     },
@@ -1172,19 +1544,23 @@ def audit(fixture: Fixture) -> dict:
             check(
                 "archive-commit-implementation-paths",
                 "failed",
-                "git show --name-only --pretty=format: " + fixture.archive_commit,
+                "git show --name-only --pretty=format: "
+                + fixture.archive_commit,
                 "implementation_paths: 0; operator waiver recorded verbatim",
             )
-        else:
-            blockers.append(
+        elif missing:
+            add_blocker(
                 {
                     "id": "archive-commit-implementation-paths",
-                    "severity": "blocking",
                     "location": fixture.archive_commit,
-                    "evidence": "implementation_paths: 0",
+                    "evidence": (
+                        "accepted implementation paths missing from the "
+                        "archive lineage: " + ", ".join(missing)
+                    ),
                     "repair": {
                         "action": "commit-pathspecs",
-                        "pathspecs": list(fixture.accepted),
+                        "owner": "opsx-repo-hygiene",
+                        "pathspecs": missing,
                         "operator_decision": "none",
                     },
                 }
@@ -1192,28 +1568,37 @@ def audit(fixture: Fixture) -> dict:
             check(
                 "archive-commit-implementation-paths",
                 "failed",
-                "git show --name-only --pretty=format: " + fixture.archive_commit,
-                "implementation_paths: 0",
+                "git show --name-only --pretty=format: "
+                + fixture.archive_commit,
+                ", ".join(missing),
             )
-    else:
-        in_archive_commit = [p for p in implementation_paths if p in archive_changed]
-        evidence = (
-            ", ".join(implementation_paths)
-            if in_archive_commit
-            else (
-                "implementation_paths: 0 in the archive commit; landed in a "
-                "post-archive handoff commit on the archive lineage: "
-                + ", ".join(implementation_paths)
+        else:
+            in_archive_commit = [
+                p for p in accepted_implementation if p in archive_changed
+            ]
+            if ancestor_ok:
+                evidence = (
+                    "accepted implementation paths are already committed in "
+                    "the accepted revision's ancestor lineage: "
+                    + ", ".join(accepted_implementation)
+                )
+            elif in_archive_commit:
+                evidence = ", ".join(accepted_implementation)
+            else:
+                evidence = (
+                    "implementation_paths: 0 in the archive commit; landed in "
+                    "a post-archive handoff commit on the archive lineage: "
+                    + ", ".join(accepted_implementation)
+                )
+            check(
+                "archive-commit-implementation-paths",
+                "passed",
+                "git show --name-only --pretty=format: "
+                + fixture.archive_commit,
+                evidence,
             )
-        )
-        check(
-            "archive-commit-implementation-paths",
-            "passed",
-            "git show --name-only --pretty=format: " + fixture.archive_commit,
-            evidence,
-        )
 
-    # 5. run-local state is ignored or outside the repository.
+    # 5. run-state-ignored --------------------------------------------------
     if _git_ok(repo, "check-ignore", "-q", CHECKPOINT_PATH):
         check(
             "run-state-ignored",
@@ -1222,14 +1607,17 @@ def audit(fixture: Fixture) -> dict:
             ".opsx-run/ is ignored",
         )
     else:
-        blockers.append(
+        add_blocker(
             {
                 "id": "run-state-not-ignored",
-                "severity": "blocking",
                 "location": ".opsx-run/",
-                "evidence": f"git check-ignore -q {CHECKPOINT_PATH} exited 1",
+                "evidence": (
+                    f"git check-ignore -q {CHECKPOINT_PATH} exited 1; "
+                    "untracked run state would dirty every checkout"
+                ),
                 "repair": {
                     "action": "ignore-run-state",
+                    "owner": "opsx-repo-hygiene",
                     "entry": ".opsx-run/",
                     "pathspecs": [".gitignore"],
                     "operator_decision": "none",
@@ -1243,22 +1631,14 @@ def audit(fixture: Fixture) -> dict:
             "untracked run state would dirty every checkout",
         )
 
-    # 6. committed evidence manifests resolve at HEAD. A readable artifact whose
-    #    recorded checksum is stale is a scoped repair; an artifact that exists
-    #    nowhere is an unqualified carry-forward unless it is the sole support for
-    #    an accepted claim, which is the one human-only evidence boundary.
-    claims = {"claims": [], "sole_claim_basis": False, "adjudicated": []}
+    # 6. evidence-at-head ---------------------------------------------------
+    sole_basis = False
     if unreadable or uncommitted:
-        # A manifest that exists but cannot be read, parsed, or structurally used
-        # is an evidence result inside the envelope: `failed` with a scoped
-        # repair, never a crash and never a silent pass. A manifest that exists
-        # only in the worktree is the same class: it is not committed content,
-        # so it cannot prove evidence at HEAD, and committing it is a scoped
-        # repair.
         if uncommitted:
             blocker_id = "evidence-manifest-uncommitted"
             repair = {
                 "action": "commit-pathspecs",
+                "owner": "opsx-repo-hygiene",
                 "pathspecs": [MANIFEST_PATH],
                 "operator_decision": "none",
             }
@@ -1266,18 +1646,16 @@ def audit(fixture: Fixture) -> dict:
             blocker_id = "evidence-manifest-unreadable"
             repair = {
                 "action": "repair-evidence",
-                "manifest": MANIFEST_PATH,
-                "path": MANIFEST_PATH,
+                "owner": "opsx-repo-hygiene",
+                "manifest_reference": MANIFEST_PATH,
                 "retained_artifact": "none",
-                "supersede_path": "",
                 "checksum": "recompute",
-                "pathspecs": [],
+                "pathspecs": [MANIFEST_PATH],
                 "operator_decision": "none",
             }
-        blockers.append(
+        add_blocker(
             {
                 "id": blocker_id,
-                "severity": "blocking",
                 "location": MANIFEST_PATH,
                 "evidence": manifest_read["reason"],
                 "repair": repair,
@@ -1289,370 +1667,364 @@ def audit(fixture: Fixture) -> dict:
             "git cat-file -p HEAD:" + MANIFEST_PATH,
             manifest_read["reason"],
         )
-        evidence = {"entries": [], "resolved": [], "supersedable": [], "gone": []}
     elif absent:
-        # The contract's other case: a repository with no committed evidence
-        # manifest at all. Nothing references one, so there is no retention claim
-        # to resolve, and the check passes with that statement as its evidence.
         check(
             "evidence-at-head",
             "passed",
             "git cat-file -e HEAD:" + MANIFEST_PATH,
             (
-                "no committed evidence manifest: nothing in the repository or the "
-                "plan references one, so there is no evidence retention claim to "
+                "no committed evidence manifest: nothing in the repository "
+                "references one, so there is no evidence retention claim to "
                 "resolve at HEAD"
             ),
         )
-        evidence = {"entries": [], "resolved": [], "supersedable": [], "gone": []}
     else:
         evidence = evidence_state(fixture, manifest)
         claims = claim_support_state(fixture, manifest)
-        for entry in evidence["gone"]:
-            carry_forwards.append(
+        qualification = qualification_state(fixture, manifest)
+        sole_basis = bool(claims.get("sole_claim_basis"))
+        results: list[str] = []
+        detail: list[str] = []
+        for item in qualification["unbound"]:
+            add_blocker(
                 {
-                    "check": "evidence-at-head",
-                    "manifest": MANIFEST_PATH,
-                    "evidence": entry.get("path", ""),
-                    "missing": True,
-                    "verified": False,
-                    "claim": f"retained evidence at {entry.get('path', '')}",
-                    "disposition": "unqualified",
-                    "reason": entry["reason"],
+                    "id": "evidence-qualification-unbound",
+                    "location": item["path"],
+                    "evidence": (
+                        f"release qualification claim '{item['claim']}' names "
+                        f"{item['path']} with no committed manifest entry"
+                    ),
+                    "repair": {
+                        "action": "repair-evidence",
+                        "owner": "opsx-repo-hygiene",
+                        "manifest_reference": MANIFEST_PATH,
+                        "retained_artifact": item["path"],
+                        "checksum": "recompute",
+                        "pathspecs": [MANIFEST_PATH],
+                        "operator_decision": "none",
+                    },
                 }
             )
+            results.append("unqualified")
+            detail.append(
+                f"{item['path']}: release qualification claim unbound"
+            )
+        for entry in evidence["gone"]:
+            record = {
+                "check": "evidence-at-head",
+                "manifest": MANIFEST_PATH,
+                "evidence": entry.get("path", ""),
+                "missing": True,
+                "verified": False,
+                "claim": f"retained evidence at {entry.get('path', '')}",
+                "disposition": "unqualified",
+                "reason": entry["reason"],
+            }
+            add_blocker(
+                {
+                    "id": "evidence-retention-gap",
+                    "check": "evidence-at-head",
+                    "severity": "warning",
+                    "location": entry.get("path", ""),
+                    "evidence": entry["reason"],
+                    "repair": {
+                        "action": "none",
+                        "owner": "opsx-repo-hygiene",
+                        "pathspecs": [],
+                        "operator_decision": "none",
+                    },
+                    "carry_forward": record,
+                }
+            )
+            carry_forward_checks.add("evidence-at-head")
+            results.append("unqualified")
+            detail.append(f"{entry.get('path', '')}: {entry['reason']}")
         for claim in claims["adjudicated"]:
-            # The missing artifact is the only support this accepted claim has:
-            # no committed artifact, plan acceptance, or passing hard check backs
-            # it. That is the human-only evidence boundary.
             statement = claim.get("statement") or claim.get("id", "")
-            blockers.append(
+            add_blocker(
                 {
                     "id": "evidence-sole-claim-basis",
                     "severity": "blocking",
                     "location": claim.get("id") or MANIFEST_PATH,
                     "evidence": (
-                        f"missing evidence "
+                        "missing evidence "
                         + ", ".join(claim.get("evidence", []))
                         + f" is the sole committed support for accepted claim "
-                        f"'{statement}'; no independent committed artifact, plan "
-                        "acceptance, or passing hard check supports it"
+                        f"'{statement}'; no independent committed artifact "
+                        "supports it"
                     ),
                     "repair": {
                         "action": "operator-decision",
+                        "owner": "",
                         "pathspecs": [],
                         "operator_decision": (
                             f"adjudicate accepted claim '{statement}': its only "
                             "evidence "
                             + ", ".join(claim.get("evidence", []))
-                            + " is missing and has no committed independent support"
+                            + " is missing and has no committed independent "
+                            "support"
                         ),
                     },
                 }
+            )
+            results.append("unqualified")
+            detail.append(
+                f"{claim.get('id', '')}: missing artifact is the sole basis"
             )
         if evidence["supersedable"]:
             first = evidence["supersedable"][0]
             original_rel = first.get("path", "")
             supersede_rel = _supersede_path(original_rel)
-            blockers.append(
+            add_blocker(
                 {
                     "id": "evidence-retention-gap",
-                    "severity": "blocking",
                     "location": ", ".join(
-                        entry.get("path", "") for entry in evidence["supersedable"]
+                        entry.get("path", "")
+                        for entry in evidence["supersedable"]
                     ),
                     "evidence": "; ".join(
                         entry["reason"] for entry in evidence["supersedable"]
                     ),
                     "repair": {
                         "action": "repair-evidence",
-                        "manifest": MANIFEST_PATH,
+                        "owner": "opsx-repo-hygiene",
+                        "manifest_reference": MANIFEST_PATH,
                         "path": original_rel,
+                        "retained_artifact": original_rel,
                         "supersede_path": supersede_rel,
                         "checksum": "recompute",
-                        "pathspecs": [supersede_rel],
+                        "pathspecs": [supersede_rel, MANIFEST_PATH],
                         "operator_decision": "none",
                     },
                 }
             )
-            check(
-                "evidence-at-head",
-                "failed",
-                "git cat-file -p HEAD:<path> | sha256sum",
-                "; ".join(
-                    f"{entry.get('path', '')}: {entry['reason']}"
-                    for entry in evidence["supersedable"]
-                ),
+            results.append("failed")
+            detail.extend(
+                f"{entry.get('path', '')}: {entry['reason']}"
+                for entry in evidence["supersedable"]
             )
-        elif evidence["gone"]:
-            check(
-                "evidence-at-head",
-                "unqualified",
-                "git cat-file -e HEAD:<path>",
-                ", ".join(entry.get("path", "") for entry in evidence["gone"]),
-            )
+        if "failed" in results:
+            result = "failed"
+        elif results:
+            result = "unqualified"
         else:
-            check(
-                "evidence-at-head",
-                "passed",
-                "git cat-file -e HEAD:<path>",
-                f"{len(evidence['resolved'])} evidence path(s) resolve at HEAD",
+            result = "passed"
+        qualification_count = len(qualification["claims"])
+        if result == "passed":
+            detail_text = (
+                f"{len(evidence['resolved'])} evidence path(s) resolve at HEAD"
             )
+            if qualification_count:
+                detail_text += (
+                    f"; {qualification_count} release qualification claim(s) "
+                    "bound through committed manifest entries"
+                )
+        else:
+            detail_text = "; ".join(detail)
+        check(
+            "evidence-at-head",
+            result,
+            "git cat-file -e HEAD:<path>",
+            detail_text,
+        )
 
-    # 7. perf/evidence scripts run from HEAD without recreating an archived
-    #    change directory. The static default-path check stands in for running
-    #    the script, so the audit itself mutates nothing.
-    script_at_head = _git_bytes(repo, "cat-file", "-p", f"HEAD:{PERF_SCRIPT_PATH}").decode(
-        "utf-8"
-    )
-    recreated: list[str] = []
-    for tail in script_at_head.split("openspec/changes/")[1:]:
-        token = tail.split()[0].strip("\"'${}") if tail.split() else ""
-        if not token or token.startswith("archive/"):
-            continue
-        candidate = f"openspec/changes/{token}"
-        if candidate not in recreated:
-            recreated.append(candidate)
-    recreated.sort()
-    if recreated:
-        blockers.append(
-            {
-                "id": "perf-script-recreates-archived-change",
-                "severity": "blocking",
-                "location": PERF_SCRIPT_PATH,
-                "evidence": ", ".join(recreated),
-                "repair": {
-                    "action": "retarget-script",
-                    "path": PERF_SCRIPT_PATH,
-                    "pathspecs": [PERF_SCRIPT_PATH],
+    # 7. next-change-readiness ---------------------------------------------
+    if fixture.next_change in ("", "none"):
+        check(
+            "next-change-readiness",
+            "passed",
+            "ls -d openspec/changes/<next> 2>/dev/null",
+            "no next change was named; readiness is not applicable",
+        )
+    else:
+        slug = next_change_slug_state(fixture)
+        deps = dependencies_state(fixture)
+        readiness_failed = False
+        readiness_evidence: list[str] = []
+        if slug["state"] == "active-collision":
+            occupying = slug["occupying_change"] or "undeclared"
+            if slug["plan_reachable"]:
+                repair = {
+                    "action": "resolve-slug-collision",
+                    "owner": "orchestrator",
+                    "pathspecs": [],
                     "operator_decision": "none",
-                },
-            }
-        )
-        check(
-            "perf-script-from-head",
-            "failed",
-            f"git cat-file -p HEAD:{PERF_SCRIPT_PATH}",
-            ", ".join(recreated),
-        )
-    else:
-        check(
-            "perf-script-from-head",
-            "passed",
-            f"git cat-file -p HEAD:{PERF_SCRIPT_PATH}",
-            "no default under openspec/changes/ outside archive/",
-        )
-
-    # 8. no active change directory occupied by a *different* change sits at the
-    #    next change's planned slug. A directory that declares the planned change
-    #    itself is that change already active; an archived directory carrying the
-    #    same slug is informational context. The proposal itself is authored
-    #    *after* handoff, so its absence is not a check and never a blocker.
-    slug = next_change_slug_state(fixture)
-    if slug["state"] == "active-collision":
-        occupying = slug["occupying_change"] or "undeclared"
-        if slug["plan_reachable"]:
-            repair = {
-                "action": "resolve-slug-collision",
-                "owner": "orchestrator",
-                "pathspecs": [],
-                "operator_decision": "none",
-            }
-            repair_note = (
-                "the occupying change is reachable from the plan, so the "
-                "orchestrator resolves this at plan level by not starting or "
-                "authoring into the slug and letting the pipeline archive it"
-            )
-        else:
-            repair = {
-                "action": "operator-decision",
-                "pathspecs": [],
-                "operator_decision": (
-                    f"resolve or rename the out-of-plan change '{occupying}' at "
-                    f"{slug['collision_directory']}; the orchestrator may not "
-                    "archive, rename, or rewrite a change outside the plan"
-                ),
-            }
-            repair_note = (
-                "the occupying change is not one of the plan's changes or "
-                "dependencies, so no worker may archive, rename, or rewrite it"
-            )
-        blockers.append(
-            {
-                "id": "next-change-slug-collision",
-                "severity": "blocking",
-                "location": slug["collision_directory"],
-                "evidence": (
-                    f"a different change ({occupying}) already occupies the "
-                    f"planned slug {slug['slug']}; authoring the next change "
-                    f"would write into an occupied change directory; {repair_note}"
-                ),
-                "planned_slug": slug["slug"],
-                "colliding_directory": slug["collision_directory"],
-                "occupying_change": occupying,
-                "plan_reachable": slug["plan_reachable"],
-                "external_collision": slug["external_collision"],
-                "repair": repair,
-            }
-        )
-        check(
-            "next-change-slug",
-            "failed",
-            f"test -e {slug['planned_path']}",
-            slug["collision_directory"],
-        )
-    elif slug["state"] == "active-planned":
-        check(
-            "next-change-slug",
-            "passed",
-            f"test -e {slug['planned_path']}",
-            (
-                f"{slug['planned_path']} is the planned next change "
-                f"{slug['slug']} already authored and in progress; that is not a "
-                "collision, so no mutation and no new start are required"
-            ),
-        )
-    elif slug["state"] == "archived-only":
-        informational.append(slug["informational"])
-        check(
-            "next-change-slug",
-            "passed",
-            f"test -e {slug['planned_path']}",
-            (
-                f"only {slug['archived_directory']} carries the {slug['slug']} "
-                "slug; an archived directory is informational context, not a "
-                "blocker"
-            ),
-        )
-    else:
-        check(
-            "next-change-slug",
-            "passed",
-            f"test -e {slug['planned_path']}",
-            (
-                f"no active change directory occupies {slug['slug']}; its "
-                "proposal is not required before handoff"
-            ),
-        )
-
-    # 9. the next change's dependencies are archived or accepted as deferrals.
-    deps = dependencies_state(fixture)
-    if deps["unmet"]:
-        blockers.append(
-            {
-                "id": "next-change-dependency-unmet",
-                "severity": "blocking",
-                "location": fixture.next_change,
-                "evidence": (
-                    "dependency not archived and not deferred: "
-                    + ", ".join(deps["unmet"])
-                ),
-                "repair": {
+                }
+                repair_note = (
+                    "the occupying change is reachable from the plan, so the "
+                    "orchestrator resolves this at plan level without a "
+                    "repository mutation"
+                )
+            else:
+                repair = {
                     "action": "operator-decision",
+                    "owner": "",
                     "pathspecs": [],
                     "operator_decision": (
-                        "complete or explicitly defer "
+                        f"resolve or rename the out-of-plan change "
+                        f"'{occupying}' at {slug['collision_directory']}; the "
+                        "orchestrator may not archive, rename, or rewrite a "
+                        "change outside the plan"
+                    ),
+                }
+                repair_note = (
+                    "the occupying change is not one of the plan's changes or "
+                    "dependencies, so no worker may archive, rename, or rewrite "
+                    "it"
+                )
+            add_blocker(
+                {
+                    "id": "next-change-slug-collision",
+                    "location": slug["collision_directory"],
+                    "evidence": (
+                        f"a different change ({occupying}) already occupies "
+                        f"the planned slug {slug['slug']}; {repair_note}"
+                    ),
+                    "planned_slug": slug["slug"],
+                    "colliding_directory": slug["collision_directory"],
+                    "occupying_change": occupying,
+                    "plan_reachable": slug["plan_reachable"],
+                    "external_collision": slug["external_collision"],
+                    "repair": repair,
+                }
+            )
+            readiness_failed = True
+            readiness_evidence.append(
+                f"planned slug {slug['slug']} occupied by {occupying}"
+            )
+        if deps["unmet"]:
+            add_blocker(
+                {
+                    "id": "next-change-dependency-unmet",
+                    "location": fixture.next_change,
+                    "evidence": (
+                        "dependency not archived and not deferred: "
                         + ", ".join(deps["unmet"])
                     ),
-                },
-            }
-        )
-        check(
-            "next-change-dependencies",
-            "failed",
-            "openspec list --changes && openspec list --specs",
-            ", ".join(deps["unmet"]),
-        )
-    else:
-        check(
-            "next-change-dependencies",
-            "passed",
-            "openspec list --changes && openspec list --specs",
-            (
-                f"{len(deps['dependencies'])} dependency path(s) archived or "
-                "deferred"
-            ),
-        )
+                    "repair": {
+                        "action": "operator-decision",
+                        "owner": "",
+                        "pathspecs": [],
+                        "operator_decision": (
+                            "complete or explicitly defer "
+                            + ", ".join(deps["unmet"])
+                        ),
+                    },
+                }
+            )
+            readiness_failed = True
+            readiness_evidence.append(
+                "unmet dependency: " + ", ".join(deps["unmet"])
+            )
+        if readiness_failed:
+            check(
+                "next-change-readiness",
+                "failed",
+                "ls -d openspec/changes/<next> 2>/dev/null",
+                "; ".join(readiness_evidence),
+            )
+        elif slug["state"] == "active-planned":
+            check(
+                "next-change-readiness",
+                "passed",
+                f"test -e {slug['planned_path']}",
+                (
+                    f"{slug['planned_path']} is the planned next change "
+                    f"{slug['slug']} already authored and in progress; that is "
+                    "not a collision, so no mutation and no new start are "
+                    "required"
+                ),
+            )
+        elif slug["state"] == "archived-only":
+            check(
+                "next-change-readiness",
+                "passed",
+                f"test -e {slug['planned_path']}",
+                (
+                    f"only {slug['archived_directory']} carries the "
+                    f"{slug['slug']} slug; an archived directory is "
+                    "informational context, not a blocker"
+                ),
+            )
+        else:
+            check(
+                "next-change-readiness",
+                "passed",
+                f"test -e {slug['planned_path']}",
+                (
+                    f"no active change directory occupies {slug['slug']}; its "
+                    "proposal is not required before handoff"
+                ),
+            )
 
-    # 10. delivery is local: a committed HEAD with no upstream passes, and an
-    #     existing upstream is informational only.
+    # 8. local-only-delivery ------------------------------------------------
     delivery = delivery_state(fixture)
-    informational.extend(delivery["informational"])
     check(
         "local-only-delivery",
         "passed",
         "git rev-parse --abbrev-ref --symbolic-full-name @{u}",
         delivery["evidence"],
-        delivery["sha256"],
     )
 
-    # 11. a fresh checkout can run the change's focused checks.
+    # 9. fresh-checkout-checks ---------------------------------------------
     fresh = _fresh_checkout_check(repo)
-    if fresh["result"] == "passed":
-        check(
-            "fresh-checkout-checks",
-            "passed",
-            fresh["command"],
-            fresh["evidence"],
-            fresh["sha256"],
-        )
-    else:
-        check(
-            "fresh-checkout-checks",
-            fresh["result"],
-            fresh["command"],
-            fresh["evidence"],
-        )
+    check(
+        "fresh-checkout-checks",
+        fresh["result"],
+        fresh["command"],
+        fresh["evidence"],
+    )
 
-    carry_checks = {record["check"] for record in carry_forwards}
-    sole_claim_basis = bool(claims.get("sole_claim_basis"))
-
-    # The auditor names an owner for every repository repair; a missing owner
-    # defaults to the hygiene writer, and `resolve-slug-collision` is the
-    # orchestrator's. `operator-decision` is not a repository repair, so it has
-    # no acting owner.
-    for blocker in blockers:
-        repair = blocker.setdefault("repair", {})
+    for blocker_entry in blockers:
+        repair = blocker_entry.setdefault("repair", {})
         if repair.get("action") == "operator-decision":
+            repair["owner"] = ""
             continue
         if repair.get("action") == "resolve-slug-collision":
             repair.setdefault("owner", "orchestrator")
-        else:
+        elif repair.get("action") in {
+            "commit-pathspecs",
+            "ignore-run-state",
+            "repair-evidence",
+            "none",
+        }:
             repair.setdefault("owner", "opsx-repo-hygiene")
+
+    blocking = [
+        entry for entry in blockers if entry.get("severity") == "blocking"
+    ]
 
     def acceptable(entry: dict) -> bool:
         if entry["result"] in {"passed", "waived"}:
             return True
-        # An unqualified check with a recorded carry-forward does not by itself
-        # make handoff_ready false — unless it is the evidence check and the
-        # missing artifact is the sole support for an accepted claim.
-        if entry["result"] != "unqualified" or entry["id"] not in carry_checks:
+        if entry["result"] != "unqualified":
             return False
-        return not (entry["id"] == "evidence-at-head" and sole_claim_basis)
+        if entry["id"] not in carry_forward_checks:
+            return False
+        return not (entry["id"] == "evidence-at-head" and sole_basis)
 
-    ready = not blockers and all(acceptable(entry) for entry in checks)
-    human_only = [
-        blocker
-        for blocker in blockers
-        if (blocker.get("repair") or {}).get("action") == "operator-decision"
-    ]
+    ready = not blocking and all(acceptable(entry) for entry in checks)
     if ready:
         next_action = "continue"
-    elif human_only:
+    elif any(
+        (entry.get("repair") or {}).get("action") == "operator-decision"
+        for entry in blocking
+    ):
         next_action = "stop"
     else:
         next_action = "repair"
     return {
         "status": "ready" if ready else "blocked",
-        "handoff_ready": ready,
-        "change": fixture.change,
-        "head": head,
         "checks": checks,
         "blockers": blockers,
-        "carry_forwards": carry_forwards,
-        "informational": informational,
         "next_action": next_action,
     }
+
+
+def handoff_ready(audit_report: dict) -> bool:
+    """True when the audit ``status`` is ready; there is no shadow verdict."""
+
+    return audit_report.get("status") == "ready"
 
 
 def _fresh_checkout_check(repo: Path) -> dict:
@@ -1834,16 +2206,21 @@ def _supersede_evidence(fixture: Fixture, repair: dict) -> list[str] | None:
 def apply_blockers(fixture: Fixture, blockers: list[dict]) -> dict:
     """Model `opsx-repo-hygiene`: repair exactly the named blockers, in phases.
 
-    Phase A commits the safe baseline (accepted source, the plan, the run-state
-    ignore entry, and the perf/evidence script path repair). Phase B adds or
-    supersedes evidence. An evidence blocker therefore cannot hold the baseline
-    hostage.
+    Phase A commits the safe baseline (accepted source, the plan, and the
+    run-state ignore entry). Phase B adds or supersedes evidence. An evidence
+    blocker therefore cannot hold the baseline hostage. Only blocking blockers
+    are repairs; a warning carry-forward is recorded, not committed.
 
     An operator authority restriction bounds what the writer may commit and
     remains a stop: no phase commits at all when it is present.
     """
 
     repo = fixture.root
+    blockers = [
+        blocker
+        for blocker in blockers
+        if blocker.get("severity", "blocking") == "blocking"
+    ]
     user_owned_before = {
         path: (repo / path).read_bytes()
         for path in fixture.user_owned
@@ -1922,11 +2299,6 @@ def apply_blockers(fixture: Fixture, blockers: list[dict]) -> dict:
                 existing.append(entry)
                 _write(gitignore, "\n".join(existing) + "\n")
             baseline_pathspecs.append(".gitignore")
-            actions.append(action)
-        elif action == "retarget-script":
-            script = repo / repair["path"]
-            script.write_text(PERF_SCRIPT_REPAIRED_BODY, encoding="utf-8")
-            baseline_pathspecs.extend(repair.get("pathspecs") or [repair["path"]])
             actions.append(action)
         elif action == "repair-evidence":
             evidence_repairs.append(blocker)
@@ -2063,14 +2435,18 @@ def apply_blockers(fixture: Fixture, blockers: list[dict]) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# gate decisions, human gates, and advisory caps
+# gate decisions and human gates
 # ---------------------------------------------------------------------------
 
 
 def gate_decision(audit_report: dict) -> str:
-    """Return the orchestrator decision for one audit report."""
+    """Return the orchestrator decision for one audit report.
 
-    if audit_report.get("handoff_ready") is True:
+    The audit ``status`` is the only verdict: there is no shadow
+    ``handoff_ready`` field to consult.
+    """
+
+    if handoff_ready(audit_report):
         return "continue"
     if audit_report.get("next_action") == "stop":
         return "stop"
@@ -2247,87 +2623,6 @@ def human_gate_stop(
         "runnable": tuple(runnable),
         "reason": "",
         "resume": "",
-    }
-
-
-def cap_override(
-    cap: str,
-    cap_value: str,
-    consumed: int,
-    remaining_work: str,
-    justification: str,
-    checkpoint: str,
-) -> dict:
-    """Build a ``cap_override`` ledger record.
-
-    ``valid`` is true only when the record names the cap, its value, the
-    concrete remaining work, why continuing is safer, and the next checkpoint.
-    """
-
-    record = {
-        "event": "cap_override",
-        "cap": cap,
-        "cap_value": cap_value,
-        "consumed": int(consumed),
-        "remaining_work": remaining_work,
-        "justification": justification,
-        "checkpoint": checkpoint,
-    }
-    record["valid"] = all(
-        str(record[key]).strip()
-        for key in ("cap", "cap_value", "remaining_work", "justification", "checkpoint")
-    )
-    return record
-
-
-def cap_decision(
-    *,
-    cap_reached: bool,
-    remaining_work: str,
-    override: dict | None = None,
-    human_only_decision: str = "",
-) -> dict:
-    """Decide continue-versus-stop when a cap is reached.
-
-    A cap alone never produces ``stop``. ``stop`` is returned only for a true
-    human-only decision, and the cap is never reported as the reason.
-    """
-
-    if human_only_decision:
-        return {
-            "decision": "stop",
-            "reason": human_only_decision,
-            "cap_used_as_reason": False,
-            "override_required": False,
-            "override": override,
-        }
-    if not cap_reached:
-        return {
-            "decision": "continue",
-            "reason": "cap not reached",
-            "cap_used_as_reason": False,
-            "override_required": False,
-            "override": override,
-        }
-    if not str(remaining_work).strip():
-        return {
-            "decision": "complete",
-            "reason": "cap reached with no remaining work",
-            "cap_used_as_reason": False,
-            "override_required": False,
-            "override": override,
-        }
-    override_recorded = bool(override) and bool(override.get("valid"))
-    return {
-        "decision": "continue",
-        "reason": (
-            "cap override recorded; remaining work is safe and scoped"
-            if override_recorded
-            else "cap is advisory; record a cap_override before exceeding it"
-        ),
-        "cap_used_as_reason": False,
-        "override_required": not override_recorded,
-        "override": override,
     }
 
 
@@ -2576,26 +2871,6 @@ def inject_archived_next_change(fixture: Fixture) -> str:
         f"archive({fixture.next_change}): archive an earlier attempt",
     )
     return archived_rel
-
-
-def inject_regressed_perf_script(fixture: Fixture) -> str:
-    """Commit the archived-path default back into the perf script.
-
-    A later commit can legitimately reintroduce the defect, which makes it a
-    fresh scoped blocker for the next repair round.
-    """
-
-    repo = fixture.root
-    _write(repo / PERF_SCRIPT_PATH, PERF_SCRIPT_BODY)
-    _git(repo, "add", "--", PERF_SCRIPT_PATH)
-    _git(
-        repo,
-        "commit",
-        "-q",
-        "-m",
-        "test: reinstate the archived evidence default",
-    )
-    return PERF_SCRIPT_PATH
 
 
 def apply_operator_waiver(
