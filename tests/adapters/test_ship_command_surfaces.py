@@ -49,9 +49,62 @@ _FORBIDDEN_TOKENS = (
 
 _EDITING_TOOLS = ("Edit", "Write", "MultiEdit")
 
+# The per-change conclusion command capability is specified twice over the life
+# of the change: the change delta before archive, and the synced main spec after
+# it. The spec/body parity check reads whichever of the two exists so it holds
+# both before and after the archive move.
+_SPEC_REQUIREMENT_SOURCES = (
+    "openspec/changes/fix-opsx-ship-review-shell-and-handoff/"
+    "specs/per-change-conclusion-command/spec.md",
+    "openspec/specs/per-change-conclusion-command/spec.md",
+)
+
+# (body obligation, spec obligation) for every final-delegation-ledger entry the
+# body requires. The body's detail record is normative, so the delta must state
+# it; a body obligation with no spec wording is a spec/body divergence.
+_LEDGER_PARITY = (
+    (
+        "the commit identity the archive delegate created, and whether it is "
+        "the final `HEAD`",
+        "the commit identity the archive delegate created and whether it is "
+        "the final `HEAD`",
+    ),
+    ("the handoff record and its outcome", "the handoff record and its outcome"),
+    ("the per-path `content_proof` outcome", "the per-path `content_proof` outcome"),
+    ("the plan proof outcome", "the plan proof outcome"),
+    (
+        "the tracked worktree status measured at that same `HEAD`",
+        "the tracked worktree status measured at that same `HEAD`",
+    ),
+    (
+        "the result of the independent read-only confirmation",
+        "the result of the independent read-only confirmation",
+    ),
+    (
+        "every gate recorded as unqualified, naming what would qualify it",
+        "every gate recorded as unqualified, naming what would qualify it",
+    ),
+    ("every delegated permission denial", "every delegated permission denial"),
+    ("the denied command text", "the denied command text"),
+    (
+        "how the single permitted re-dispatch resolved",
+        "how the single permitted re-dispatch resolved",
+    ),
+)
+
 
 def _read(relative: str) -> str:
     return (_ROOT / relative).read_text(encoding="utf-8")
+
+
+def _spec_requirement_text() -> str:
+    """The conclusion-command requirement text from the delta or main spec."""
+    texts = [
+        (_ROOT / relative).read_text(encoding="utf-8")
+        for relative in _SPEC_REQUIREMENT_SOURCES
+        if (_ROOT / relative).is_file()
+    ]
+    return " ".join(" ".join(text.split()) for text in texts)
 
 
 class CanonicalBodyTests(unittest.TestCase):
@@ -137,6 +190,118 @@ class CanonicalBodyTests(unittest.TestCase):
         self.assertNotIn("Any critical, warning, or note", body)
         self.assertNotIn("Require a fresh, clean review", body)
 
+    def test_canonical_body_scopes_dispatch_and_gates_the_handoff(self) -> None:
+        body = " ".join(_CANONICAL.read_text(encoding="utf-8").split())
+        groups = {
+            "interpreter-path form": (
+                "## Delegated shell instructions",
+                "<repo>/.venv/bin/python -m pytest",
+                "prefer the repository's documented command when one exists",
+                "configured deny rules",
+                "Never instruct a child to run a command that child's "
+                "configuration denies",
+                "a one-shot shell cannot retain the activation",
+                "never assume a shell environment persists between commands",
+                "`bash -c`, `sh -c`, `eval`, or `env`",
+                "loosening, widening, or reconfiguring",
+                "operator command",
+                "read-only equivalent",
+            ),
+            "review-gate authority": (
+                "The review gate is cleared only by a fresh dispatch of the "
+                "read-only reviewer worker",
+                "supporting context only",
+                "never reported as proved",
+                "naming what would qualify it",
+                "re-dispatch the same work once",
+                "do not attempt a third form",
+            ),
+            "commit-and-archive stage": (
+                "7. **Commit and archive**",
+                "8. **Handoff**",
+                "create the local archive commit",
+                "stage the change's accepted implementation paths together "
+                "with the archive move and the synced specs",
+                "accepted source is in `HEAD` when the stage returns",
+                "Never instruct any delegate to push, to open a pull request, "
+                "or to merge",
+            ),
+            "handoff gate": (
+                "the final `HEAD`",
+                "a non-empty `implementation_paths` set whenever the accepted "
+                "source differs from the archive parent",
+                "a per-path `content_proof` with a match result",
+                "the `plan_entry` proof when a plan is named",
+                "the tracked worktree status measured at that same `HEAD`",
+                "independent read-only confirmation",
+                "not the only evidence",
+                "`pending_implementation_paths`",
+                "`triage`",
+            ),
+        }
+        for group, phrases in groups.items():
+            for phrase in phrases:
+                with self.subTest(group=group, phrase=phrase):
+                    self.assertIn(phrase, body)
+
+    def test_canonical_body_never_instructs_a_shell_activation_preamble(
+        self,
+    ) -> None:
+        # A one-shot shell cannot retain an activation, and a read-only child
+        # may deny `source` outright, so no dispatch prompt may ask for one.
+        text = _CANONICAL.read_text(encoding="utf-8")
+        self.assertNotIn("source .venv/bin/activate", text)
+        self.assertNotIn(".venv/bin/activate", text)
+        for line in text.splitlines():
+            lowered = line.lower()
+            if "source" not in lowered:
+                continue
+            if "activate" not in lowered and "activation" not in lowered:
+                continue
+            with self.subTest(line=line):
+                self.assertTrue(
+                    any(
+                        guard in lowered
+                        for guard in ("never", "not ", "cannot", "no instruction")
+                    ),
+                    "the body may name a source activation only to forbid it",
+                )
+
+
+
+class SpecBodyParityTests(unittest.TestCase):
+    """The delta must state every final-ledger obligation the body requires."""
+
+    def test_body_ledger_obligations_are_stated_in_the_spec(self) -> None:
+        body = " ".join(_CANONICAL.read_text(encoding="utf-8").split())
+        spec = _spec_requirement_text()
+        self.assertTrue(
+            spec,
+            "neither the change delta nor the synced main spec was readable",
+        )
+        for body_phrase, spec_phrase in _LEDGER_PARITY:
+            with self.subTest(body=body_phrase):
+                # The pairing is only meaningful while the body still requires
+                # the obligation; otherwise the spec check would be vacuous.
+                self.assertIn(body_phrase, body)
+                self.assertIn(
+                    spec_phrase,
+                    spec,
+                    "the spec delta does not state a final-ledger obligation "
+                    "the body requires: "
+                    f"{spec_phrase!r}",
+                )
+
+    def test_plan_proof_is_named_the_same_in_body_and_spec(self) -> None:
+        body = " ".join(_CANONICAL.read_text(encoding="utf-8").split())
+        spec = _spec_requirement_text()
+        phrase = "the `plan_entry` proof when a plan is named"
+        self.assertIn(phrase, body)
+        self.assertIn(
+            phrase,
+            spec,
+            "the spec must name the plan proof with the body's phrase",
+        )
 
 
 class SurfaceParityTests(unittest.TestCase):
