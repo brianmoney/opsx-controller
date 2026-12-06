@@ -23,6 +23,9 @@ import unittest
 from pathlib import Path
 
 from tests.adapters import convergence_fixture as fx
+from tests.adapters import handoff_fixture as handoff_fx
+from tests.adapters import run_mode_fixture as run_mode
+from tests.adapters import split_fixture as split_fx
 
 _REPO = Path(__file__).resolve().parents[2]
 
@@ -272,6 +275,284 @@ class FixWhileNarrowingTests(unittest.TestCase):
         self.assertEqual(decision.kind, "stop")
         self.assertFalse(decision.authorized)
         self.assertIn("authorization-not-this-change", decision.reasons)
+
+
+class ReviewDispatchTests(unittest.TestCase):
+    """A reviewer is fresh and independent; a moving tree fails the review."""
+
+    def test_a_fresh_independent_dispatch_is_accepted(self) -> None:
+        decision = fx.review_dispatch(
+            writer_identity="writer-session",
+            reviewer_identity="reviewer-session",
+            frozen_revision="abc123",
+            current_revision="abc123",
+        )
+        self.assertTrue(decision.acceptable)
+        self.assertEqual(decision.defects, ())
+        self.assertEqual(decision.verdict, "accepted")
+
+    def test_the_writer_as_reviewer_is_refused(self) -> None:
+        decision = fx.review_dispatch(
+            writer_identity="writer-session",
+            reviewer_identity="writer-session",
+        )
+        self.assertFalse(decision.acceptable)
+        self.assertEqual(decision.verdict, "refused")
+        self.assertIn("reviewer-is-the-writer", decision.defects)
+
+    def test_a_writer_spawned_session_is_refused(self) -> None:
+        decision = fx.review_dispatch(
+            writer_identity="writer-session",
+            reviewer_identity="child-of-writer",
+            writer_spawned_reviewer=True,
+        )
+        self.assertFalse(decision.acceptable)
+        self.assertEqual(decision.verdict, "refused")
+        self.assertIn("reviewer-spawned-by-writer", decision.defects)
+
+    def test_a_session_the_writer_used_is_refused(self) -> None:
+        decision = fx.review_dispatch(
+            writer_identity="writer-session",
+            reviewer_identity="reused-session",
+            reviewer_session_was_writer=True,
+        )
+        self.assertFalse(decision.acceptable)
+        self.assertEqual(decision.verdict, "refused")
+        self.assertIn("reviewer-session-was-the-writer", decision.defects)
+
+    def test_a_tree_that_moved_fails_the_review_not_passes_as_current(self) -> None:
+        decision = fx.review_dispatch(
+            writer_identity="writer-session",
+            reviewer_identity="reviewer-session",
+            frozen_revision="abc123",
+            current_revision="def456",
+        )
+        self.assertFalse(decision.acceptable)
+        self.assertEqual(decision.verdict, "failed-review")
+        self.assertNotEqual(decision.verdict, "accepted")
+        self.assertIn("tree-moved-after-freeze", decision.defects)
+
+    def test_a_fresh_reviewer_is_accepted_on_round_two(self) -> None:
+        # Round 2 with the round-1 session in history: a new session is fresh.
+        decision = fx.review_dispatch(
+            writer_identity="writer-session",
+            reviewer_identity="round-2-reviewer",
+            prior_reviewer_sessions=("round-1-reviewer",),
+            frozen_revision="abc123",
+            current_revision="abc123",
+        )
+        self.assertTrue(decision.acceptable)
+        self.assertEqual(decision.defects, ())
+        self.assertEqual(decision.verdict, "accepted")
+
+    def test_reusing_the_previous_rounds_reviewer_is_refused(self) -> None:
+        decision = fx.review_dispatch(
+            writer_identity="writer-session",
+            reviewer_identity="round-1-reviewer",
+            prior_reviewer_sessions=("round-1-reviewer",),
+            frozen_revision="abc123",
+            current_revision="abc123",
+        )
+        self.assertFalse(decision.acceptable)
+        self.assertEqual(decision.verdict, "refused")
+        self.assertIn("reviewer-reused-from-earlier-round", decision.defects)
+
+    def test_round_one_is_accepted_with_no_prior_identity(self) -> None:
+        # A first review has no reviewer history to collide with.
+        decision = fx.review_dispatch(
+            writer_identity="writer-session",
+            reviewer_identity="round-1-reviewer",
+            prior_reviewer_sessions=(),
+            frozen_revision="abc123",
+            current_revision="abc123",
+        )
+        self.assertTrue(decision.acceptable)
+        self.assertEqual(decision.verdict, "accepted")
+        self.assertNotIn("reviewer-reused-from-earlier-round", decision.defects)
+
+    def test_any_session_from_any_earlier_round_is_refused(self) -> None:
+        # Freshness is against the whole history, not merely the last round.
+        for used in ("round-1-reviewer", "round-2-reviewer", "round-3-reviewer"):
+            with self.subTest(used=used):
+                decision = fx.review_dispatch(
+                    writer_identity="writer-session",
+                    reviewer_identity=used,
+                    prior_reviewer_sessions=(
+                        "round-1-reviewer",
+                        "round-2-reviewer",
+                        "round-3-reviewer",
+                    ),
+                )
+                self.assertFalse(decision.acceptable)
+                self.assertIn(
+                    "reviewer-reused-from-earlier-round", decision.defects
+                )
+
+    def test_every_defect_is_in_the_documented_set(self) -> None:
+        cases = (
+            {"reviewer_identity": ""},
+            {"writer_spawned_reviewer": True},
+            {"reviewer_session_was_writer": True},
+            {"prior_reviewer_sessions": ("reviewer-session",)},
+            {"frozen_revision": "a", "current_revision": "b"},
+        )
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                arguments = {
+                    "writer_identity": "writer-session",
+                    "reviewer_identity": "reviewer-session",
+                }
+                arguments.update(overrides)
+                decision = fx.review_dispatch(**arguments)
+                self.assertFalse(decision.acceptable)
+                for defect in decision.defects:
+                    self.assertIn(defect, fx.REVIEW_DISPATCH_DEFECTS)
+
+
+class BlockerIdentityTests(unittest.TestCase):
+    """Identity is the stable blocker id, never its wording or position."""
+
+    def test_the_same_blocker_id_with_reworded_text_keeps_identity(self) -> None:
+        # Identity is the blocker_id alone. Two findings carry the same id and
+        # materially different prose, and identity is preserved: the reworded
+        # block is still present and the set still has not shrunk.
+        earlier = fx.ReviewFinding(
+            "stale-read",
+            "critical",
+            "the cache returns a value past its TTL after invalidation",
+        )
+        reworded = fx.ReviewFinding(
+            "stale-read",
+            "critical",
+            "GET /prices can serve an entry the invalidation already cleared",
+        )
+        self.assertNotEqual(earlier.text, reworded.text)
+        self.assertEqual(fx.finding_identity(earlier), fx.finding_identity(reworded))
+        self.assertTrue(fx.same_blocker(earlier, reworded))
+        self.assertEqual(earlier.identity, earlier.blocker_id)
+
+        reworded_round = fx.fix_while_narrowing(
+            ("cache-collision", "stale-read"),
+            (fx.ReviewFinding("cache-collision"), reworded),
+        )
+        self.assertEqual(reworded_round.kind, "stop")
+        self.assertIn("no-shrink", reworded_round.reasons)
+        self.assertNotIn("new-blocker", reworded_round.reasons)
+
+        # The same reworded block counted against the prior set is the previous
+        # identity, so the prior set is a subset of it and nothing new appears.
+        current = fx.blocking_ids((fx.ReviewFinding("cache-collision"), reworded))
+        self.assertEqual(current, frozenset({"cache-collision", "stale-read"}))
+
+    def test_a_different_id_with_identical_text_is_a_different_blocker(self) -> None:
+        # Wording is display only: identical text under a new id is a new
+        # blocker, which is exactly the rename the contract refuses to treat as
+        # closure.
+        text = "the cache returns a value past its TTL after invalidation"
+        original = fx.ReviewFinding("stale-read", "critical", text)
+        renamed = fx.ReviewFinding("stale-read-v2", "critical", text)
+        self.assertEqual(original.text, renamed.text)
+        self.assertNotEqual(fx.finding_identity(original), fx.finding_identity(renamed))
+        self.assertFalse(fx.same_blocker(original, renamed))
+
+        decision = fx.fix_while_narrowing(
+            ("stale-read",),
+            (renamed,),
+            (fx.ClosureClaim("stale-read", "renamed", "same text, new id"),),
+        )
+        self.assertEqual(decision.kind, "stop")
+        self.assertIn("renamed-blocker", decision.reasons)
+
+    def test_identity_is_not_positional(self) -> None:
+        # A set that shrinks in a different order is still a proper subset: the
+        # decision never compares index positions.
+        reordered = fx.fix_while_narrowing(
+            ("b1", "b2", "b3"),
+            (fx.ReviewFinding("b3"), fx.ReviewFinding("b1")),
+            (fx.ClosureClaim("b2", "proved-closed", "git show HEAD:src/x.py"),),
+        )
+        self.assertEqual(reordered.kind, "fix")
+        self.assertIn("proper-subset-with-closure-evidence", reordered.reasons)
+
+        # A positional match would treat b3->b1 as a rename; identity does not.
+        self.assertNotIn("renamed-blocker", reordered.reasons)
+
+    def test_a_proper_subset_requires_closure_evidence_naming_each_close(self) -> None:
+        # No closure at all for the two closed ids.
+        missing = fx.fix_while_narrowing(
+            ("b1", "b2", "b3"),
+            (fx.ReviewFinding("b3"),),
+        )
+        self.assertEqual(missing.kind, "stop")
+        self.assertIn("missing-closure-evidence", missing.reasons)
+
+        # One of the two closed ids has no basis, so the closure is incomplete.
+        partial = fx.fix_while_narrowing(
+            ("b1", "b2", "b3"),
+            (fx.ReviewFinding("b3"),),
+            (
+                fx.ClosureClaim("b1", "proved-closed", "test_cache_expiry passes"),
+                fx.ClosureClaim("b2", "proved-closed", "   "),
+            ),
+        )
+        self.assertEqual(partial.kind, "stop")
+        self.assertIn("missing-closure-evidence", partial.reasons)
+
+        # Complete closure evidence for every closed id continues the fix.
+        proved = fx.fix_while_narrowing(
+            ("b1", "b2", "b3"),
+            (fx.ReviewFinding("b3"),),
+            (
+                fx.ClosureClaim("b1", "proved-closed", "test_cache_expiry passes"),
+                fx.ClosureClaim("b2", "proved-closed", "git show HEAD:src/x.py"),
+            ),
+        )
+        self.assertEqual(proved.kind, "fix")
+        self.assertIn("proper-subset-with-closure-evidence", proved.reasons)
+
+    def test_every_no_shrink_new_renamed_split_downgraded_case_stops(self) -> None:
+        cases = (
+            (
+                "no-shrink",
+                ("b1", "b2"),
+                (fx.ReviewFinding("b1"), fx.ReviewFinding("b2")),
+                (),
+            ),
+            (
+                "new-blocker",
+                ("b1",),
+                (fx.ReviewFinding("b1"), fx.ReviewFinding("b9")),
+                (),
+            ),
+            (
+                "renamed-blocker",
+                ("b1", "b2"),
+                (fx.ReviewFinding("b1"), fx.ReviewFinding("b2-renamed")),
+                (fx.ClosureClaim("b2", "renamed", "same defect, new name"),),
+            ),
+            (
+                "split-blocker",
+                ("b1", "b2"),
+                (
+                    fx.ReviewFinding("b1"),
+                    fx.ReviewFinding("b2-a"),
+                    fx.ReviewFinding("b2-b"),
+                ),
+                (fx.ClosureClaim("b2", "split", "split into two"),),
+            ),
+            (
+                "downgraded-blocker",
+                ("b1", "b2"),
+                (fx.ReviewFinding("b1"), fx.ReviewFinding("b2", "warning")),
+                (fx.ClosureClaim("b2", "downgraded", "severity lowered"),),
+            ),
+        )
+        for reason, previous, findings, closure in cases:
+            with self.subTest(reason=reason):
+                decision = fx.fix_while_narrowing(previous, findings, closure)
+                self.assertEqual(decision.kind, "stop", decision.reasons)
+                self.assertIn(reason, decision.reasons)
+                self.assertIn(reason, fx.STOP_REASONS)
 
 
 class SizingAdvisoryTests(unittest.TestCase):
@@ -1154,6 +1435,144 @@ class PlanAuthoringSizingContractTests(unittest.TestCase):
             _flat(
                 self.command.split("Final response requirements:", 1)[1]
             ),
+        )
+
+
+class NoNumericCapTests(unittest.TestCase):
+    """No pinned decision exposes a round, dispatch, or corrective cap input."""
+
+    #: Parameter names that would reintroduce a numeric allowance.
+    RETIRED_PARAMETERS = (
+        "cap",
+        "budget",
+        "rounds",
+        "round",
+        "rounds_used",
+        "round_count",
+        "max_rounds",
+        "corrective_rounds",
+        "retry_budget",
+        "retries",
+        "retry_count",
+        "max_dispatches",
+        "dispatch_count",
+        "inherited_rounds",
+        "remaining_allowance",
+        "allowance",
+    )
+
+    #: Module-level names that would reintroduce a stored allowance.
+    RETIRED_MODULE_ATTRIBUTES = (
+        "CORRECTIVE_BUDGET",
+        "CORRECTIVE_ROUND_BUDGET",
+        "CONVERGENCE_BUDGET",
+        "CONVERGENCE_CYCLE",
+        "MAX_DISPATCHES",
+        "REVIEW_CAP",
+        "ROUND_CAP",
+    )
+
+    #: The pinned decision entry points across the four fixtures.
+    DECISION_ENTRY_POINTS = (
+        (fx, "fix_while_narrowing"),
+        (fx, "classify_finding"),
+        (fx, "scope_action"),
+        (fx, "blocking_ids"),
+        (fx, "finding_identity"),
+        (fx, "same_blocker"),
+        (fx, "review_dispatch"),
+        (fx, "sizing_advice"),
+        (fx, "coverage_gaps"),
+        (fx, "inventory_gaps"),
+        (fx, "cost_summary"),
+        (fx, "stale_status_decision"),
+    )
+
+    def test_fix_while_narrowing_has_no_cap_round_or_retry_parameter(self) -> None:
+        parameters = inspect.signature(fx.fix_while_narrowing).parameters
+        self.assertEqual(
+            tuple(parameters),
+            (
+                "previous_blocking",
+                "findings",
+                "closure",
+                "tier",
+                "change",
+                "authorization",
+                "outside_accepted",
+            ),
+            "the pinned policy arguments must not change",
+        )
+        for retired in self.RETIRED_PARAMETERS:
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, parameters)
+
+    def test_every_pinned_decision_has_no_cap_parameter(self) -> None:
+        for module, name in self.DECISION_ENTRY_POINTS:
+            with self.subTest(entry_point=name):
+                function = getattr(module, name)
+                parameters = inspect.signature(function).parameters
+                for retired in self.RETIRED_PARAMETERS:
+                    self.assertNotIn(
+                        retired,
+                        parameters,
+                        f"{name} must not accept a {retired!r} parameter",
+                    )
+
+    def test_no_fixture_declares_a_stored_allowance(self) -> None:
+        modules = (
+            fx,
+            run_mode,
+            split_fx,
+            handoff_fx,
+        )
+        for module in modules:
+            for retired in self.RETIRED_MODULE_ATTRIBUTES:
+                with self.subTest(module=module.__name__, retired=retired):
+                    self.assertFalse(hasattr(module, retired))
+
+    def test_the_wall_clock_budget_is_the_only_runaway_guard_the_contract_names(
+        self,
+    ) -> None:
+        # The fixture's decision set carries no budget-shaped outcome.
+        self.assertNotIn("budget", " ".join(fx.FIX_DECISIONS))
+        self.assertNotIn("budget", " ".join(fx.STOP_REASONS))
+        for decision in ("fix", "archive", "stop"):
+            self.assertIn(decision, fx.FIX_DECISIONS)
+
+        # The reference names the wall-clock BUDGET as the only runaway guard and
+        # explicitly rejects a numeric cap in its place.
+        reference = _flat(_PLAN_AUTHORING.read_text(encoding="utf-8"))
+        self.assertIn(
+            "The only runaway guard is a genuine elapsed wall-clock deadline",
+            reference,
+        )
+        self.assertIn(
+            "The optional BUDGET invocation value is that deadline", reference
+        )
+        self.assertIn("It is never a review or dispatch cap.", reference)
+        self.assertIn("no numeric review or dispatch cap", reference)
+
+    def test_the_no_cap_rule_survives_an_explicit_operator_authorization(self) -> None:
+        # Authorization is per change and still not a numeric allowance.
+        authorized = fx.fix_while_narrowing(
+            ("b1",),
+            (fx.ReviewFinding("b1"),),
+            change="cache-policy",
+            authorization=fx.FixAuthorization("cache-policy"),
+        )
+        self.assertEqual(authorized.kind, "fix")
+        self.assertEqual(
+            set(inspect.signature(fx.fix_while_narrowing).parameters),
+            {
+                "previous_blocking",
+                "findings",
+                "closure",
+                "tier",
+                "change",
+                "authorization",
+                "outside_accepted",
+            },
         )
 
 

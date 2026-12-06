@@ -969,6 +969,185 @@ class SplitEligibilityTransitionTests(unittest.TestCase):
         )
 
 
+class SplitExactnessAndOrderingTests(unittest.TestCase):
+    """Exactness and freeze-before-dispatch ordering, using existing fields.
+
+    These cases add explicit ordering statements to the transition cases above;
+    they introduce no new fixture field and no second plan representation.
+    """
+
+    def assertFails(self, spec: fx.SplitSpec, reason: str) -> None:
+        decision = fx.validate_split(spec)
+        self.assertFalse(decision.ok)
+        self.assertTrue(
+            any(reason in item for item in decision.reasons),
+            decision.reasons,
+        )
+
+    def test_one_obligation_in_two_children_is_refused(self) -> None:
+        self.assertFails(
+            replace(
+                fx.SplitSpec(),
+                obligation_map={
+                    fx.CHILD_A: ("req-cache-policy", "sp-cache", "finding-race"),
+                    fx.CHILD_B: ("req-cache-expiry", "finding-race"),
+                },
+            ),
+            "duplicated-obligation",
+        )
+
+    def test_an_orphaned_obligation_is_refused(self) -> None:
+        self.assertFails(
+            replace(
+                fx.SplitSpec(),
+                obligation_map={
+                    fx.CHILD_A: ("req-cache-policy", "sp-cache"),
+                    fx.CHILD_B: ("req-cache-expiry",),
+                },
+            ),
+            "orphaned-obligation",
+        )
+
+    def test_a_dropped_predecessor_and_a_wrong_child_dependency_are_refused(
+        self,
+    ) -> None:
+        auth = fx.valid_plan().authorizations[0]
+        no_predecessor = replace(
+            auth, child_dependencies={**auth.child_dependencies, fx.CHILD_A: ()}
+        )
+        self.assertFails(
+            replace(
+                fx.SplitSpec(),
+                plan=replace(fx.valid_plan(), authorizations=(no_predecessor,)),
+            ),
+            "dropped-predecessor",
+        )
+
+        # A child dependency set that is not the authorized map is a remap
+        # defect even when every slug is a real plan change.
+        wrong_set = replace(
+            fx.SplitSpec(),
+            result_dependencies={
+                **fx.valid_dependencies(),
+                fx.CHILD_B: (fx.PREREQ,),
+            },
+        )
+        self.assertFails(wrong_set, "dependency-remap")
+
+    def test_an_empty_aggregate_exit_is_refused(self) -> None:
+        auth = fx.valid_plan().authorizations[0]
+        self.assertFails(
+            replace(
+                fx.SplitSpec(),
+                plan=replace(
+                    fx.valid_plan(),
+                    authorizations=(replace(auth, aggregate_exit="   "),),
+                ),
+            ),
+            "missing-aggregate-exit",
+        )
+
+    def test_a_dirty_candidate_without_a_freeze_is_refused(self) -> None:
+        self.assertFails(
+            replace(fx.SplitSpec(), dirty_candidate=True, freeze=None),
+            "dirty-candidate-without-freeze",
+        )
+
+    def test_a_freeze_without_a_rehome_path_hash_is_refused(self) -> None:
+        self.assertFails(
+            replace(
+                fx.SplitSpec(),
+                dirty_candidate=True,
+                freeze=fx.FreezeRecord(
+                    donor="openspec/changes/split-parent",
+                    path_hashes={"src/cache/other.py": "sha-other"},
+                    lineage=("parent",),
+                    restorable=True,
+                ),
+            ),
+            "freeze-missing-hash",
+        )
+
+    def test_a_rehome_of_an_unhashed_path_is_refused(self) -> None:
+        self.assertFails(
+            replace(
+                fx.SplitSpec(),
+                dirty_candidate=True,
+                freeze=fx.FreezeRecord(
+                    donor="openspec/changes/split-parent",
+                    path_hashes={"src/cache/policy.py": "sha-policy"},
+                    lineage=("parent",),
+                    restorable=True,
+                ),
+                rehome={fx.CHILD_A: ("src/cache/policy.py", "src/cache/extra.py")},
+            ),
+            "freeze-missing-hash",
+        )
+
+    def test_a_freeze_without_lineage_is_refused(self) -> None:
+        self.assertFails(
+            replace(
+                fx.SplitSpec(),
+                dirty_candidate=True,
+                freeze=fx.FreezeRecord(
+                    donor="openspec/changes/split-parent",
+                    path_hashes={"src/cache/policy.py": "sha-policy"},
+                    lineage=(),
+                    restorable=True,
+                ),
+            ),
+            "freeze-missing-lineage",
+        )
+
+    def test_a_child_dispatched_before_the_bound_revision_is_refused(self) -> None:
+        self.assertFails(
+            replace(fx.SplitSpec(), child_dispatched_before_bound=True),
+            "child-dispatched-before-bound",
+        )
+
+    def test_a_bound_revision_with_the_verified_graph_is_accepted(self) -> None:
+        spec = fx.with_freeze(
+            fx.SplitSpec(),
+            {"src/cache/policy.py": "sha-policy"},
+        )
+        decision = fx.validate_split(spec)
+        self.assertTrue(decision.ok, decision.reasons)
+        self.assertEqual(decision.state, "bound")
+        # The accepted nodes and edges are exactly the selected child set.
+        self.assertEqual(
+            set(spec.selected_plan_nodes),
+            set(fx.valid_selected_nodes()),
+        )
+        self.assertEqual(spec.result_dependencies, fx.valid_dependencies())
+        for reason in ("already-bound",):
+            self.assertNotIn(reason, decision.reasons)
+
+    def test_the_order_of_the_checks_puts_freeze_before_rehome(self) -> None:
+        # A spec that is dirty and rehomes a path is refused for the freeze, not
+        # for the rehome: the freeze is the earlier gate.
+        spec = replace(
+            fx.SplitSpec(),
+            dirty_candidate=True,
+            freeze=None,
+            rehome={fx.CHILD_A: ("src/cache/policy.py",)},
+        )
+        decision = fx.validate_split(spec)
+        self.assertFalse(decision.ok)
+        reasons = " ".join(decision.reasons)
+        self.assertIn("dirty-candidate-without-freeze", reasons)
+        self.assertNotIn("freeze-missing-hash", reasons)
+
+    def test_an_unbound_revision_never_dispatches_a_child(self) -> None:
+        # A failed validation always returns a proposed decision and never a
+        # bound state, so no child work can be dispatched from it.
+        blocked = fx.validate_split(
+            replace(fx.SplitSpec(), child_dispatched_before_bound=True)
+        )
+        self.assertFalse(blocked.ok)
+        self.assertNotEqual(blocked.state, "bound")
+        self.assertIsNotNone(blocked.proposed)
+
+
 class OptionalSplitDecisionTests(unittest.TestCase):
     """A split is never a numeric fallback and never an inherited budget."""
 
