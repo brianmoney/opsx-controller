@@ -44,28 +44,11 @@ from types import SimpleNamespace
 from lib.orchestrator import base, groundtruth, planref
 from lib.orchestrator import state as state_mod
 
-# ---------------------------------------------------------------------------
-# Failure markers.
-#
-# These copy the entrypoint's marker lists verbatim so the wrapper classifies
-# what the engine's own stage parser already named.  Sources in
-# orchestrator/opsx-plan.py:
-#   * PERMISSION_REJECTION_MARKERS  (lines 927-932)
-#   * PROVIDER_FAILURE_MARKERS      (lines 934-939)
-# ---------------------------------------------------------------------------
-PERMISSION_REJECTION_MARKERS = [
-    "permission requested",
-    "auto-rejecting",
-    "The user rejected permission",
-    "external_directory permission denied",
-]
-
-PROVIDER_FAILURE_MARKERS = [
-    "Insufficient Balance",
-    "insufficient credits",
-    "quota exceeded",
-    "billing hard limit",
-]
+# Failure-marker tables are single-sourced in ``lib.orchestrator.base`` so this
+# wrapper and the engine's stage parser classify the same strings. Re-exported
+# by assignment, never redefined.
+PERMISSION_REJECTION_MARKERS = base.PERMISSION_REJECTION_MARKERS
+PROVIDER_FAILURE_MARKERS = base.PROVIDER_FAILURE_MARKERS
 
 # last_result values that name a bounded-budget exhaustion or an archive
 # failure the engine will not retry by itself (orchestrator/opsx-plan.py

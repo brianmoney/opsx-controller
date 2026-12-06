@@ -8,6 +8,7 @@ import os
 import re
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -2969,17 +2970,64 @@ class ParseStageJsonPermissionTests(unittest.TestCase):
         self.assertEqual(payload["status"], "implemented")
         self.assertEqual(reason, "")
 
-    def test_external_directory_permission_denied_marker_detected(self) -> None:
+    def test_rule_denied_transcript_is_parsed_as_permission_denial(self) -> None:
+        # Transcribed from the final line of
+        # .opsx-plan/logs/add-opencode-session-bridge.implement.r1.1.log: the
+        # ANSI prefix is kept so _clean_log_lines' strip is exercised, exactly
+        # as it is on a real OpenCode denial.
         content = (
-            "# start\n"
-            "external_directory permission denied for path /home/user\n"
-            "aborting\n"
+            "\x1b[91m\x1b[1mError: \x1b[0mThe user has specified a rule which "
+            "prevents you from using this specific tool call. Here are some of "
+            'the relevant rules [{"permission":"*","action":"allow",'
+            '"pattern":"*"},{"permission":"external_directory","pattern":"*",'
+            '"action":"deny"}]\n'
         )
         log_path = self._write_log(content)
         payload, reason, envelope = self.opsx_plan.parse_stage_json(log_path)
         self.assertIsNone(payload)
         self.assertIn("permission denied before JSON output", reason)
-        self.assertIn("external_directory permission denied", reason)
+        self.assertIn(
+            "The user has specified a rule which prevents you from using "
+            "this specific tool call",
+            reason,
+        )
+
+    def test_valid_final_json_after_a_real_denial_is_still_authoritative(self) -> None:
+        # The ordering guarantee from design D1: a marker is consulted only
+        # when no final JSON object exists. A transcript that mentions a real
+        # deny and then emits valid JSON must parse, never classify as denied.
+        content = (
+            "\x1b[91m\x1b[1mError: \x1b[0mThe user has specified a rule which "
+            "prevents you from using this specific tool call.\n"
+            '{"status":"implemented","change":"ex","round":1,"progress_made":true,'
+            '"completed_tasks":[],"remaining_tasks":[],'
+            '"task_counts":{"complete":0,"total":0},'
+            '"files_touched":[],"known_change_files":[],"summary":"recovered"}\n'
+        )
+        log_path = self._write_log(content)
+        payload, reason, envelope = self.opsx_plan.parse_stage_json(log_path)
+        self.assertIsNotNone(payload, f"should have parsed JSON, got reason={reason}")
+        self.assertEqual(payload["status"], "implemented")
+        self.assertEqual(reason, "")
+        self.assertNotIn("permission", reason.lower())
+
+    def test_permission_classified_reason_is_not_retriable(self) -> None:
+        reason = (
+            "permission denied before JSON output "
+            "(marker: 'The user has specified a rule' found in 12 lines)"
+        )
+        self.assertFalse(self.opsx_plan._is_retriable_invalid_output(reason))
+
+    def test_provider_classified_reason_is_not_retriable(self) -> None:
+        reason = (
+            "provider failure before JSON output "
+            "(marker: 'The usage limit has been reached' found in 3 lines)"
+        )
+        self.assertFalse(self.opsx_plan._is_retriable_invalid_output(reason))
+
+    def test_generic_invalid_output_reason_is_retriable(self) -> None:
+        reason = "expected a final JSON object line, got 4493 non-comment lines"
+        self.assertTrue(self.opsx_plan._is_retriable_invalid_output(reason))
 
     def test_insufficient_balance_transcript_is_parsed_as_provider_failure(self) -> None:
         content = (
@@ -3018,6 +3066,204 @@ class ParseStageJsonPermissionTests(unittest.TestCase):
         self.assertEqual(payload["status"], "implemented")
         self.assertEqual(reason, "")
         self.assertIsNone(envelope)
+
+    def test_permission_denial_reason_survives_state_persistence_and_status_render(self) -> None:
+        # The classified parse reason flows into stage state through
+        # state.set_status and is rendered by the status command. Prove the
+        # exact reason survives that persistence and render path, and that no
+        # arbitrary transcript excerpt is carried into the persisted field.
+        transcript_only = "SCRIBBLED_TRANSCRIPT_EXCERPT_MUST_NOT_PERSIST"
+        content = (
+            "# some header\n"
+            f"{transcript_only}\n"
+            "The user rejected permission for external_directory\n"
+            "auto-rejecting request\n"
+        )
+        log_path = self._write_log(content)
+        payload, parse_why, _envelope = self.opsx_plan.parse_stage_json(log_path)
+        self.assertIsNone(payload)
+        self.assertIn("permission denied before JSON output", parse_why)
+        self.assertNotIn(transcript_only, parse_why)
+
+        repo = self.log_dir
+        cid = "perm-denied"
+        state = self.opsx_plan.state_mod.load_state(repo, "test-plan")
+        self.opsx_plan.state_mod.set_status(
+            state,
+            cid,
+            self.opsx_plan.base.FAILED,
+            f"review output invalid: {parse_why}",
+        )
+        self.opsx_plan.state_mod.save_state(repo, "test-plan", state)
+
+        persisted = self.opsx_plan.state_mod.load_state(repo, "test-plan")
+        reason = self.opsx_plan.state_mod.rec(persisted, cid)["reason"]
+        self.assertEqual(reason, f"review output invalid: {parse_why}")
+        self.assertNotIn(transcript_only, reason)
+
+        cfg = {
+            "name": "test-plan",
+            "adapter": "opencode",
+            "order": [cid],
+            "review_created": False,
+            "changes": {
+                cid: {"enabled": True, "depends_on": [], "pause_before": False},
+            },
+        }
+        buf = io.StringIO()
+        with mock.patch("sys.stdout", buf):
+            self.opsx_plan.cmd_status.cmd_status_inner(
+                cfg, persisted, header="test", plan_arg=None
+            )
+        output = buf.getvalue()
+        self.assertIn(f"({reason})", output)
+
+
+class SharedFailureMarkerTableTests(unittest.TestCase):
+    """The engine and autopilot must resolve the same marker objects."""
+
+    def setUp(self) -> None:
+        self.opsx_plan = load_opsx_plan()
+
+    def test_permission_marker_table_is_shared(self) -> None:
+        self.assertIs(
+            self.opsx_plan.base.PERMISSION_REJECTION_MARKERS,
+            self.opsx_plan.cmd_autopilot.PERMISSION_REJECTION_MARKERS,
+        )
+
+    def test_provider_marker_table_is_shared(self) -> None:
+        self.assertIs(
+            self.opsx_plan.base.PROVIDER_FAILURE_MARKERS,
+            self.opsx_plan.cmd_autopilot.PROVIDER_FAILURE_MARKERS,
+        )
+
+
+class MarkerAttestationTests(unittest.TestCase):
+    """Attest every marker against real OpenCode output.
+
+    ``deny``/``ask`` markers must appear in the installed ``opencode`` binary.
+    ``provider-log`` markers are provider HTTP error bodies, not CLI output, so
+    they are attested against recorded stage logs instead. Each half skips with
+    its own explicit reason so the suite stays portable and a skip is visible.
+    """
+
+    REPO_ROOT = SCRIPT.parents[1]
+
+    def setUp(self) -> None:
+        self.opsx_plan = load_opsx_plan()
+        self.base = self.opsx_plan.base
+
+    def _resolve_opencode_binary(self) -> Path | None:
+        found = shutil.which("opencode")
+        if found:
+            return Path(found)
+        fallback = Path.home() / ".opencode" / "bin" / "opencode"
+        return fallback if fallback.is_file() else None
+
+    def test_attribution_vocabulary_is_complete(self) -> None:
+        self.assertEqual(
+            set(self.base.MARKER_SOURCES),
+            {"deny", "ask", "provider-log", "alias"},
+        )
+        for table in (
+            self.base.PERMISSION_REJECTION_MARKER_ATTRIBUTIONS,
+            self.base.PROVIDER_FAILURE_MARKER_ATTRIBUTIONS,
+        ):
+            for entry in table:
+                self.assertEqual(
+                    len(entry), 2, f"attribution entry must be (marker, source): {entry!r}"
+                )
+                marker, source = entry
+                self.assertTrue(marker, f"empty marker in {entry!r}")
+                self.assertIn(
+                    source,
+                    self.base.MARKER_SOURCES,
+                    f"marker {marker!r} has unrecognized source {source!r}",
+                )
+
+    def test_marker_only_projections_match_the_attributions(self) -> None:
+        self.assertEqual(
+            self.base.PERMISSION_REJECTION_MARKERS,
+            tuple(m for m, _s in self.base.PERMISSION_REJECTION_MARKER_ATTRIBUTIONS),
+        )
+        self.assertEqual(
+            self.base.PROVIDER_FAILURE_MARKERS,
+            tuple(m for m, _s in self.base.PROVIDER_FAILURE_MARKER_ATTRIBUTIONS),
+        )
+
+    def test_opencode_attributed_markers_appear_in_the_binary(self) -> None:
+        binary = self._resolve_opencode_binary()
+        if binary is None:
+            self.skipTest(
+                "no opencode binary resolved via shutil.which or "
+                "~/.opencode/bin/opencode"
+            )
+        blob = binary.read_bytes()
+        attributed = [
+            (marker, source)
+            for marker, source in self.base.PERMISSION_REJECTION_MARKER_ATTRIBUTIONS
+            if source in (self.base.MARKER_SOURCE_DENY, self.base.MARKER_SOURCE_ASK)
+        ]
+        self.assertTrue(
+            attributed,
+            "the permission table must attribute at least one marker to the "
+            "deny or ask path",
+        )
+        for marker, source in attributed:
+            self.assertIn(
+                marker.encode("utf-8"),
+                blob,
+                f"marker {marker!r} is attributed to OpenCode's {source} path "
+                f"but is absent from {binary}",
+            )
+
+    def test_provider_log_markers_are_attested_in_recorded_logs(self) -> None:
+        logs_dir = self.REPO_ROOT / ".opsx-plan" / "logs"
+        if not logs_dir.is_dir():
+            self.skipTest(
+                ".opsx-plan/logs/ is absent; recorded stage logs are optional "
+                "run state a fresh checkout need not carry"
+            )
+        provider_logged = [
+            marker
+            for marker, source in self.base.PROVIDER_FAILURE_MARKER_ATTRIBUTIONS
+            if source == self.base.MARKER_SOURCE_PROVIDER_LOG
+        ]
+        self.assertTrue(
+            provider_logged,
+            "the provider table must attest at least one marker from recorded logs",
+        )
+        # tasks.md 3.1 names both observed strings; at least one must appear.
+        named_observed = [
+            "Error: The usage limit has been reached",
+            "Insufficient Balance",
+        ]
+        wanted = provider_logged + named_observed
+        found: set[str] = set()
+        for path in sorted(logs_dir.glob("*.log")):
+            try:
+                text = self.opsx_plan.ANSI_ESCAPE_RE.sub(
+                    "", path.read_text(encoding="utf-8", errors="replace")
+                )
+            except OSError:
+                continue
+            for needle in wanted:
+                if needle not in found and needle in text:
+                    found.add(needle)
+            if all(needle in found for needle in wanted):
+                break
+        for marker in provider_logged:
+            self.assertIn(
+                marker,
+                found,
+                f"provider-log marker {marker!r} is absent from every "
+                ".opsx-plan/logs/*.log",
+            )
+        self.assertTrue(
+            any(needle in found for needle in named_observed),
+            f"none of the named observed provider strings {named_observed!r} "
+            "appears in .opsx-plan/logs/*.log",
+        )
 
 
 class ClaudeCodeResultEnvelopeParsingTests(unittest.TestCase):

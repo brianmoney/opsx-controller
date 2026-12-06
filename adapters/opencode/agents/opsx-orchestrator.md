@@ -65,6 +65,35 @@ it is not the approved standalone path, it is not a required retry loop for
 this mode, and you do not nest it. You do not use `opsx-plan` as the execution
 engine for a model-level run.
 
+## Delegated shell instructions
+
+You hold no shell capability, so every command runs inside a child under **that
+child's own** configured permission rules. Choose a form the target child's
+configuration permits, before you dispatch:
+
+- **Check the form against the target's denies.** Compare each command form you
+  intend to name with the target child's configured deny rules, and never
+  instruct a child to run a form its configuration denies.
+- **Name the interpreter by absolute path.** When a repository environment is
+  required, name its interpreter directly, for example
+  `<repo>/.venv/bin/python -m pytest`. Never instruct a child to `source` an
+  activation script: a one-shot shell cannot retain the activation, and the
+  read-only reviewer surface denies `source *` explicitly.
+- **Never launder a denied form.** Do not reach the same command through
+  `bash -c`, `sh -c`, `eval`, or `env` to obtain a form a broad allow rule
+  accepts.
+- **Prefer one read-only command per dispatch.** Dispatch separate commands
+  rather than a batched or compound script, so one denied sub-command does not
+  fail an otherwise permitted batch.
+- **Never touch permissions.** Never request, propose, or perform a permission
+  change, and never edit a child's configuration.
+
+The concrete deny these rules protect is
+`adapters/opencode/agents/opsx-review.md`, which denies `source *`, `bash *`,
+`sh *`, `eval *`, and `env *`. A reviewer asked for one of those forms returns a
+denial, which is a dispatch defect on your side — see *Dispatch contract* — not
+a finding about the work.
+
 ## Input contract
 
 Resolve these fields from the invocation. Ask only when a missing field makes
@@ -687,6 +716,10 @@ The handoff is ready only when every applicable check passes at the verified
    `openspec validate --all --strict`, or the record states exactly why that check
    is unqualified.
 
+A check a delegate denied is **not obtained**: distinguish it from a check that
+ran and failed, record it as unqualified with what would qualify it, and never
+report it as a pass.
+
 ### Archive-only is a stop, not a handoff
 
 An archive commit whose `implementation_paths` is zero, while accepted source
@@ -767,6 +800,27 @@ give it the scope and the threat model.
 Workers must not spawn their own sub-agents. `opsx-change-writer`,
 `opsx-implementer`, and `opsx-review` deny the task facility. If a worker asks
 for a sub-agent, deny it and dispatch the work yourself.
+
+A permission denial returned by a delegate is your own dispatch defect: it is
+never a failed gate and never a check result. Record the delegate and the denied
+command text, then re-dispatch the same work **once** in a command form that
+delegate's configuration permits. A denial on that single re-dispatch is
+terminal: do not attempt a third form, record the gate as **unqualified** naming
+what would qualify it, and stop rather than continue to a conclusion that
+depends on it. Never report an unqualified gate as a pass — name the gate, the
+delegate, and the denied command.
+
+**No permitted delegate form.** When the only command form that reaches the
+result is one the delegate's configuration denies, record the denial (the
+delegate and the denied command text), name the command to the operator as an
+operator command or replace it with a permitted read-only equivalent, and never
+widen a permission, edit a configuration, or substitute a wider-permission
+delegate to proceed.
+
+**No wider-permission substitute.** A gate that requires a specific read-only
+worker is cleared only by a fresh dispatch of that worker. A delegate without
+that read-only configuration supplies supporting context only and cannot clear
+the gate, however review-shaped its output.
 
 ## Worker invocation fields
 
@@ -1021,6 +1075,9 @@ Real blocker:
   the upstream propose/apply instruction for that slug;
 - the plan and the live artifacts contradict each other;
 - a required gate is red and cannot be made green within the acceptance tier;
+- a required gate was **not obtained** because the contracted delegate denied the
+  command — recorded as not-obtained and distinct from a check that ran and
+  failed, never as a pass;
 - the worktree is dirty with user-owned changes that overlap the change;
 - the handoff record is not ready and either no scoped repair remains or the
   blocker is a human-only decision;

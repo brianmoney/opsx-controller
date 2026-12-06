@@ -109,6 +109,83 @@ ADAPTER_DEFAULTS = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Worker failure markers.
+#
+# A worker transcript that ends before its final JSON object is classified by
+# these tables. They are defined here, once, because the stage parser
+# (orchestrator/opsx-plan.py) and the autopilot wrapper
+# (lib/orchestrator/cmd_autopilot.py) must agree about what a denial looks
+# like; two copies drifted apart in the past.
+#
+# Each entry is a ``(marker, source)`` pair. ``source`` records where the
+# wording is attested from and is one of ``MARKER_SOURCES``:
+#
+#   deny          OpenCode's deny path: a configured permission rule forbids
+#                 the call before it runs.
+#   ask           OpenCode's ask path: an unattended run cannot answer the
+#                 permission prompt and auto-rejects it.
+#   provider-log  A provider error body attested in recorded stage logs under
+#                 .opsx-plan/logs/, not in the OpenCode binary.
+#   alias         Retained wording that no recorded transcript attests. It is
+#                 labelled here so it can never be mistaken for observed
+#                 OpenCode or provider output.
+# ---------------------------------------------------------------------------
+MARKER_SOURCE_DENY = "deny"
+MARKER_SOURCE_ASK = "ask"
+MARKER_SOURCE_PROVIDER_LOG = "provider-log"
+MARKER_SOURCE_ALIAS = "alias"
+
+MARKER_SOURCES: tuple[str, ...] = (
+    MARKER_SOURCE_DENY,
+    MARKER_SOURCE_ASK,
+    MARKER_SOURCE_PROVIDER_LOG,
+    MARKER_SOURCE_ALIAS,
+)
+
+PERMISSION_REJECTION_MARKER_ATTRIBUTIONS: tuple[tuple[str, str], ...] = (
+    # OpenCode ask path.
+    ("permission requested", MARKER_SOURCE_ASK),
+    ("auto-rejecting", MARKER_SOURCE_ASK),
+    ("The user rejected permission", MARKER_SOURCE_ASK),
+    # OpenCode deny path. OpenCode prefixes the sentence with "Error: " on
+    # its own line, so the bare sentence is the stable substring to match.
+    (
+        "The user has specified a rule which prevents you from using this specific tool call",
+        MARKER_SOURCE_DENY,
+    ),
+)
+
+PROVIDER_FAILURE_MARKER_ATTRIBUTIONS: tuple[tuple[str, str], ...] = (
+    # Observed in recorded stage logs as "Error: The usage limit has been
+    # reached" (add-supervision-budgets.review.r2.{1,2,3}.log).
+    ("The usage limit has been reached", MARKER_SOURCE_PROVIDER_LOG),
+    # Retained for backward compatibility. No recorded log contains these as
+    # provider output: they appeared only where a worker echoed this table's
+    # source text, so they are explicitly labelled non-attested.
+    ("Insufficient Balance", MARKER_SOURCE_ALIAS),
+    ("insufficient credits", MARKER_SOURCE_ALIAS),
+    ("quota exceeded", MARKER_SOURCE_ALIAS),
+    ("billing hard limit", MARKER_SOURCE_ALIAS),
+)
+
+# Simple marker-only projections for call sites that only iterate strings.
+# Every consumer shares these same objects.
+PERMISSION_REJECTION_MARKERS: tuple[str, ...] = tuple(
+    marker for marker, _source in PERMISSION_REJECTION_MARKER_ATTRIBUTIONS
+)
+PROVIDER_FAILURE_MARKERS: tuple[str, ...] = tuple(
+    marker for marker, _source in PROVIDER_FAILURE_MARKER_ATTRIBUTIONS
+)
+
+# Reason prefixes. The stage parser builds its parse-failure reasons from
+# these and _is_retriable_invalid_output classifies them back, so retriability
+# is decided by an explicit classification rather than by string ordering.
+PERMISSION_DENIAL_REASON_PREFIX = "permission denied before JSON output"
+PROVIDER_FAILURE_REASON_PREFIX = "provider failure before JSON output"
+INVALID_OUTPUT_REASON_PREFIX = "expected a final JSON object line"
+
+
 class PlanError(Exception):
     pass
 

@@ -1,0 +1,100 @@
+# conductor-delegation-contract Specification
+
+## Purpose
+Define the conduct contract for a model-level conductor — an agent that holds no
+edit or shell capability and drives an OpenSpec change or plan to conclusion by
+delegating every unit of work to sub-agents under those sub-agents' own
+configured permission rules.
+
+This capability covers the model-level route: `opsx-orchestrator` driving a
+named plan or a standalone change. The deterministic `opsx-plan` / `opsx-run`
+runtime is not a conductor and is out of scope. `/opsx-ship` is a separate legacy
+conductor with its own contract under `per-change-conclusion-command`; its
+existing rules are unaffected and are not restated here.
+
+## Requirements
+
+### Requirement: A conductor names only command forms its delegate may run
+
+Because a conductor holds no shell capability, every command that runs is run
+inside a delegate under that delegate's own configured permission rules. A
+conductor MUST therefore choose a command form its delegate's configuration
+permits, before dispatching.
+
+The conductor MUST:
+
+- compare each command form it intends to name against the target delegate's
+  configured deny rules, and not instruct a delegate to run a form that
+  configuration denies;
+- name an interpreter by absolute path when a repository environment is
+  required, for example `<repo>/.venv/bin/python -m pytest`, and MUST NOT
+  instruct a delegate to `source` an activation script, because a one-shot shell
+  cannot retain the activation and the read-only reviewer surface denies it;
+- avoid reaching the same command through `bash -c`, `sh -c`, `eval`, or `env`
+  in order to obtain a form a broad allow rule accepts;
+- prefer one read-only command per dispatch over a batched or compound shell
+  script, so a single denied sub-command does not fail an otherwise permitted
+  batch.
+
+#### Scenario: A delegate denies the activation preamble
+- **WHEN** a conductor is about to dispatch work requiring a repository
+  environment to a delegate whose configuration denies `source *`
+- **THEN** it names the environment's interpreter by absolute path instead of a
+  `source` preamble
+
+#### Scenario: A batched command is not used to gather evidence
+- **WHEN** a conductor needs several independent inspection results from a
+  read-only delegate
+- **THEN** it dispatches the commands separately rather than as one compound
+  script
+
+### Requirement: A conductor treats a delegate denial as its own dispatch defect
+
+A permission denial returned by a delegate MUST be treated as a conductor
+dispatch defect, never as a failed gate and never as a check result.
+
+The conductor MUST record the delegate and the denied command text, and MUST
+re-dispatch the same work once in a command form that delegate's configuration
+permits. It MUST NOT request a permission change, edit a delegate's
+configuration, or substitute an agent with wider permissions to obtain the same
+evidence.
+
+A denial on that single re-dispatch MUST be terminal for that work: the
+conductor MUST NOT attempt a third form, MUST record the gate as unqualified
+naming what would qualify it, and MUST stop rather than continue to a conclusion
+that depends on it.
+
+An unqualified gate MUST NOT be reported as a pass. A conductor whose report
+would otherwise describe the run as complete MUST name the unqualified gate, the
+delegate, and the denied command.
+
+#### Scenario: A denial is not a failed check
+- **WHEN** a delegate reports that a tool call was refused by its configured
+  rules
+- **THEN** the conductor records the gate as not obtained, distinct from a check
+  that ran and failed
+
+#### Scenario: A second denial stops the work
+- **WHEN** the single permitted re-dispatch is also denied
+- **THEN** the conductor records the gate as unqualified, names what would
+  qualify it, and stops rather than attempting a third form or substituting a
+  wider-permission agent
+
+#### Scenario: A conductor does not widen permissions to proceed
+- **WHEN** the only available command form is denied for a delegate
+- **THEN** the conductor names the command to the operator as an operator
+  command, or replaces it with a permitted read-only equivalent, and records the
+  denial
+
+### Requirement: A conductor never substitutes a wider-permission agent for a gate
+
+A gate that requires a specific read-only worker MUST be cleared only by a fresh
+dispatch of that worker. A delegate without that read-only configuration MUST NOT
+clear the gate, however review-shaped its output; the evidence it gathers is
+supporting context only.
+
+#### Scenario: A general agent cannot clear the review gate
+- **WHEN** a conductor has dispatched a non-read-only general agent to inspect
+  work because the contracted reviewer was unavailable
+- **THEN** the review gate remains unqualified, and the conductor records the
+  substitution rather than reporting the gate as passing

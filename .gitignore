@@ -20,5 +20,6 @@ venv/
 
 .pytest_cache/
 .opsx-plan/
+.opsx-run/
 
 openspec/changes/archive/

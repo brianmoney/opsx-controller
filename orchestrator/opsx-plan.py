@@ -929,19 +929,11 @@ def compute_run_spend(repo: Path, plan_name: str, run_id: str) -> dict:
     }
 
 
-PERMISSION_REJECTION_MARKERS = [
-    "permission requested",
-    "auto-rejecting",
-    "The user rejected permission",
-    "external_directory permission denied",
-]
-
-PROVIDER_FAILURE_MARKERS = [
-    "Insufficient Balance",
-    "insufficient credits",
-    "quota exceeded",
-    "billing hard limit",
-]
+# Failure-marker tables are single-sourced in ``lib.orchestrator.base`` so the
+# stage parser and the autopilot wrapper cannot disagree about what a denial or
+# a provider failure looks like. Re-exported by assignment, never redefined.
+PERMISSION_REJECTION_MARKERS = base.PERMISSION_REJECTION_MARKERS
+PROVIDER_FAILURE_MARKERS = base.PROVIDER_FAILURE_MARKERS
 
 
 def _clean_log_lines(text: str) -> list[str]:
@@ -1005,13 +997,13 @@ def _scan_for_failure_marker(lines: list[str]) -> str:
     for marker in PERMISSION_REJECTION_MARKERS:
         if marker.lower() in joined:
             return (
-                f"permission denied before JSON output "
+                f"{base.PERMISSION_DENIAL_REASON_PREFIX} "
                 f"(marker: {marker!r} found in {len(lines)} lines)"
             )
     for marker in PROVIDER_FAILURE_MARKERS:
         if marker.lower() in joined:
             return (
-                f"provider failure before JSON output "
+                f"{base.PROVIDER_FAILURE_REASON_PREFIX} "
                 f"(marker: {marker!r} found in {len(lines)} lines)"
             )
     return ""
@@ -1036,7 +1028,7 @@ def parse_stage_json(log_path: Path) -> tuple[dict | None, str, dict | None]:
         if marker_reason:
             return None, marker_reason, envelope
         return None, (
-            f"expected a final JSON object line, got {len(result_lines)} non-comment lines"
+            f"{base.INVALID_OUTPUT_REASON_PREFIX}, got {len(result_lines)} non-comment lines"
         ), envelope
 
     payload = _find_last_json_object(lines)
@@ -1045,7 +1037,7 @@ def parse_stage_json(log_path: Path) -> tuple[dict | None, str, dict | None]:
     marker_reason = _scan_for_failure_marker(lines)
     if marker_reason:
         return None, marker_reason, None
-    return None, f"expected a final JSON object line, got {len(lines)} non-comment lines", None
+    return None, f"{base.INVALID_OUTPUT_REASON_PREFIX}, got {len(lines)} non-comment lines", None
 
 
 # Appended to the worker input when a stage is retried after producing no
@@ -1061,14 +1053,20 @@ _INVALID_OUTPUT_RETRY_HINT = (
 
 
 def _is_retriable_invalid_output(parse_why: str) -> bool:
-    """Return True when a parse failure is worth retrying in-place.
+    """Return True only for the generic "no final JSON" parse failure.
 
-    Generic "no final JSON" failures — model contract misses, truncated
-    streams, transient provider 5xx pages — may succeed on a fresh attempt.
-    Permission rejections and billing/quota provider failures are named by
-    their marker reason and stay terminal: retrying them never helps.
+    Retriability is decided by explicit classification, not by the reason
+    string's wording order. A reason classified as a permission denial or a
+    provider failure is terminal: no fresh attempt can correct a forbidden
+    tool call or an exhausted account balance. Only the generic malformed
+    output failure — a model contract miss, a truncated stream, or a transient
+    provider 5xx page — may succeed on retry.
     """
-    return parse_why.startswith("expected a final JSON object line")
+    if parse_why.startswith(base.PERMISSION_DENIAL_REASON_PREFIX):
+        return False
+    if parse_why.startswith(base.PROVIDER_FAILURE_REASON_PREFIX):
+        return False
+    return parse_why.startswith(base.INVALID_OUTPUT_REASON_PREFIX)
 
 
 def record_archive_evidence(repo: Path, record: dict, cid: str) -> bool:

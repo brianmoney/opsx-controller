@@ -227,6 +227,127 @@ class PlanOrchestratorContractTests(unittest.TestCase):
         )
         self.assertIn("runtime input, not an authoring edit", flat)
 
+    def test_delegated_shell_instructions_match_the_delegate_denies(self) -> None:
+        text = _ORCHESTRATOR.read_text(encoding="utf-8")
+        flat = _flat(text)
+        self.assertIn("## Delegated shell instructions", text)
+        # Commands run under the child's rules, checked before dispatch.
+        self.assertIn(
+            "every command runs inside a child under **that child's own** "
+            "configured permission rules",
+            flat,
+        )
+        self.assertIn(
+            "Compare each command form you intend to name with the target "
+            "child's configured deny rules",
+            flat,
+        )
+        # Absolute interpreter path, never a `source` activation preamble.
+        self.assertIn("`<repo>/.venv/bin/python -m pytest`", flat)
+        self.assertIn(
+            "Never instruct a child to `source` an activation script",
+            flat,
+        )
+        # No laundering a denied form through a shell or env wrapper.
+        self.assertIn(
+            "Do not reach the same command through `bash -c`, `sh -c`, `eval`, "
+            "or `env`",
+            flat,
+        )
+        # One read-only command per dispatch, not a batched script.
+        self.assertIn(
+            "Dispatch separate commands rather than a batched or compound "
+            "script",
+            flat,
+        )
+        # No permission change and no edit of a child's configuration.
+        self.assertIn(
+            "Never request, propose, or perform a permission change, and never "
+            "edit a child's configuration",
+            flat,
+        )
+        self.assertIn(
+            "which denies `source *`, `bash *`, `sh *`, `eval *`, and `env *`",
+            flat,
+        )
+
+    def test_a_delegate_denial_is_a_dispatch_defect(self) -> None:
+        text = _ORCHESTRATOR.read_text(encoding="utf-8")
+        flat = _flat(text)
+        self.assertIn(
+            "A permission denial returned by a delegate is your own dispatch "
+            "defect",
+            flat,
+        )
+        self.assertIn("never a failed gate and never a check result", flat)
+        # Record the denial, then exactly one permitted re-dispatch.
+        self.assertIn(
+            "Record the delegate and the denied command text, then re-dispatch "
+            "the same work **once**",
+            flat,
+        )
+        self.assertIn(
+            "A denial on that single re-dispatch is terminal",
+            flat,
+        )
+        self.assertIn("do not attempt a third form", flat)
+        self.assertIn(
+            "record the gate as **unqualified** naming what would qualify it",
+            flat,
+        )
+        self.assertIn(
+            "Never report an unqualified gate as a pass — name the gate, the "
+            "delegate, and the denied command",
+            flat,
+        )
+        # With no permitted delegate form at all, the conductor escalates the
+        # command or substitutes a permitted read-only equivalent; it never
+        # widens permissions to proceed.
+        self.assertIn(
+            "**No permitted delegate form.** When the only command form that "
+            "reaches the result is one the delegate's configuration denies, "
+            "record the denial (the delegate and the denied command text), "
+            "name the command to the operator as an operator command or "
+            "replace it with a permitted read-only equivalent, and never widen "
+            "a permission, edit a configuration, or substitute a "
+            "wider-permission delegate to proceed.",
+            flat,
+        )
+
+    def test_no_wider_permission_substitute_clears_a_gate(self) -> None:
+        text = _ORCHESTRATOR.read_text(encoding="utf-8")
+        flat = _flat(text)
+        self.assertIn(
+            "A gate that requires a specific read-only worker is cleared only "
+            "by a fresh dispatch of that worker",
+            flat,
+        )
+        self.assertIn(
+            "supplies supporting context only and cannot clear the gate, "
+            "however review-shaped its output",
+            flat,
+        )
+
+    def test_a_denied_gate_is_not_obtained(self) -> None:
+        text = _ORCHESTRATOR.read_text(encoding="utf-8")
+        flat = _flat(text)
+        # Not obtained is distinguished from a check that ran and failed.
+        self.assertIn(
+            "A check a delegate denied is **not obtained**: distinguish it "
+            "from a check that ran and failed",
+            flat,
+        )
+        self.assertIn(
+            "was **not obtained** because the contracted delegate denied the "
+            "command",
+            flat,
+        )
+        self.assertIn(
+            "recorded as not-obtained and distinct from a check that ran and "
+            "failed, never as a pass",
+            flat,
+        )
+
 
 class AdvisorySizingObservationTests(unittest.TestCase):
     """Plan authoring records advisory sizing and splits only orthogonal work."""
