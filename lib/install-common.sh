@@ -11,40 +11,45 @@ OPSX_CONTROLLER_ROOT="${OPSX_CONTROLLER_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}
 # Model environment helpers
 # ---------------------------------------------------------------------------
 
-# Resolve models for <adapter> through the resolver (reached via the
-# controller source tree, not PATH, so installing one adapter never depends
-# on another adapter's orchestrator install) and export OPSX_*_MODEL into
-# the current shell. When no configuration exists, auto-init from ambient
-# environment variables and retry. Exits non-zero with actionable guidance
-# only when a config exists but leaves roles unresolved, so no artifact is
-# ever installed with an empty model value.
+# Resolve models for <adapter> through the non-runner model-configuration
+# entry point (reached via the controller source tree, not PATH, so installing
+# one adapter never depends on another adapter's orchestrator install) and
+# export OPSX_*_MODEL / OPSX_*_VARIANT into the current shell.
+#
+# Only stdout is captured: the entry point's diagnostics — identifier-syntax
+# findings, advisory variant labels, and the seeded-file note — stay on the
+# installer's stderr instead of becoming shell text that `eval` would run.
+#
+# The entry point seeds the user-global configuration file itself on a first
+# run with a complete environment. There is no second attempt: a non-zero exit
+# means the configuration must be fixed, so the install aborts before its first
+# write and no artifact is ever installed with an empty model value.
 load_model_env() {
   local adapter="$1"
   local output
+  local status=0
   local config_path="$HOME/.config/opsx-controller/models.toml"
+  local invocation="\"$OPSX_CONTROLLER_ROOT/scripts/opsx-models\" --adapter \"$adapter\""
 
-  if output="$(python3 "$OPSX_CONTROLLER_ROOT/orchestrator/opsx-plan.py" models env --adapter "$adapter" 2>&1)"; then
+  output="$("$OPSX_CONTROLLER_ROOT/scripts/opsx-models" --adapter "$adapter")" || status=$?
+
+  if (( status == 0 )); then
     eval "$output"
     return 0
   fi
 
-  if [[ ! -f "$config_path" ]]; then
-    printf 'No model configuration found. Seeding %s from environment…\n' "$config_path" >&2
-    python3 "$OPSX_CONTROLLER_ROOT/orchestrator/opsx-plan.py" models init >&2 || true
-    if output="$(python3 "$OPSX_CONTROLLER_ROOT/orchestrator/opsx-plan.py" models env --adapter "$adapter" 2>&1)"; then
-      eval "$output"
-      return 0
-    fi
-  fi
-
   printf 'Could not resolve model configuration for adapter: %s\n' "$adapter" >&2
-  printf '%s\n' "$output" >&2
+  if (( status == 1 )); then
+    printf 'The model configuration is incomplete; see the diagnostic above.\n' >&2
+  else
+    printf 'The model configuration entry point could not run as asked (exit %d):\n' "$status" >&2
+    printf '  %s\n' "$invocation" >&2
+  fi
   printf '\nEdit %s to configure your models.\n' "$config_path" >&2
   printf 'Example:\n' >&2
   printf '  [defaults]\n' >&2
   printf '  controller = "openai/gpt-5.2"\n' >&2
   printf '  implementer = "openai/gpt-5.2"\n' >&2
-  printf '  implementer_escalation = "openai/gpt-5.2"\n' >&2
   printf '  reviewer = "openai/gpt-5.2"\n' >&2
   printf '  archiver = "openai/gpt-5.2"\n' >&2
   printf '\nThen re-run the installer.\n' >&2

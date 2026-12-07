@@ -2766,5 +2766,387 @@ class ShipSurfaceInstallerTests(unittest.TestCase):
         )
 
 
+class ModelConfigurationWiringTests(unittest.TestCase):
+    """The installers resolve models through the non-runner entry point.
+
+    These regressions are shaped around the precedence ladder as it really is:
+    a configuration file value outranks the ambient ``OPSX_*_MODEL`` /
+    ``OPSX_*_VARIANT`` variable for the same role, and a first run with no file
+    **seeds** the file from the environment. A file, once seeded, is the
+    authority — so changing an installed role after the first run means editing
+    ``models.toml``, while a role or variant that no file entry supplies comes
+    from the environment.
+
+    Each test uses a temporary ``HOME`` and a temporary working directory, so no
+    test reads or writes the real user configuration and a developer's own
+    ``.opsx-plan/models.toml`` cannot take precedence over the fixture.
+    """
+
+    ROLES = ("controller", "implementer", "reviewer", "archiver")
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.cwd = self.root / "cwd"
+        self.cwd.mkdir()
+
+    # -- paths and environment ----------------------------------------------
+
+    def models_path(self) -> Path:
+        return self.home / ".config" / "opsx-controller" / "models.toml"
+
+    def agents_dir(self) -> Path:
+        return self.home / ".config" / "opencode" / "agents"
+
+    def agent_frontmatter(self, name: str) -> dict[str, str]:
+        path = self.agents_dir() / (name + ".md")
+        values = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("model:"):
+                values["model"] = line.split(":", 1)[1].strip().strip('"')
+            elif line.startswith("variant:"):
+                values["variant"] = line.split(":", 1)[1].strip().strip('"')
+            if len(values) == 2:
+                break
+        return values
+
+    def env(self, **overrides: str) -> dict[str, str]:
+        """A clean installer environment: inherited ``OPSX_*`` removed."""
+        base = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("OPSX_")
+        }
+        base["HOME"] = str(self.home)
+        base.update(overrides)
+        return base
+
+    def model_env(self, **overrides: str) -> dict[str, str]:
+        seeded = {
+            "OPSX_CONTROLLER_MODEL": "test-provider/test-controller",
+            "OPSX_IMPLEMENTER_MODEL": "test-provider/test-implementer",
+            "OPSX_REVIEWER_MODEL": "test-provider/test-reviewer",
+            "OPSX_ARCHIVER_MODEL": "test-provider/test-archiver",
+        }
+        seeded.update(overrides)
+        return self.env(**seeded)
+
+    def install(self, env: dict[str, str]) -> subprocess.CompletedProcess:
+        """Run the OpenCode global installer from a neutral working directory."""
+        return subprocess.run(
+            ["bash", str(_OPENCODE_INSTALLER), "--global"],
+            cwd=str(self.cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    def install_ok(self, env: dict[str, str]) -> subprocess.CompletedProcess:
+        proc = self.install(env)
+        self.assertEqual(
+            proc.returncode,
+            0,
+            "installer failed\nstdout:\n%s\nstderr:\n%s" % (proc.stdout, proc.stderr),
+        )
+        return proc
+
+    # -- manifests -----------------------------------------------------------
+
+    @staticmethod
+    def manifest(root: Path) -> dict[str, tuple]:
+        entries = {}
+        for path in sorted(root.rglob("*")):
+            rel = str(path.relative_to(root))
+            if path.is_dir():
+                entries[rel] = ("dir",)
+            elif path.is_file():
+                entries[rel] = (
+                    "file",
+                    path.stat().st_size,
+                    path.stat().st_mtime_ns,
+                    hashlib.sha256(path.read_bytes()).hexdigest(),
+                )
+            else:
+                entries[rel] = ("other",)
+        return entries
+
+    def write_models(self, text: str) -> Path:
+        path = self.models_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    FOUR_ROLE_DEFAULTS = (
+        "[defaults]\n"
+        'controller = "test-provider/test-controller"\n'
+        'implementer = "test-provider/test-implementer"\n'
+        'reviewer = "test-provider/test-reviewer"\n'
+        'archiver = "test-provider/test-archiver"\n'
+    )
+
+    def seeded_roles(self) -> set[str]:
+        import tomllib
+
+        data = tomllib.loads(self.models_path().read_text(encoding="utf-8"))
+        self.assertEqual(sorted(data), ["defaults"])
+        return set(data["defaults"])
+
+    # -- 3.2 -----------------------------------------------------------------
+
+    def test_first_run_with_no_configuration_seeds_and_resolves(self) -> None:
+        """A first install with no configuration file seeds the four base roles.
+
+        The follow-up resolution for any later run comes from this seeded file,
+        not from the environment: once the file exists it outranks
+        ``OPSX_<ROLE>_MODEL`` for every role it defines.
+        """
+        env = self.model_env(OPSX_REVIEWER_VARIANT="high")
+        before = self.manifest(self.home)
+        proc = self.install_ok(env)
+
+        self.assertTrue(self.models_path().is_file(), "user-global file was not seeded")
+        self.assertEqual(
+            self.seeded_roles(),
+            {"controller", "implementer", "reviewer", "archiver", "reviewer_variant"},
+            "the seed carries exactly the four required roles plus the supplied variant",
+        )
+        after = self.manifest(self.home)
+        added = set(after) - set(before)
+        configuration_paths = {
+            path
+            for path in added
+            if "models.toml" in path
+        }
+        self.assertEqual(
+            configuration_paths,
+            {".config/opsx-controller/models.toml"},
+            "the seeded file is the only new configuration path",
+        )
+        self.assertFalse(
+            (self.home / ".opsx-plan" / "models.toml").exists(),
+            "a global install must not create a repository-local configuration",
+        )
+        reviewer = self.agent_frontmatter("opsx-reviewer")
+        self.assertEqual(reviewer["model"], "test-provider/test-reviewer")
+        self.assertEqual(reviewer["variant"], "high")
+        self.assertIn("seeded %s" % self.models_path(), proc.stderr)
+
+    # -- 3.3 -----------------------------------------------------------------
+
+    def test_configuration_change_flows_through_to_the_rendered_agent(self) -> None:
+        """Editing the configuration file changes the rendered agent model and
+        variant even while the environment still carries the seeded values.
+
+        Only the configuration-file-outranks-the-environment ladder makes this
+        possible, and that is the ladder the entry point reuses.
+        """
+        env = self.model_env(OPSX_REVIEWER_VARIANT="high")
+        self.install_ok(env)
+
+        starting = self.agent_frontmatter("opsx-reviewer")
+        self.assertEqual(starting["model"], "test-provider/test-reviewer")
+        self.assertEqual(starting["variant"], "high", "the starting point is the seeded value")
+        others_before = {
+            name: self.agent_frontmatter(name)
+            for name in ("opsx-implementer", "opsx-archiver", "opsx-orchestrator")
+        }
+
+        self.write_models(
+            self.FOUR_ROLE_DEFAULTS
+            + '\n[adapters.opencode]\n'
+            'reviewer = "test-provider/test-reviewer-edited"\n'
+            'reviewer_variant = "minimal"\n'
+        )
+
+        self.install_ok(env)
+
+        edited = self.agent_frontmatter("opsx-reviewer")
+        self.assertEqual(
+            edited["model"],
+            "test-provider/test-reviewer-edited",
+            "the configuration file must outrank the seeded environment value",
+        )
+        self.assertEqual(edited["variant"], "minimal")
+        for name, before in others_before.items():
+            self.assertEqual(
+                self.agent_frontmatter(name),
+                before,
+                "a reviewer-only edit must not change %s" % name,
+            )
+
+    # -- 3.4 -----------------------------------------------------------------
+
+    def test_environment_supplies_a_variant_when_no_file_entry_exists(self) -> None:
+        """With a four-role file carrying no variant keys, the ambient
+        ``OPSX_REVIEWER_VARIANT`` wins for the variant while the file still wins
+        for the model — and no seeding can occur because a file is present."""
+        path = self.write_models(self.FOUR_ROLE_DEFAULTS)
+        before_bytes = path.read_bytes()
+        before_mtime = path.stat().st_mtime_ns
+
+        env = self.model_env(
+            OPSX_REVIEWER_VARIANT="high",
+            OPSX_REVIEWER_MODEL="test-provider/test-reviewer-from-env",
+        )
+        proc = self.install_ok(env)
+
+        reviewer = self.agent_frontmatter("opsx-reviewer")
+        self.assertEqual(
+            reviewer["model"],
+            "test-provider/test-reviewer",
+            "a present file outranks the ambient model variable",
+        )
+        self.assertEqual(
+            reviewer["variant"],
+            "high",
+            "with no file entry for the variant, the ladder reaches the environment",
+        )
+        self.assertNotIn("seeded", proc.stderr, "a present file means seeding cannot occur")
+        self.assertEqual(path.read_bytes(), before_bytes, "an existing file is never rewritten")
+        self.assertEqual(path.stat().st_mtime_ns, before_mtime)
+
+    # -- 3.5 -----------------------------------------------------------------
+
+    def test_failed_install_leaves_the_destination_tree_unchanged(self) -> None:
+        """An incomplete existing configuration aborts before any install write.
+
+        "Incomplete" is decided after the whole precedence ladder, not by
+        inspecting one table, so reaching the fail-closed state requires the
+        role to be absent from both the file and the environment. The assertion
+        under test is the destination invariant: the manifest covers the whole
+        install destination tree — every file and its mtime, not only the agent
+        files — because "aborts before the first write" is the guarantee.
+        """
+        env = self.model_env()
+        self.install_ok(env)
+
+        destination = self.home / ".config" / "opencode"
+        before = self.manifest(destination)
+        path = self.write_models(
+            "[defaults]\n"
+            'controller = "test-provider/test-controller"\n'
+            'implementer = "test-provider/test-implementer"\n'
+            'reviewer = "test-provider/test-reviewer"\n'
+        )
+        bytes_before = path.read_bytes()
+
+        second_env = {
+            key: value
+            for key, value in env.items()
+            if key != "OPSX_ARCHIVER_MODEL"
+        }
+        proc = self.install(second_env)
+
+        self.assertNotEqual(proc.returncode, 0, "an incomplete configuration must abort")
+        self.assertIn("archiver", proc.stderr)
+        self.assertIn(str(path), proc.stderr)
+        self.assertEqual(path.read_bytes(), bytes_before, "the configuration file is untouched")
+        self.assertEqual(
+            self.manifest(destination),
+            before,
+            "every file and mtime in the destination tree must be identical",
+        )
+
+    # -- shell-quoting boundary ----------------------------------------------
+
+    def test_resolved_values_are_inert_under_the_installers_eval(self) -> None:
+        """The installer ``eval``s the entry point's stdout, so a resolved model
+        value must never become shell text.
+
+        This is the control at that boundary: the entry point quotes every value
+        it prints, and a value containing command substitution, a command
+        separator, or a backtick arrives as a literal string instead of running.
+        """
+        hostile = {
+            "controller": "p/quote'$(touch INJECTED_CTRL)'",
+            "implementer": "p/semi;touch INJECTED_IMPL",
+            "reviewer": "p/back`touch INJECTED_REV`tick",
+            "archiver": "p/plain",
+        }
+        self.write_models(
+            "[defaults]\n"
+            + "".join('%s = "%s"\n' % (role, value) for role, value in hostile.items())
+        )
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "set -euo pipefail\n"
+                "source %s\n" % repr(str(_REPO / "lib" / "install-common.sh"))
+                + "cd %s\n" % repr(str(self.cwd))
+                + "load_model_env opencode\n"
+                'printf "controller=<%s>\\n" "$OPSX_CONTROLLER_MODEL"\n'
+                'printf "implementer=<%s>\\n" "$OPSX_IMPLEMENTER_MODEL"\n'
+                'printf "reviewer=<%s>\\n" "$OPSX_REVIEWER_MODEL"\n',
+            ],
+            cwd=str(self.cwd),
+            env=self.env(),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        for role, value in hostile.items():
+            if role == "archiver":
+                continue
+            self.assertIn(
+                "%s=<%s>" % (role, value),
+                proc.stdout,
+                "the resolved value must arrive as an inert literal string",
+            )
+        for name in ("INJECTED_CTRL", "INJECTED_IMPL", "INJECTED_REV"):
+            leftovers = [
+                path
+                for path in self.root.rglob(name)
+                if path.exists()
+            ]
+            self.assertEqual(leftovers, [], "a resolved value executed shell text: %s" % name)
+
+    # -- 3.6 -----------------------------------------------------------------
+
+    def test_shipped_xhigh_variant_reaches_the_rendered_artifact(self) -> None:
+        """``xhigh`` — shipped as the reviewer default and absent from the
+        advisory documented set — is baked verbatim and the advisory is
+        non-fatal.
+
+        This is advisory-only and changes no installed behavior: the documented
+        known set stays advisory, the reviewer's built-in default stays
+        ``xhigh``, and no admission control is added.
+        """
+        self.write_models(self.FOUR_ROLE_DEFAULTS)
+        env = self.model_env(OPSX_REVIEWER_VARIANT="xhigh")
+
+        proc = self.install_ok(env)
+
+        reviewer = self.agent_frontmatter("opsx-reviewer")
+        self.assertEqual(
+            reviewer["variant"],
+            "xhigh",
+            "the resolved label is baked verbatim, not replaced by the built-in default",
+        )
+        self.assertEqual(reviewer["model"], "test-provider/test-reviewer")
+        self.assertIn(
+            "reviewer: variant 'xhigh' is not one of the documented variant labels",
+            proc.stderr,
+        )
+        variant_lines = [line for line in proc.stderr.splitlines() if "variant '" in line]
+        self.assertEqual(
+            variant_lines,
+            ["reviewer: variant 'xhigh' is not one of the documented variant labels"],
+            "exactly one advisory line, and no other variant diagnostic",
+        )
+        for marker in ("Could not resolve", "is unresolved", "error:"):
+            self.assertNotIn(marker, proc.stderr, "the advisory must not fail the install")
+
+        for name in ("opsx-implementer", "opsx-archiver", "opsx-orchestrator"):
+            self.assertEqual(
+                self.agent_frontmatter(name)["variant"],
+                "high",
+                "%s keeps its documented in-set variant" % name,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
