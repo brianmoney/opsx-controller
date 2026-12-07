@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change add-claude-code-plan-authoring. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Claude Code can author one implementation-plan document
 
 The Claude Code adapter SHALL provide `/opsx-plan <planning request>` as the
@@ -38,11 +40,12 @@ Unless the request supplies a path, the agent SHALL write to
 `docs/plans/<kebab-case-topic>-plan.md`. It SHALL refuse to overwrite an
 existing document unless the request explicitly asks to replace or revise it.
 
-The authored document SHALL include the required frontmatter, purpose,
-capability ownership where applicable, phase and change structure, dependency
-syntax, scope boundaries, success parameters, recommended sequence, completion
-criteria, and explicit non-goals recognized by `opsx-plan compile`. The agent
-SHALL re-scan every dependency paragraph before reporting success.
+The authored document SHALL include the required frontmatter, purpose, the
+required `## Capability Ownership` section with its disposition table optional,
+phase and change structure, dependency syntax, scope boundaries, success
+parameters, recommended sequence, completion criteria, and explicit non-goals
+recognized by the read-only structural validator. The agent SHALL re-scan every
+dependency paragraph before reporting success.
 
 #### Scenario: Existing plan is protected
 
@@ -55,35 +58,13 @@ SHALL re-scan every dependency paragraph before reporting success.
 
 - **WHEN** the agent authors a plan containing change dependencies
 - **THEN** it re-scans each `**Depends on:**` paragraph so only intended
-  backticked change IDs and phase references create compiler DAG edges
+  backticked change IDs and phase references create dependency edges
 
-### Requirement: Claude authoring reports compilation truthfully
+#### Scenario: A plan proposing no capability still declares ownership
 
-The authoring agent SHALL run an `opsx-plan compile --adapter claude-code`
-self-check only when `opsx-plan` is available on PATH and a `controller` model
-resolves for the `claude-code` adapter.
-
-When those prerequisites are available, the agent SHALL compile the authored
-document, correct plan structure or dependency defects exposed by compilation,
-and report the successful self-check. When either prerequisite is unavailable,
-it SHALL report that the Markdown document was authored but not compiled and
-state the missing Claude Code prerequisite.
-
-The adapter SHALL NOT imply that successful Markdown authoring is successful
-TOML compilation.
-
-#### Scenario: Claude-only authoring is not represented as compilation
-
-- **WHEN** a Claude-only environment lacks `opsx-plan` or a Claude Code
-  controller model
-- **THEN** the agent reports the authored Markdown path and that compilation was
-  not performed, including the missing Claude-selected prerequisite
-
-#### Scenario: Available compiler self-check passes
-
-- **WHEN** `opsx-plan` is on PATH and a Claude Code controller model is configured
-- **THEN** the agent runs `opsx-plan compile --adapter claude-code` for the authored document and
-  reports compilation only after that command succeeds
+- **WHEN** the agent authors a plan that introduces no new capability
+- **THEN** the document still carries `## Capability Ownership`, its disposition
+  table is optional, and the agent does not omit the section
 
 ### Requirement: Claude authoring is packaged for adapter and plugin use
 
@@ -115,3 +96,40 @@ for the supported manual single-change loop and SHALL not teach the deleted
 - **WHEN** an operator installs the Claude adapter globally
 - **THEN** `opsx-plan` and `opsx-run` are available from the shared user-level
   executable location
+
+### Requirement: Claude authoring reports validation truthfully
+
+The authoring agent SHALL run the read-only structural validator over the
+authored document before reporting success: `opsx-validate <doc>` when the entry
+point resolves on `PATH`, otherwise `scripts/opsx-validate <doc>` from a
+repository checkout.
+
+When the validator runs, the agent SHALL correct the plan structure, dependency,
+gate, acceptance, or split defect each diagnostic names and re-run it until it
+exits zero, or report any remaining diagnostic as an authoring defect. When no
+entry point resolves, the agent SHALL report that the Markdown document was
+authored but not validated and name the missing entry point.
+
+The adapter SHALL NOT require a compile adapter, a compile client, or a
+controller model for authoring, SHALL NOT claim that Markdown authoring is TOML
+compilation, and SHALL NOT tell the operator that a compile step is required.
+
+#### Scenario: Validator self-check passes
+
+- **WHEN** the validator entry point resolves and the authored document has no
+  diagnostic
+- **THEN** the agent reports the authored document as validated only after the
+  validator exits zero
+
+#### Scenario: Claude-only authoring is not represented as compilation
+
+- **WHEN** a Claude-only environment lacks a resolvable validator entry point
+- **THEN** the agent reports the authored Markdown path and that validation was
+  not performed, names the missing entry point, and does not claim compilation
+
+#### Scenario: Authoring needs no compile adapter
+
+- **WHEN** no `opsx-plan` executable and no Claude Code controller model exist in
+  the environment
+- **THEN** authoring and the validator self-check still complete, and the agent
+  reports no missing compile prerequisite

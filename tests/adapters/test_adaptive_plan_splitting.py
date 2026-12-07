@@ -100,10 +100,7 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
     def test_reference_defines_exact_and_model_level_semantics(self) -> None:
         section = _section(self.reference, "Split Authorizations", level=3)
         self.assertIn("exact preauthorized named replacements", section)
-        self.assertIn(
-            "adds no compiled-manifest key, and opsx-plan compile does not read it",
-            section,
-        )
+        self.assertIn("adds no compiled-manifest key", section)
         self.assertIn(
             "tracked plan is revised to contain only the chosen nodes",
             section,
@@ -123,7 +120,7 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
         section = _section(self.reference, "Split Authorizations", level=3)
         self.assertIn(
             "every parent obligation (requirement, finding, success parameter, "
-            "or deferral) appears in exactly one child's obligation_map",
+            "or deferral) is named in exactly one child's obligation_map",
             section,
         )
         self.assertIn(
@@ -133,6 +130,11 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
         )
         self.assertIn(
             "aggregate_exit proves the parent's original success parameters",
+            section,
+        )
+        self.assertIn(
+            "Completeness of the obligation map is a review judgment, not a "
+            "validator proof",
             section,
         )
 
@@ -213,10 +215,7 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
                 self.assertIn(phrase, self.flat_command)
 
     def test_command_states_no_manifest_or_conditional_surface(self) -> None:
-        self.assertIn(
-            "adds no compiled-manifest key, opsx-plan compile does not read it",
-            self.flat_command,
-        )
+        self.assertIn("adds no compiled-manifest key", self.flat_command)
         self.assertIn(
             "must not be expressed as conditional prose or a conditional DAG",
             self.flat_command,
@@ -224,6 +223,9 @@ class AuthoringGuidanceContractTests(unittest.TestCase):
         self.assertIn(
             "the tracked plan contains only the chosen nodes",
             self.flat_command,
+        )
+        self.assertIn(
+            "checked by the read-only structural validator", self.flat_command
         )
 
     def test_command_validates_and_reports_declarations(self) -> None:
@@ -376,7 +378,7 @@ class OrchestratorSplitContractTests(unittest.TestCase):
         self.assertIn(
             "Do not dispatch any child until the selected plan revision is "
             "clean, committed at HEAD, contains only the chosen nodes, and its "
-            "compiled graph and hash are verified",
+            "validated node/edge set and plan hash are verified",
             section,
         )
 
@@ -511,8 +513,13 @@ class MaterializerContractTests(unittest.TestCase):
             self.flat,
         )
         self.assertIn(
-            "verifying the compiled node set is exactly the chosen nodes, the "
+            "verifying the validated node set is exactly the chosen nodes, the "
             "parent is absent, and every edge matches the approved map",
+            self.flat,
+        )
+        self.assertIn("opsx-validate", self.flat)
+        self.assertIn(
+            "does not replace your own judgment on obligation completeness",
             self.flat,
         )
 

@@ -185,8 +185,10 @@ The installed Codex plan-authoring skill SHALL read
 `plan-authoring.md` from the project controller support directory first and
 the global controller support directory second. It SHALL state that Codex
 plan-run is unsupported, direct per-change propose, apply, archive, and verify
-work to upstream OpenSpec, and report honestly when no compile adapter is
-configured.
+work to upstream OpenSpec, and direct its structural self-check at the read-only
+validator — `opsx-validate <doc>` when the entry point resolves on `PATH`,
+otherwise `scripts/opsx-validate <doc>` from a repository checkout — rather than
+at a compile adapter.
 
 The install script SHALL fail with a usage message when no valid mode is
 provided.
@@ -213,11 +215,20 @@ provided.
 - **THEN** the self-contained plugin includes the `opsx-plan` skill, contains
   no `opsx-drive` path, and no plan-run entrypoint is advertised for Codex
 
+#### Scenario: No validator entry point is resolvable
+
+- **WHEN** the Codex plan-authoring skill can resolve neither `opsx-validate`
+  nor `scripts/opsx-validate`
+- **THEN** it reports that the Markdown plan was authored but not validated and
+  names the missing entry point
+
 #### Scenario: No compile adapter is configured
 
-- **WHEN** the Codex plan-authoring skill cannot resolve a compile adapter
-- **THEN** it reports that the Markdown plan may be authored but compilation
-  was not performed and names the missing configuration
+- **WHEN** the Codex plan-authoring skill authors and self-checks a document with
+  no compile adapter and no controller model configured
+- **THEN** it runs the read-only validator, reports no missing compile
+  prerequisite, and directs plan execution and change work to the surfaces named
+  above
 
 #### Scenario: No mode specified
 

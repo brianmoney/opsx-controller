@@ -257,8 +257,10 @@ change can install it as data. It validates exact and unique change slugs,
 dependency existence and acyclicity, phase membership, `human_gates` slugs
 resolving to `### Change:` headings, `acceptance` and node `**Acceptance:**`
 values, split-authorization exactness (parent, exact children, remapped
-dependencies, every parent obligation covered exactly once, non-empty aggregate
-exit), duplicate or malformed sections, and the documented section set —
+dependencies, every mapped parent obligation resolved to exactly one child and
+traceable to the parent's own text, non-empty aggregate exit; completeness of the
+obligation map is a review judgment, not a validator proof), duplicate or
+malformed sections, and the documented section set —
 `## Purpose`, `## Capability Ownership`, at least one phase with `### Change:`
 blocks, `## Recommended Sequence`, `## Overall Completion Criteria`,
 `## Explicit Non-Goals`, and `## Suggested Manual Gates` — treating
@@ -275,8 +277,9 @@ uses `opsx-validate` on `PATH`. Update `core/plan-authoring.md`, the Claude
 authoring skill (`adapters/claude-code/skills/opsx-plan/SKILL.md`) and its
 command template, the Codex authoring surface, the `opsx-orchestrator` split
 requirement (revalidate with the validator instead of `opsx-plan compile`), and
-`opsx-split-materializer` verification — each only after the validator is
-committed, so no agent instruction points at a missing tool. Replace the compile
+`opsx-split-materializer` verification — each only after the validator source and
+its passing tests are in place earlier in the same round, so no agent instruction
+points at a missing tool. Replace the compile
 self-check in `core/plan-authoring.md` with the validator self-check, and record
 there that `## Capability Ownership` is required in every implementation plan,
 with the disposition table optional when no capability is proposed; the validator
@@ -905,9 +908,12 @@ boundaries:
 2. **Phase 1 contract coverage** (`preserve-native-orchestrator-contracts`). No
    install, no regeneration, no behaviour change; tests only.
 3. **Authoring dependency**
-   (`replace-plan-compile-dependency-with-readonly-validation`). Commit the
-   validator source and tests before pointing any agent instruction at it; the
-   installers do not install it until the inventory change. Then
+   (`replace-plan-compile-dependency-with-readonly-validation`). Land the
+   validator source and its passing tests before any instruction source
+   references it, in the same change; the installers do not install it until the
+   inventory change. A single-change archive produces one commit at archive time,
+   so "before" means ordered within the round, proven by the validator's tests
+   passing before the instruction edits, not a separate commit. Then
    reinstall/regenerate and start a **fresh session** before using the updated
    authoring command, split requirement, or materializer verification, which read
    `scripts/opsx-validate` from the checkout until installation. A session that

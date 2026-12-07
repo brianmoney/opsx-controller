@@ -209,12 +209,20 @@ Then run and record:
 
 - `git diff --check` and a final tracked-tree scope check;
 - `git rev-parse HEAD` and the selected plan's `sha256`;
-- `opsx-plan compile <PLAN_PATH> -o /tmp/<SPLIT_ID>.toml --force`, verifying the
-  compiled node set is exactly the chosen nodes, the parent is absent, and every
-  edge matches the approved map. If `opsx-plan` is unavailable, return `blocked`;
-  a clean graph cannot be bound without the compiler.
+- `opsx-validate <PLAN_PATH>` (or `scripts/opsx-validate <PLAN_PATH>` from the
+  checkout), verifying the validated node set is exactly the chosen nodes, the
+  parent is absent, and every edge matches the approved map. If no validator
+  entry point resolves, return `blocked` naming the missing entry point; a clean
+  node/edge set cannot be bound without the validator.
 - `openspec validate` for each already-authored child only when one exists; do
   not author child OpenSpec artifacts here.
+
+The validator proves the entry's declared obligation partition, not the map's
+completeness: it cannot see an obligation the parent's prose expresses but the
+map omits. A validator pass therefore does not replace your own judgment on
+obligation completeness against the parent's text, on whether each individual
+child needs each predecessor, or on how successors are rewired after the
+replacement.
 
 Return `materialized` only when the plan revision is committed at `HEAD`, the
 node/edge set and hash match the approved map, and no residual authorized rehome
@@ -263,7 +271,7 @@ The JSON must be the last line and contain:
   "graph": {
     "nodes": ["<slug>"],
     "edges": [{"from": "<slug>", "to": "<slug>"}],
-    "compile_exit": 0,
+    "validate_exit": 0,
     "verification": "<command and result>"
   },
   "rehomed": [{"path": "<path>", "child": "<slug>", "sha256": "<sha256>"}],

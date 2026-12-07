@@ -35,15 +35,18 @@ propose, apply, archive, and verify work goes through upstream OpenSpec; the
 plugin's phase agents are invoked by `opsx-plan` through its configured direct
 stage invokes, not directly by the user.
 
-Compilation note:
+Validator note:
 
 - `/opsx-controller:opsx-plan` authors the markdown plan document in Claude
   Code, following the shared reference `core/plan-authoring.md`.
-- `opsx-plan compile --adapter claude-code` compiles the markdown into a TOML
-  manifest using Claude Code.  This requires a `controller` model resolved for
-  the `claude-code` adapter.
-- If those prerequisites are unavailable, the skill must report that the
-  document was authored but not compiled.
+- Authoring uses the read-only structural validator, not a compile step: run
+  `scripts/opsx-validate <doc>` from a repository checkout, or `opsx-validate
+  <doc>` once it is on `PATH`. There is no compile step, no compile adapter, no
+  `controller` model, and no TOML manifest involved.
+- If no validator entry point resolves, the skill must report that the document
+  was authored but not validated, naming the missing entry point; `exit 2` means
+  the check could not run at all, which is an environment problem rather than an
+  authoring defect.
 
 This plugin is intentionally self-contained so it can be tested with
 `--plugin-dir` and later published to a Claude plugin marketplace.

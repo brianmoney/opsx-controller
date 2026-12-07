@@ -1,5 +1,5 @@
 ---
-description: Author one phased OpenSpec implementation-plan markdown document in Claude Code and only claim compilation when the Claude Code-backed compiler self-check actually runs.
+description: Author one phased OpenSpec implementation-plan markdown document in Claude Code and report the read-only structural validator's result truthfully.
 argument-hint: [planning-request]
 disable-model-invocation: true
 ---
@@ -28,9 +28,13 @@ Workflow:
 
 The authoring result must distinguish between:
 
-- markdown authored and Claude Code-backed compile self-check passed
-- markdown authored but compile self-check unavailable because `opsx-plan`
-  and/or a Claude Code controller model was not configured
+- markdown authored and the read-only validator self-check passed
+- markdown authored but not validated because no validator entry point
+  resolved (`opsx-validate` on `PATH` or `scripts/opsx-validate` from a
+  repository checkout)
 
-Never present markdown authoring as successful TOML compilation unless the
-compile self-check actually ran and succeeded.
+Never present markdown authoring as a compile or TOML-manifest result. There is
+no compilation step: no compiler, compile client, controller model, or
+manifest is involved in authoring. A validator pass is necessary and not
+sufficient for split authority — completeness of an obligation map stays the
+orchestrator's and materializer's judgment.

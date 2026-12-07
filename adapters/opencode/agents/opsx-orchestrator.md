@@ -103,7 +103,7 @@ ledger.
 - **PLAN** (optional): path to the markdown implementation plan. When a plan is
   named, it must be the plan the run reads and, at handoff, it must exist at the
   final `HEAD`. When no plan is named, the run is **standalone**: there is no
-  plan manifest, no mandatory `opsx-plan compile`, and no mandatory split, and
+  plan manifest, no mandatory compile step, and no mandatory split, and
   there is no plan-at-`HEAD` requirement, because none applies. Never fall back
   to a different plan when a named plan is missing or absent from `HEAD`; that is
   a blocker.
@@ -494,6 +494,19 @@ rehome. General autonomy, a reviewer verdict, a passing audit, and a supervisor
 role are **not** authority for a split. A vague instruction such as "split this
 if it gets hard" authorizes nothing.
 
+An obligation identifier in that map must be text the parent change already
+carries in its own `**Scope:**` or `**Success parameters:**` paragraph, so the
+mapping is checkable from the document alone. The read-only validator proves that
+declared partition: every mapped identifier present verbatim in the parent's own
+text and assigned to exactly one child, no child list empty, no child depending
+on the parent, every dependency resolving, no parent predecessor dropped, and an
+acyclic child graph. It does not prove, and no surface may claim it proves, that
+no obligation the parent's prose expresses was left unmapped. **Completeness of
+the obligation map is your judgment**, made here against the parent's own text
+when you select an entry; the materializer makes the same judgment again when it
+materializes one. A validator pass is necessary and not sufficient for split
+authority.
+
 A plan-permitted unpreauthorized split carries no exact authorization entry, and
 this section's exactness contract still governs it: the plan's own split rules or
 plan text are the only additional permission, the standard change-writer authors
@@ -545,12 +558,22 @@ Require the materializer to:
 4. rehome only exact authorized donor paths, with no product-behavior change;
 5. make one local commit with explicit pathspecs, never archiving, never
    spec-syncing, never pushing, and never editing archived work;
-6. verify `opsx-plan compile` on the selected plan, the plan revision hash, the
-   node/edge set against the approved map, and `git diff --check`.
+6. verify the selected plan at the committed revision with `opsx-validate
+   <PLAN_PATH>` (or `scripts/opsx-validate <PLAN_PATH>` from the checkout),
+   confirming the validated node set is exactly the chosen nodes, the parent is
+   absent, and every edge matches the approved map, together with the plan
+   revision hash and `git diff --check`. When no validator entry point resolves,
+   the materializer returns `blocked` rather than claiming a verified graph.
+   `blocked` is also the answer for any node, parent, or edge that does not match
+   the approved map.
 
 Do not dispatch any child until the selected plan revision is clean, committed at
-`HEAD`, contains only the chosen nodes, and its compiled graph and hash are
-verified. If the materializer is unavailable, record
+`HEAD`, contains only the chosen nodes, and its validated node/edge set and plan
+hash are verified and bound in the ledger. A validator pass is necessary and not
+sufficient: it proves the declared obligation partition, while your own
+completeness judgment against the parent's text and the materializer's
+predecessor-need and successor-rewiring judgment are still required. If the
+materializer is unavailable, record
 `split-blocked-no-authorized-materializer`, record the proposed
 re-scope/authority decision, and narrow or carry forward.
 

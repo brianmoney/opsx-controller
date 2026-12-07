@@ -1,5 +1,5 @@
 ---
-description: Author one phased OpenSpec implementation-plan markdown document and only claim compilation when a compile adapter self-check actually runs.
+description: Author one phased OpenSpec implementation-plan markdown document and report the read-only structural validator's result truthfully.
 argument-hint: [planning-request]
 disable-model-invocation: true
 ---
@@ -25,9 +25,9 @@ Before writing, read:
 3. The installed plan-authoring reference:
    `.codex/opsx-controller/plan-authoring.md` (project-first) or
    `~/.codex/opsx-controller/plan-authoring.md` (global fallback). This
-   reference contains the full machine-read compile convention, document
-   structure, dependency rules, current OpenSpec facts, and plan-quality
-   heuristics. Follow it exactly.
+   reference contains the document structure, the validator-checked
+   structural rules, dependency rules, current OpenSpec facts, and
+   plan-quality heuristics. Follow it exactly.
 4. If neither the project-level nor the global `plan-authoring.md` exists,
    stop and report that the shared plan-authoring guidance is unavailable;
    do not author from memory, do not reproduce a convention, and do not
@@ -40,36 +40,46 @@ Resolve the output path: use a path named in the request; otherwise write to
 `docs/plans/<kebab-case-topic>-plan.md`. If the output file already exists,
 stop and report it unless the request explicitly says to replace or revise it.
 
-Compile self-check:
+Validator self-check:
 
-Codex plan-run is unsupported — there is no Codex adapter for plan execution.
-The authored plan must be run via `opsx-plan run` using a supported adapter
-(OpenCode or Claude Code), or individual changes must be applied manually
-using upstream `$openspec-apply`.
+Codex plan-run is unsupported — the Codex adapter defines no plan-execution
+stage invokes. The authored plan is consumed by the model-level
+`opsx-orchestrator` under a client that runs it, or individual changes are
+applied through upstream `$openspec-apply`. Authoring itself needs no compile
+adapter and no manifest.
 
-- When `opsx-plan` is available on PATH and a supported adapter
-  (OpenCode or Claude Code) has a resolved controller model, run
-  `opsx-plan compile --adapter <adapter> <doc> -o /tmp/opsx-plan-selfcheck.toml --force`,
-  verify success, and fix the source document if compilation exposes
-  malformed structure or dependencies.
-- When no compile adapter is available, report honestly: state that the
-  markdown plan was authored but not compiled, explain that Codex has no
-  plan-run adapter, and name the missing configuration.
+- Resolve the read-only validator entry point, project-first: use
+  `scripts/opsx-validate` from the repository checkout when it exists,
+  otherwise `opsx-validate` when it resolves on `PATH`.
+- Run the validator over the authored document and read its diagnostics. A
+  valid document prints nothing and exits zero; a diagnostic names the
+  offending section, slug, edge, gate, or split field. Fix each defect the
+  diagnostics name and re-run until it exits zero.
+- When no validator entry point resolves, report honestly: state that the
+  Markdown plan was authored but not validated, and name the missing entry
+  point. Exit `2` means the check could not run at all — report that as an
+  environment problem, not an authoring defect.
+- The validator proves a split entry's mapped obligation partition only.
+  Completeness of an obligation map, each child's need for each predecessor,
+  and successor rewiring remain the orchestrator's and materializer's
+  judgment, so a validator pass is necessary and not sufficient for split
+  authority.
 
 Self-verification:
 
-Re-scan every `**Depends on:**` paragraph against the compile convention in
-the plan-authoring reference. Confirm no unintended backticked slug or
-`Phase N` reference appears.
+Re-scan every `**Depends on:**` paragraph against the structural rules in the
+plan-authoring reference. Confirm no unintended backticked slug or `Phase N`
+reference appears.
 
 Final response requirements:
 
 - Do not repeat the document body.
 - Report: the output path, phase and change counts, proposed capabilities,
-  the compile self-check result (or that no compile adapter was available),
-  and the suggested manual `pause_before` gates.
-- If no compile adapter was available, explicitly say the markdown was
-  authored but not compiled, and that Codex plan-run is unsupported.
-- Remind the operator to review the compiled DAG with
-  `opsx-plan run <plan> --dry-run` before any unattended run using a
-  supported adapter.
+  the validator self-check result (or that no validator entry point resolved),
+  and the suggested manual gates.
+- If no validator entry point resolved, explicitly say the markdown was
+  authored but not validated, name the entry point, and state that Codex
+  plan-run is unsupported.
+- State that no compile adapter and no Codex plan-run adapter is needed for
+  authoring: the Markdown document is the direct input to the model-level
+  orchestrator.
