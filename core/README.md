@@ -16,10 +16,14 @@ plus the shared plan-authoring reference for `opsx-plan compile`.
   supervisor ledger's record model, schema versioning, trusted-location rule,
   and journal-before-side-effects semantics
 - `phase-agents/{implementer,reviewer,archiver}.md`: the single authored,
-  client-neutral instruction body per phase. Adapters render their agent files
-  from these bodies plus thin `agent-templates/` wrappers via
-  `scripts/generate-phase-agents.py`; edit these bodies (then regenerate), never
-  the rendered adapter files.
+  client-neutral instruction body per controller-round phase.
+- `phase-agents/{orchestrator,change-writer,review,integration-auditor,repo-hygiene,split-materializer}.md`:
+  the six additional role bodies for the native OpenCode roles, authored once
+  and client-neutrally like the phase bodies. The role set is per distribution,
+  so only OpenCode renders these six; the other adapters render the three
+  phases. Adapters render their agent files from these bodies plus thin
+  `agent-templates/` wrappers via `scripts/generate-phase-agents.py`; edit these
+  bodies (then regenerate), never the rendered adapter files.
 
 Current adapters:
 

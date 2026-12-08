@@ -72,23 +72,32 @@ it.
 
 ## Phase-agent authoring and generation
 
-The implementer, reviewer, and archiver instruction bodies are authored once
-at `core/phase-agents/<phase>.md`. Adapter frontmatter, TOML keys, and
-client-specific steps live in `<distribution>/agent-templates/opsx-<phase>.*`
-templates, each with a single `{{phase_body}}` placeholder. Never hand-edit a
-rendered `adapters/*/agents/opsx-*` or `plugins/opsx-controller/agents/*` file:
-edit the canonical body or template and run
-`python3 scripts/generate-phase-agents.py`. Use
+Every generated role's instruction body is authored once at
+`core/phase-agents/<role>.md`. Adapter frontmatter, TOML keys, and
+client-specific steps live in `<distribution>/agent-templates/opsx-<role>.*`
+templates, each with a single `{{phase_body}}` placeholder.
+
+The role set is per distribution: the five non-OpenCode template families
+render the three controller-round phases, and the OpenCode family renders those
+three plus the six native roles (`orchestrator`, `change-writer`, `review`,
+`integration-auditor`, `repo-hygiene`, `split-materializer`). That is nine
+canonical bodies, twenty-one templates, and twenty-four committed outputs.
+
+Never hand-edit a rendered `adapters/*/agents/opsx-*` or
+`plugins/opsx-controller/agents/*` file: edit the canonical body or template and
+run `python3 scripts/generate-phase-agents.py`. Use
 `python3 scripts/generate-phase-agents.py --check` to detect drift;
 `tests/adapters/test_generated_phase_agents.py` fails when committed outputs
 are stale.
 
 ## Plan-level agent set (OpenCode)
 
-The hand-authored OpenCode agents `opsx-orchestrator`, `opsx-change-writer`,
-`opsx-review`, `opsx-integration-auditor`, `opsx-repo-hygiene`, and
-`opsx-split-materializer` complement the controller-round
-`opsx-implementer`/`opsx-reviewer`/`opsx-archiver` set:
+The OpenCode agents `opsx-orchestrator`, `opsx-change-writer`, `opsx-review`,
+`opsx-integration-auditor`, `opsx-repo-hygiene`, and `opsx-split-materializer`
+complement the controller-round `opsx-implementer`/`opsx-reviewer`/
+`opsx-archiver` set. Their instruction bodies live under `core/phase-agents/`
+and are rendered to the OpenCode agent files by
+`scripts/generate-phase-agents.py`:
 
 - `opsx-orchestrator` is the plan-level conductor. It holds no shell or edit
   capability and drives a markdown plan change-by-change, dispatching the change
@@ -170,9 +179,11 @@ change's exact focused tests, and returns the field inventory (field, source,
 trust class, boundary, control, regression) for every persisted field that flows
 into a rendered, templated, or wire surface.
 
-All six are OpenCode-only today. Port them to `core/phase-agents` and the
-other adapters once the shared contracts stabilize; do not hand-edit their
-installed copies under `~/.config/opencode/agents/`.
+All six are OpenCode-only today: their bodies are authored once under
+`core/phase-agents/` and rendered to the OpenCode agents, so edit the canonical
+body rather than an agent file. Porting them to the other adapters is a separate
+decision; do not hand-edit their installed copies under
+`~/.config/opencode/agents/`.
 
 Autonomy is scoped, not blanket. The orchestrator's stop list for a plan run is
 the optional `human_gates` plan-frontmatter list of exact change slugs, resolved

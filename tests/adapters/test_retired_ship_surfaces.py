@@ -5,10 +5,10 @@ The 31 dedicated ship tests were deleted with the conductor, which is a coverage
 retirement in both directions.
 
 * **Absence, per owned surface** — the generator keeps no command family, its
-  rendered set is exactly the eighteen phase agents, no ``opsx-ship`` path exists
-  on disk under the owned roots, the five retired directories are gone, each
-  adapter installer removes its stale ship asset and installs none, and the owned
-  documentation set routes to the two native routes.
+  rendered set is exactly the twenty-four phase agents, no ``opsx-ship`` path
+  exists on disk under the owned roots, the five retired directories are gone,
+  each adapter installer removes its stale ship asset and installs none, and the
+  owned documentation set routes to the two native routes.
 * **Presence, for history** — archived changes, the plan document, and the
   handoff records keep their ship mentions, proving the change narrowed live
   routes only.
@@ -136,9 +136,9 @@ class GeneratorRetirementTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertNotIn(token, text)
 
-    def test_rendered_output_set_is_the_eighteen_phase_agents(self) -> None:
+    def test_rendered_output_set_is_the_twenty_four_phase_agents(self) -> None:
         rendered = self.generator.render_outputs(_ROOT)
-        self.assertEqual(len(rendered), 18)
+        self.assertEqual(len(rendered), 24)
         self.assertEqual(
             [path for path in rendered if "ship" in path],
             [],

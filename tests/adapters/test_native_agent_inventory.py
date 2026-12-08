@@ -1,9 +1,13 @@
-"""Static inventory tests for the eight hand-authored OpenCode native agents.
+"""Static inventory tests for the eight generated OpenCode native agents.
 
 These are artifact checks, not behavior checks: each reads one fixed repository
 file and asserts a structural fact the plan declares stable — the role file is
 present, its frontmatter opens in the first lines, it uses the current
 ``permission:`` key, and its tool boundary says what the role's body says.
+
+The eight role files are generated from ``core/phase-agents/`` bodies by
+``scripts/generate-phase-agents.py``; this module reads the rendered paths
+because the rendered frontmatter is what the shipped client reads.
 
 What these tests do **not** prove:
 
@@ -49,8 +53,9 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 _AGENTS = _REPO / "adapters" / "opencode" / "agents"
 
-#: The eight hand-authored native roles the plan names. These are the retained
-#: roles; the generated controller-round ``opsx-reviewer`` is covered by
+#: The eight native roles the plan names. These are the retained roles, each
+#: generated from a ``core/phase-agents/<role>.md`` body; the generated
+#: controller-round ``opsx-reviewer`` is covered by
 #: ``test_generated_phase_agents.py`` and is not part of this inventory.
 NATIVE_ROLES = (
     "opsx-orchestrator",

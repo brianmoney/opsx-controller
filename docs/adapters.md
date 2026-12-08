@@ -74,19 +74,32 @@ resolves.
 
 ## Phase-agent sources and generation
 
-The implementer, reviewer, and archiver instruction bodies are authored once,
-client-neutrally, under `core/phase-agents/{implementer,reviewer,archiver}.md`.
+Every generated role's instruction body is authored once, client-neutrally,
+under `core/phase-agents/<role>.md`. There are nine bodies: the three
+controller-round phases `{implementer,reviewer,archiver}.md`, and the six native
+OpenCode roles `{orchestrator,change-writer,review,integration-auditor,repo-hygiene,split-materializer}.md`.
 Each distribution keeps a thin template (only its frontmatter/TOML keys and
 client-specific step text) under
-`<distribution>/agent-templates/opsx-<phase>.<ext>.tmpl`, with a single
+`<distribution>/agent-templates/opsx-<role>.<ext>.tmpl`, with a single
 `{{phase_body}}` placeholder.
 
-`scripts/generate-phase-agents.py` renders every committed agent and
-command-surface file from those inputs. The agent outputs are:
+The role set is per distribution, not one shared list: a distribution renders
+exactly the roles it provides templates for. The five non-OpenCode template
+families (Claude Code, Codex CLI, dsh, the shared Codex plugin copy, and the
+OpenCode controller plugin) render the three controller-round phases; the
+OpenCode family renders those three plus the six native roles. That is nine
+canonical bodies, twenty-one templates, and twenty-four committed outputs
+(5 x 3 + 1 x 9).
 
-- `adapters/{opencode,claude-code,codex-cli,dsh}/agents/opsx-<phase>.*`
-- `adapters/codex-cli/plugin/agents/opsx-<phase>.toml`
-- `plugins/opsx-controller/agents/opsx-<phase>.md`
+`scripts/generate-phase-agents.py` renders the twenty-four distributed
+phase-agent outputs from those inputs. The agent outputs are:
+
+- `adapters/{opencode,claude-code,codex-cli,dsh}/agents/opsx-<role>.*`
+- `adapters/codex-cli/plugin/agents/opsx-<role>.toml`
+- `plugins/opsx-controller/agents/opsx-<role>.md`
+
+The six native roles exist only in the OpenCode family; no other distribution
+gains a native-role file.
 
 Regenerate after editing a canonical body or a template:
 
@@ -310,8 +323,10 @@ untracked source differs from the archive parent, and returns blocked JSON with
 `implementation_paths` rather than reporting `status=archived`.
 
 These three surfaces (`opsx-integration-auditor`, `opsx-repo-hygiene`, and the
-gate section of `opsx-orchestrator`) are OpenCode-only today. Port them to
-`core/phase-agents` and the other adapters once their contracts stabilize.
+gate section of `opsx-orchestrator`) are OpenCode-only today. Their bodies live
+under `core/phase-agents/` and are rendered to the OpenCode agents; porting them
+to the other adapters is a separate decision, not a prerequisite for editing
+them.
 
 Requirements:
 

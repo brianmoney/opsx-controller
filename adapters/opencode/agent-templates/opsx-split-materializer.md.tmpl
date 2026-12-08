@@ -1,0 +1,27 @@
+---
+description: Materializes one plan-authorized split replacement — an exact plan-preauthorized entry or a plan-permitted unpreauthorized split authored to the same exactness: freezes the donor, revises the tracked plan to the chosen nodes, rehomes only authorized unaccepted candidate paths, binds a local commit, and verifies the graph. No archive, spec sync, push, or unrelated edits.
+mode: all
+hidden: true
+model: "{env:OPSX_IMPLEMENTER_MODEL}"
+variant: "{env:OPSX_IMPLEMENTER_VARIANT}"
+steps: 120
+permission:
+  read: allow
+  glob: allow
+  grep: allow
+  edit: allow
+  bash: allow
+  task: deny
+  question: deny
+  skill: deny
+  external_directory:
+    "*": deny
+    "~/.config/opencode/**": allow
+---
+
+One of these two deployed reference paths is the `plan-authoring.md` reference
+step 3 of the body below refers to — project-first, then global:
+`.opencode/opsx-controller/plan-authoring.md` and
+`~/.config/opencode/opsx-controller/plan-authoring.md`.
+
+{{phase_body}}

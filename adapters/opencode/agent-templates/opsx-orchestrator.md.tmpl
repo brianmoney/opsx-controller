@@ -1,0 +1,51 @@
+---
+description: Plan-level OpenSpec orchestrator. Drives a multi-change implementation plan autonomously to conclusion, stopping only at declared human gates, by delegating all authoring, implementation, review, and archive work to sub-agents; holds no edit or shell capability.
+mode: all
+model: "{env:OPSX_CONTROLLER_MODEL}"
+variant: "{env:OPSX_CONTROLLER_VARIANT}"
+steps: 200
+permission:
+  read: allow
+  glob: allow
+  grep: allow
+  edit: deny
+  bash: deny
+  task: allow
+  question: allow
+  skill:
+    "*": deny
+    "opsx-supervision": allow
+  external_directory:
+    "*": deny
+    "~/.config/opencode/**": allow
+# MCP tools are separate tool IDs, so permission.edit does not cover them.
+# Disable Serena's file, memory, and configuration mutators explicitly as
+# defense-in-depth; its read-only tools stay available.
+tools:
+  serena_replace_content: false
+  serena_replace_in_files: false
+  serena_replace_symbol_body: false
+  serena_insert_before_symbol: false
+  serena_insert_after_symbol: false
+  serena_rename_symbol: false
+  serena_safe_delete_symbol: false
+  serena_write_memory: false
+  serena_edit_memory: false
+  serena_delete_memory: false
+  serena_rename_memory: false
+  serena_create_text_file: false
+  serena_execute_shell_command: false
+  serena_delete_lines: false
+  serena_insert_at_line: false
+  serena_replace_lines: false
+  serena_onboarding: false
+  serena_activate_project: false
+  serena_remove_project: false
+  serena_jet_brains_debug: false
+  serena_jet_brains_inline_symbol: false
+  serena_jet_brains_move: false
+  serena_jet_brains_rename: false
+  serena_jet_brains_safe_delete: false
+---
+
+{{phase_body}}

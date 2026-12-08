@@ -3,10 +3,18 @@
 
 One canonical source family feeds this generator:
 
-* The implementer, reviewer, and archiver instruction bodies are authored once
-  under ``core/phase-agents/``. Each distribution keeps a thin template under
+* Every generated role's instruction body is authored once under
+  ``core/phase-agents/``. Each distribution keeps a thin template under
   ``<distribution>/agent-templates/`` that carries only client-specific
   metadata and steps and a single ``{{phase_body}}`` placeholder.
+
+The role set is per spec rather than one list applied to every distribution, so
+a distribution renders exactly the roles it has templates for. The five
+non-OpenCode specs (Claude Code, Codex CLI, dsh, the shared Codex plugin copy,
+and the OpenCode controller plugin) render the three controller-round phases;
+the OpenCode spec renders those three plus the six native roles. That is nine
+canonical bodies, twenty-one templates, and twenty-four committed outputs
+(5 x 3 + 1 x 9).
 
 This generator renders the committed phase-agent files from those shared
 inputs.
@@ -29,40 +37,57 @@ from pathlib import Path
 
 PHASES = ("implementer", "reviewer", "archiver")
 
+#: Roles whose only distribution today is OpenCode.
+NATIVE_ROLES = PHASES + (
+    "orchestrator",
+    "change-writer",
+    "review",
+    "integration-auditor",
+    "repo-hygiene",
+    "split-materializer",
+)
+
 PLACEHOLDER = "{{phase_body}}"
 
-# (output path, template path, header style) for every generated file. The
-# Codex plugin copy shares the adapter template so it stays byte-identical.
+# (output path, template path, header style, roles) for every generated file.
+# The Codex plugin copy shares the adapter template so it stays byte-identical,
+# and each spec renders only the roles it has templates for.
 _SPECS = (
     (
-        "adapters/opencode/agents/opsx-{phase}.md",
-        "adapters/opencode/agent-templates/opsx-{phase}.md.tmpl",
+        "adapters/opencode/agents/opsx-{role}.md",
+        "adapters/opencode/agent-templates/opsx-{role}.md.tmpl",
         "yaml",
+        NATIVE_ROLES,
     ),
     (
-        "adapters/claude-code/agents/opsx-{phase}.md",
-        "adapters/claude-code/agent-templates/opsx-{phase}.md.tmpl",
+        "adapters/claude-code/agents/opsx-{role}.md",
+        "adapters/claude-code/agent-templates/opsx-{role}.md.tmpl",
         "yaml",
+        PHASES,
     ),
     (
-        "adapters/codex-cli/agents/opsx-{phase}.toml",
-        "adapters/codex-cli/agent-templates/opsx-{phase}.toml.tmpl",
+        "adapters/codex-cli/agents/opsx-{role}.toml",
+        "adapters/codex-cli/agent-templates/opsx-{role}.toml.tmpl",
         "toml",
+        PHASES,
     ),
     (
-        "adapters/dsh/agents/opsx-{phase}.md",
-        "adapters/dsh/agent-templates/opsx-{phase}.md.tmpl",
+        "adapters/dsh/agents/opsx-{role}.md",
+        "adapters/dsh/agent-templates/opsx-{role}.md.tmpl",
         "html",
+        PHASES,
     ),
     (
-        "adapters/codex-cli/plugin/agents/opsx-{phase}.toml",
-        "adapters/codex-cli/agent-templates/opsx-{phase}.toml.tmpl",
+        "adapters/codex-cli/plugin/agents/opsx-{role}.toml",
+        "adapters/codex-cli/agent-templates/opsx-{role}.toml.tmpl",
         "toml",
+        PHASES,
     ),
     (
-        "plugins/opsx-controller/agents/opsx-{phase}.md",
-        "plugins/opsx-controller/agent-templates/opsx-{phase}.md.tmpl",
+        "plugins/opsx-controller/agents/opsx-{role}.md",
+        "plugins/opsx-controller/agent-templates/opsx-{role}.md.tmpl",
         "yaml",
+        PHASES,
     ),
 )
 
@@ -125,11 +150,11 @@ def _insert_header(content: str, style: str, note: str) -> str:
 def render_outputs(root: Path) -> "OrderedDict[str, str]":
     """Return ``{repo-relative output path: rendered text}`` for every file."""
     outputs: "OrderedDict[str, str]" = OrderedDict()
-    for output_template, template_rel, style in _SPECS:
-        for phase in PHASES:
-            output_rel = output_template.format(phase=phase)
-            template_path = template_rel.format(phase=phase)
-            source_rel = f"core/phase-agents/{phase}.md"
+    for output_template, template_rel, style, roles in _SPECS:
+        for role in roles:
+            output_rel = output_template.format(role=role)
+            template_path = template_rel.format(role=role)
+            source_rel = f"core/phase-agents/{role}.md"
             body = _read_canonical(root / source_rel)
             outputs[output_rel] = _render(root, body, source_rel, template_path, style)
     return outputs

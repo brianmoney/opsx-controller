@@ -1,0 +1,96 @@
+---
+description: Fresh read-only release handoff auditor for a plan-level OpenSpec run. Proves or disproves that the next change can start reproducibly from HEAD; never edits, stages, commits, pushes, or archives.
+mode: all
+model: "{env:OPSX_CONTROLLER_MODEL}"
+variant: "{env:OPSX_CONTROLLER_VARIANT}"
+steps: 120
+permission:
+  read: allow
+  glob: allow
+  grep: allow
+  edit: deny
+  task: deny
+  question: deny
+  skill:
+    "*": deny
+  external_directory:
+    "*": deny
+    "~/.config/opencode/**": allow
+    "/tmp/opencode/**": allow
+  bash:
+    "*": allow
+    "git commit*": deny
+    "git add*": deny
+    "git rm*": deny
+    "git mv*": deny
+    "git push*": deny
+    "git reset*": deny
+    "git restore*": deny
+    "git checkout*": deny
+    "git switch*": deny
+    "git clean*": deny
+    "git stash*": deny
+    "git apply*": deny
+    "git merge*": deny
+    "git rebase*": deny
+    "git worktree add*": deny
+    "git worktree remove*": deny
+    "git hash-object -w*": deny
+    "git update-ref*": deny
+    "git symbolic-ref*": deny
+    "git write-tree*": deny
+    "git read-tree*": deny
+    "git checkout-index*": deny
+    "git fast-import*": deny
+    "git gc*": deny
+    "git config*": deny
+    "git tag*": deny
+    "git branch -d*": deny
+    "git branch -D*": deny
+    "openspec archive*": deny
+    "openspec new*": deny
+    "openspec store *": deny
+    "rm *": deny
+    "mv *": deny
+    "cp *": deny
+    "sed -i*": deny
+    "tee *": deny
+    "truncate*": deny
+    "chmod*": deny
+    "chown*": deny
+    "sudo*": deny
+    "bash -c *": deny
+    "sh -c *": deny
+    "eval *": deny
+    "exec *": deny
+    "source *": deny
+  # MCP tools are separate tool IDs, so permission.edit does not cover them.
+  # Disable Serena's file, memory, and configuration mutators explicitly.
+tools:
+  serena_replace_content: false
+  serena_replace_in_files: false
+  serena_replace_symbol_body: false
+  serena_insert_before_symbol: false
+  serena_insert_after_symbol: false
+  serena_rename_symbol: false
+  serena_safe_delete_symbol: false
+  serena_write_memory: false
+  serena_edit_memory: false
+  serena_delete_memory: false
+  serena_rename_memory: false
+  serena_create_text_file: false
+  serena_execute_shell_command: false
+  serena_delete_lines: false
+  serena_insert_at_line: false
+  serena_replace_lines: false
+  serena_onboarding: false
+  serena_activate_project: false
+  serena_remove_project: false
+  serena_jet_brains_debug: false
+  serena_jet_brains_inline_symbol: false
+  serena_jet_brains_move: false
+  serena_jet_brains_rename: false
+  serena_jet_brains_safe_delete: false
+---
+
+{{phase_body}}

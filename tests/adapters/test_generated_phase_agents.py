@@ -4,6 +4,11 @@ These exercise ``scripts/generate-phase-agents.py`` directly: they render every
 output, byte-compare it against the committed copy, render into a temporary
 directory, assert the templates carry exactly one ``{{phase_body}}``
 placeholder, and assert the per-adapter metadata survives generation.
+
+The surface is twenty-four outputs over nine roles, not six distributions x
+three phases: the five non-OpenCode specs render the three controller-round
+phases and the OpenCode spec renders those three plus the six native roles, so
+the metadata maps keyed to phase names stay scoped to the non-native roles.
 """
 
 from __future__ import annotations
@@ -25,6 +30,17 @@ _GENERATOR = _ROOT / "scripts" / "generate-phase-agents.py"
 
 _PHASES = ("implementer", "reviewer", "archiver")
 
+#: Roles whose only distribution is OpenCode: the three controller-round phases
+#: plus the six native roles. Must match the generator's ``NATIVE_ROLES``.
+_NATIVE_ROLES = _PHASES + (
+    "orchestrator",
+    "change-writer",
+    "review",
+    "integration-auditor",
+    "repo-hygiene",
+    "split-materializer",
+)
+
 _TEMPLATE_DIRS = (
     "adapters/opencode/agent-templates",
     "adapters/claude-code/agent-templates",
@@ -33,9 +49,14 @@ _TEMPLATE_DIRS = (
     "plugins/opsx-controller/agent-templates",
 )
 
-# Generated phase-agents: six distributions x three phases, with no command or
-# skill surface family in the output set.
-_GENERATED_OUTPUT_COUNT = 18
+# Generated phase agents: the five non-OpenCode specs render the three
+# controller-round phases (5 x 3 = 15) and the OpenCode spec renders those three
+# plus the six native roles (1 x 9 = 9), so twenty-four outputs over nine roles.
+_GENERATED_OUTPUT_COUNT = 24
+
+#: Twenty-one templates: five distributions x three phases, plus six OpenCode
+#: native-role templates. The Codex plugin copy reuses the codex-cli template.
+_TEMPLATE_COUNT = 21
 
 _MODEL_TOKENS = {
     "implementer": ("{env:OPSX_IMPLEMENTER_MODEL}", "{env:OPSX_IMPLEMENTER_VARIANT}"),
@@ -62,7 +83,8 @@ class RenderParityTests(unittest.TestCase):
         self.assertEqual(
             len(rendered),
             _GENERATED_OUTPUT_COUNT,
-            "expected 18 generated outputs (18 phase agents)",
+            "expected 24 generated outputs (five distributions x three phases, "
+            "plus the six OpenCode-only native roles)",
         )
         for relative, expected in rendered.items():
             with self.subTest(output=relative):
@@ -149,7 +171,9 @@ class GenerationErrorTests(unittest.TestCase):
             )
         return code, stderr.getvalue()
 
-    def _assert_fails_closed(self, expected_message: str) -> None:
+    def _assert_fails_closed(
+        self, expected_message: str, *, assert_no_partial_write: bool = False
+    ) -> None:
         with self.assertRaises(self.generator.GenerateError) as caught:
             self.generator.render_outputs(self.root)
         self.assertEqual(str(caught.exception), expected_message)
@@ -157,6 +181,15 @@ class GenerationErrorTests(unittest.TestCase):
         code, stderr = self._run_main()
         self.assertEqual(code, 1)
         self.assertEqual(stderr, f"error: {expected_message}\n")
+
+        if assert_no_partial_write:
+            # main() renders the whole set before writing any file, so a failed
+            # run leaves no rendered output behind.
+            out_dir = self.root / "_out"
+            self.assertEqual(
+                [p for p in out_dir.rglob("*") if p.is_file()] if out_dir.exists() else [],
+                [],
+            )
 
     def test_missing_canonical_body_fails_closed(self) -> None:
         missing = self.root / "core" / "phase-agents" / "reviewer.md"
@@ -188,6 +221,25 @@ class GenerationErrorTests(unittest.TestCase):
                     f"placeholder, found {count}"
                 )
 
+    def test_empty_canonical_body_fails_closed(self) -> None:
+        """E2: a body file that exists but carries no text."""
+        empty = self.root / "core" / "phase-agents" / "reviewer.md"
+        empty.write_text("\n", encoding="utf-8")
+        self._assert_fails_closed(
+            f"empty canonical body: {empty}", assert_no_partial_write=True
+        )
+
+    def test_unknown_header_style_fails_closed(self) -> None:
+        """E5: a ``_SPECS`` entry names a style ``_insert_header`` does not know."""
+        original = self.generator._SPECS
+        self.generator._SPECS = tuple(
+            (output, template, "bogus", roles) for output, template, _style, roles in original
+        )
+        self.addCleanup(setattr, self.generator, "_SPECS", original)
+        self._assert_fails_closed(
+            "unknown header style: bogus", assert_no_partial_write=True
+        )
+
 
 class TemplateShapeTests(unittest.TestCase):
     def test_every_template_has_exactly_one_placeholder(self) -> None:
@@ -196,9 +248,10 @@ class TemplateShapeTests(unittest.TestCase):
             templates.extend(sorted((_ROOT / template_dir).glob("*.tmpl")))
         self.assertEqual(
             len(templates),
-            15,
-            "expected 15 templates (five distributions x three phases); the "
-            "Codex plugin copy reuses the codex-cli template",
+            _TEMPLATE_COUNT,
+            "expected 21 templates (five distributions x three phases, plus six "
+            "OpenCode native-role templates); the Codex plugin copy reuses the "
+            "codex-cli template",
         )
         for template in templates:
             with self.subTest(template=str(template.relative_to(_ROOT))):
@@ -218,35 +271,36 @@ class TemplateShapeTests(unittest.TestCase):
             "OpenCode",
             "Codex",
         )
-        for phase in _PHASES:
-            text = (_ROOT / "core" / "phase-agents" / f"{phase}.md").read_text(
+        for role in _NATIVE_ROLES:
+            text = (_ROOT / "core" / "phase-agents" / f"{role}.md").read_text(
                 encoding="utf-8"
             )
             for token in forbidden:
-                with self.subTest(phase=phase, token=token):
+                with self.subTest(role=role, token=token):
                     self.assertNotIn(
                         token,
                         text,
-                        f"client-specific {token!r} leaked into {phase} canonical body",
+                        f"client-specific {token!r} leaked into {role} canonical body",
                     )
 
 
 class MetadataPreservationTests(unittest.TestCase):
+    """The client metadata survives generation, keyed to the roles each renders."""
+
+    def setUp(self) -> None:
+        self.generator = _load_generator()
+
     def test_generated_header_present_in_first_lines(self) -> None:
-        for phase in _PHASES:
-            for relative in (
-                f"adapters/opencode/agents/opsx-{phase}.md",
-                f"adapters/claude-code/agents/opsx-{phase}.md",
-                f"adapters/codex-cli/agents/opsx-{phase}.toml",
-                f"adapters/dsh/agents/opsx-{phase}.md",
-                f"adapters/codex-cli/plugin/agents/opsx-{phase}.toml",
-                f"plugins/opsx-controller/agents/opsx-{phase}.md",
-            ):
-                with self.subTest(output=relative):
-                    head = (_ROOT / relative).read_text(encoding="utf-8").splitlines()[:3]
-                    joined = "\n".join(head)
-                    self.assertIn("generate-phase-agents.py", joined)
-                    self.assertIn(f"core/phase-agents/{phase}.md", joined)
+        # Driven by the generator's own rendered keys, so every one of the 24
+        # outputs is covered instead of a hand-kept list of 18.
+        for relative in self.generator.render_outputs(_ROOT):
+            role = Path(relative).name
+            role = role[len("opsx-") :].rsplit(".", 1)[0]
+            with self.subTest(output=relative):
+                head = (_ROOT / relative).read_text(encoding="utf-8").splitlines()[:3]
+                joined = "\n".join(head)
+                self.assertIn("generate-phase-agents.py", joined)
+                self.assertIn(f"core/phase-agents/{role}.md", joined)
 
     def test_opencode_env_tokens_survive(self) -> None:
         for phase, tokens in _MODEL_TOKENS.items():

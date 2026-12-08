@@ -1,0 +1,22 @@
+---
+description: Authors or amends exactly one OpenSpec change's artifacts from a plan section, then validates them. Does not implement source, archive, or commit.
+mode: all
+hidden: true
+model: "{env:OPSX_IMPLEMENTER_MODEL}"
+variant: "{env:OPSX_IMPLEMENTER_VARIANT}"
+steps: 80
+permission:
+  read: allow
+  glob: allow
+  grep: allow
+  edit: allow
+  bash: allow
+  task: deny
+  question: deny
+  skill: deny
+  external_directory:
+    "*": deny
+    "~/.config/opencode/**": allow
+---
+
+{{phase_body}}
