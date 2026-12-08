@@ -39,6 +39,8 @@ install_skills() {
   mkdir -p "$dest_root"
   # Remove stale opsx-drive skill directory from previous installations
   rm -rf "$dest_root/opsx-drive"
+  # Remove the retired per-change conductor skill from previous installations
+  rm -rf "$dest_root/opsx-ship"
   local skill_dir skill_name
   for skill_dir in "$SCRIPT_DIR/skills"/*; do
     [[ -d "$skill_dir" ]] || continue
@@ -182,6 +184,8 @@ install_plugin() {
   local plugin_dir="$SCRIPT_DIR/plugin"
   # Remove stale opsx-drive before regenerating the bundle
   rm -rf "$plugin_dir/skills/opsx-drive"
+  # Remove the retired per-change conductor bundle copy before regenerating
+  rm -rf "$plugin_dir/skills/opsx-ship"
   mkdir -p "$plugin_dir/agents"
   mkdir -p "$plugin_dir/skills"
   mkdir -p "$plugin_dir/.codex-plugin"

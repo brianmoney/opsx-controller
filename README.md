@@ -222,12 +222,14 @@ already-authored change, skip the plan manifest entirely with
 
 | Surface | Use it for |
 |---|---|
-| `/opsx-ship <change-id>` | Interactive, model-orchestrated path for one already-authored change: author any missing required artifacts, implement, verify, review, then archive — in one invocation, with every unit of work delegated to a sub-agent. Accepts an optional inline `STEPS:` block as the authoritative order; otherwise it uses the change's `tasks.md` order, and an optional `RETRIES: <n>` override for its in-memory retry budget (default `3`, max `10`). It discovers one OpenSpec store id and threads `--store` through the whole lifecycle. The conductor has no edit or shell capability and cannot inline-mutate; known MCP mutation tools are disabled as defense-in-depth, exposed MCP write tools never block a run, read-only MCP tools stay available, and even read-only shell inspection is delegated. Operational on the OpenCode and Claude Code adapters; the Codex CLI adapter ships the skill but it fails closed as unsupported, because Codex cannot dispatch a separately writable sub-agent beneath a read-only conductor. This is a separate legacy conductor contract, not the approved standalone path for one already-authored change (see below). |
 | `opsx-run <change-id>` | Deterministic single-change controller entrypoint (OpenCode-pinned): drives one change through the durable implement → review → archive loop with its own `max_rounds` budget, fail-closed gates, and persisted state. |
 | `opsx-plan` | Deterministic plan-level entrypoint: sequences a compiled plan's whole dependency graph. |
 
-`/opsx-ship` owns no durable state, phase machine, or plan manifest and does not
-change `opsx-plan` or `opsx-run`; those remain the controller entrypoints.
+For one already-authored change with no compiled manifest, select the
+`opsx-orchestrator` agent with `START_CHANGE: <change-id>` — or `CHANGE:
+<change-id>` with no `PLAN`. Per-change propose, apply, archive, and verify work
+belongs to the upstream OpenSpec commands and skills, and no controller-owned
+per-change conductor exists.
 
 For a model-orchestrated **plan-level** path, select the `opsx-orchestrator`
 agent on OpenCode. It reads a markdown plan directly and drives each change in
@@ -303,8 +305,6 @@ stops before dispatch and any other slug fails closed — and defaults to the `p
 tier with an optional explicit tier that never lowers a mandatory gate. It does
 not need `opsx-plan compile`.
 `opsx-run` remains the deterministic single-change controller entrypoint.
-`/opsx-ship` is a separate legacy conductor contract and is not the approved
-standalone path.
 
 ### Handoff: archiver record at poc/phase, audit at release
 

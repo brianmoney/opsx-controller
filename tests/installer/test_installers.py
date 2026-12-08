@@ -36,6 +36,17 @@ _DSH_INSTALLER = _REPO / "adapters" / "dsh" / "install.sh"
 _UNIVERSAL_INSTALLER = _REPO / "install.sh"
 
 
+def _bundle_snapshot(plugin_dir: Path) -> dict[str, str]:
+    """Return ``{relative path: sha256}`` for every file under *plugin_dir*."""
+    if not plugin_dir.is_dir():
+        return {}
+    return {
+        str(path.relative_to(plugin_dir)): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(plugin_dir.rglob("*"))
+        if path.is_file()
+    }
+
+
 def _model_env() -> dict[str, str]:
     """Return env vars that let `load_model_env` succeed for every adapter."""
     return {
@@ -2667,10 +2678,12 @@ class UniversalProjectInstallTests(unittest.TestCase):
         self.assertNotIn("[install] claude-code", output)
 
 
-class ShipSurfaceInstallerTests(unittest.TestCase):
-    """Every supported client installs the new ``/opsx-ship`` surface.
+class HandoffGateAgentInstallerTests(unittest.TestCase):
+    """The Phase Transition Gate agents install and carry their conduct.
 
-    Each test uses a temp HOME so the real environment is untouched.
+    The integration auditor and repo hygiene agents are the handoff gate's
+    agents; they are asserted here independently of any retired conductor
+    surface. Each test uses a temp HOME so the real environment is untouched.
     """
 
     def setUp(self) -> None:
@@ -2679,20 +2692,6 @@ class ShipSurfaceInstallerTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.home.cleanup()
-
-    def test_opencode_global_installs_ship_command_and_agent(self) -> None:
-        _run_installer(_OPENCODE_INSTALLER, Path(self.home.name), self.env)
-        config = Path(self.home.name) / ".config" / "opencode"
-        command = config / "commands" / "opsx-ship.md"
-        agent = config / "agents" / "opsx-ship.md"
-        self.assertTrue(command.is_file(), f"ship command missing at {command}")
-        self.assertTrue(agent.is_file(), f"ship conductor agent missing at {agent}")
-        self.assertIn("agent: opsx-ship", command.read_text(encoding="utf-8"))
-        agent_text = agent.read_text(encoding="utf-8")
-        self.assertIn("edit: deny", agent_text)
-        self.assertIn("bash: deny", agent_text)
-        self.assertIn("task: allow", agent_text)
-        self.assertNotIn("bash: allow", agent_text)
 
     def test_opencode_global_installs_handoff_gate_agents(self) -> None:
         """The Phase Transition Gate agents must install with resolved models."""
@@ -2716,53 +2715,231 @@ class ShipSurfaceInstallerTests(unittest.TestCase):
         self.assertIn("Do not invent scope", hygiene_text)
         self.assertNotIn("{env:", hygiene_text, "unsubstituted placeholder in hygiene")
 
-    def test_claude_global_installs_ship_skill(self) -> None:
-        _run_installer(_CLAUDE_INSTALLER, Path(self.home.name), self.env)
-        skill = (
-            Path(self.home.name) / ".claude" / "skills" / "opsx-ship" / "SKILL.md"
-        )
-        self.assertTrue(skill.is_file(), f"ship skill missing at {skill}")
-        text = skill.read_text(encoding="utf-8")
-        allowed_line = next(
-            line for line in text.splitlines() if "allowed-tools:" in line
-        )
-        allowed = {
-            entry.strip()
-            for entry in allowed_line.split("allowed-tools:", 1)[1].split(",")
-        }
-        self.assertIn("Task", allowed)
-        for tool in ("Edit", "Write", "MultiEdit"):
-            self.assertNotIn(tool, allowed)
-        self.assertNotIn("Bash", allowed)
-        self.assertNotIn("Bash", text)
 
-    def test_codex_global_installs_ship_skill(self) -> None:
-        _run_installer(_CODEX_INSTALLER, Path(self.home.name), self.env)
-        skill = (
-            Path(self.home.name) / ".agents" / "skills" / "opsx-ship" / "SKILL.md"
-        )
-        self.assertTrue(skill.is_file(), f"ship skill missing at {skill}")
-        text = skill.read_text(encoding="utf-8")
-        self.assertIn("unsupported on Codex CLI", text)
-        self.assertNotIn("agents.max_depth", text)
-        self.assertNotIn("opsx-ship-profile", text)
+    def test_opencode_global_installs_no_ship_artifact(self) -> None:
+        """A global install deploys no retired ``/opsx-ship`` command or agent."""
+        _run_installer(_OPENCODE_INSTALLER, Path(self.home.name), self.env)
+        config = Path(self.home.name) / ".config" / "opencode"
+        self.assertFalse((config / "commands" / "opsx-ship.md").exists())
+        self.assertFalse((config / "agents" / "opsx-ship.md").exists())
+        remaining = [
+            path
+            for path in config.rglob("*opsx-ship*")
+            if path.name == "opsx-ship" or path.name.startswith("opsx-ship.")
+        ]
+        self.assertEqual(remaining, [], "no opsx-ship file may remain under the client config root")
 
-    def test_codex_plugin_bundle_includes_ship_skill(self) -> None:
-        subprocess.run(
-            ["bash", str(_CODEX_INSTALLER), "--plugin"],
-            cwd=_REPO,
-            env={**os.environ, **self.env},
-            check=True,
-            capture_output=True,
-            text=True,
+    def test_opencode_reinstall_removes_stale_ship_command_and_agent(self) -> None:
+        """A reinstall removes a previously installed ship command and agent."""
+        home = Path(self.home.name)
+        config = home / ".config" / "opencode"
+        for directory in (config / "commands", config / "agents"):
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "opsx-ship.md").write_text("stale ship surface\n", encoding="utf-8")
+
+        _run_installer(_OPENCODE_INSTALLER, home, self.env)
+
+        self.assertFalse((config / "commands" / "opsx-ship.md").exists())
+        self.assertFalse((config / "agents" / "opsx-ship.md").exists())
+        remaining = [
+            path
+            for path in config.rglob("*opsx-ship*")
+            if path.name == "opsx-ship" or path.name.startswith("opsx-ship.")
+        ]
+        self.assertEqual(remaining, [], "no opsx-ship file may remain under the client config root")
+
+    def test_claude_reinstall_removes_stale_ship_skill(self) -> None:
+        """A reinstall removes a previously installed Claude Code ship skill."""
+        home = Path(self.home.name)
+        skill_dir = home / ".claude" / "skills" / "opsx-ship"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text("stale ship skill\n", encoding="utf-8")
+
+        _run_installer(_CLAUDE_INSTALLER, home, self.env)
+
+        self.assertFalse(skill_dir.exists(), "stale opsx-ship skill must be removed")
+        self.assertTrue(
+            (home / ".claude" / "skills" / "opsx-plan" / "SKILL.md").is_file(),
+            "supported opsx-plan skill must survive",
         )
-        plugin_dir = _CODEX_INSTALLER.parent / "plugin"
-        bundled = plugin_dir / "skills" / "opsx-ship" / "SKILL.md"
-        self.assertTrue(bundled.is_file(), f"plugin ship skill missing at {bundled}")
+
+    def test_codex_reinstall_removes_stale_ship_skill(self) -> None:
+        """A reinstall removes a previously installed Codex CLI ship skill."""
+        home = Path(self.home.name)
+        skill_dir = home / ".agents" / "skills" / "opsx-ship"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text("stale ship skill\n", encoding="utf-8")
+
+        _run_installer(_CODEX_INSTALLER, home, self.env)
+
+        self.assertFalse(skill_dir.exists(), "stale opsx-ship skill must be removed")
+
+    def test_opencode_project_reinstall_removes_stale_ship_command_and_agent(self) -> None:
+        """A project-mode install removes stale ship assets from the project tree.
+
+        The delta spec requires the removal for every supported installer run
+        *globally or into a project*. ``install_project`` reaches the cleanup
+        through the same ``install_commands`` / ``install_agents`` helpers as
+        ``install_global``; this pins that routing so a regression that moved the
+        cleanup into ``install_global`` alone cannot pass.
+        """
+        with tempfile.TemporaryDirectory() as project:
+            root = Path(project)
+            config = root / ".opencode"
+            for directory in (config / "commands", config / "agents"):
+                directory.mkdir(parents=True, exist_ok=True)
+                (directory / "opsx-ship.md").write_text(
+                    "stale ship surface\n", encoding="utf-8"
+                )
+
+            _run_installer_project(
+                _OPENCODE_INSTALLER, root, Path(self.home.name), self.env
+            )
+
+            self.assertFalse(
+                (config / "commands" / "opsx-ship.md").exists(),
+                "stale opsx-ship command must be removed from the project tree",
+            )
+            self.assertFalse(
+                (config / "agents" / "opsx-ship.md").exists(),
+                "stale opsx-ship agent must be removed from the project tree",
+            )
+            remaining = [
+                path
+                for path in config.rglob("*opsx-ship*")
+                if path.name == "opsx-ship" or path.name.startswith("opsx-ship.")
+            ]
+            self.assertEqual(
+                remaining, [], "no opsx-ship file may remain under the project config root"
+            )
+
+            # Removal must not break the supported project surfaces.
+            self.assertTrue(
+                (config / "commands" / "opsx-plan.md").is_file(),
+                "project opsx-plan command must still be installed",
+            )
+            self.assertTrue(
+                (config / "agents" / "opsx-implementer.md").is_file(),
+                "project facilitator agent must still be installed",
+            )
+            self.assertTrue(
+                (config / "opsx-controller" / "plan-authoring.md").is_file(),
+                "project plan-authoring reference must still be installed",
+            )
+
+    def test_claude_project_reinstall_removes_stale_ship_skill(self) -> None:
+        """A project-mode Claude Code install removes a stale ship skill."""
+        with tempfile.TemporaryDirectory() as project:
+            root = Path(project)
+            skill_dir = root / ".claude" / "skills" / "opsx-ship"
+            skill_dir.mkdir(parents=True)
+            (skill_dir / "SKILL.md").write_text("stale ship skill\n", encoding="utf-8")
+
+            _run_installer_project(
+                _CLAUDE_INSTALLER, root, Path(self.home.name), self.env
+            )
+
+            self.assertFalse(
+                skill_dir.exists(),
+                "stale opsx-ship skill must be removed from the project tree",
+            )
+            self.assertTrue(
+                (root / ".claude" / "skills" / "opsx-plan" / "SKILL.md").is_file(),
+                "supported opsx-plan project skill must survive",
+            )
+            self.assertTrue(
+                (root / ".claude" / "opsx-controller" / "plan-authoring.md").is_file(),
+                "project plan-authoring reference must still be installed",
+            )
+
+    def test_codex_project_reinstall_removes_stale_ship_skill(self) -> None:
+        """A project-mode Codex CLI install removes a stale ship skill.
+
+        No ``--plugin`` variant exists here: ``install_project`` never calls
+        ``install_plugin``, so a project install has no bundle regeneration to
+        exercise.
+        """
+        with tempfile.TemporaryDirectory() as project:
+            root = Path(project)
+            skill_dir = root / ".agents" / "skills" / "opsx-ship"
+            skill_dir.mkdir(parents=True)
+            (skill_dir / "SKILL.md").write_text("stale ship skill\n", encoding="utf-8")
+
+            _run_installer_project(
+                _CODEX_INSTALLER, root, Path(self.home.name), self.env
+            )
+
+            self.assertFalse(
+                skill_dir.exists(),
+                "stale opsx-ship skill must be removed from the project tree",
+            )
+            self.assertTrue(
+                (root / ".agents" / "skills" / "opsx-plan" / "SKILL.md").is_file(),
+                "supported opsx-plan project skill must survive",
+            )
+            self.assertTrue(
+                (root / ".codex" / "opsx-controller" / "plan-authoring.md").is_file(),
+                "project plan-authoring reference must still be installed",
+            )
+
+    def test_codex_plugin_regeneration_removes_stale_ship_skill(self) -> None:
+        """A seeded bundle ship skill must not survive ``--plugin`` regeneration.
+
+        The installer is run against a throwaway copy of the adapter tree, so the
+        repository's own ``plugin/skills`` is never written by this test.
+        """
+        real_bundle = _CODEX_INSTALLER.parent / "plugin"
+        real_before = _bundle_snapshot(real_bundle)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            adapter = root / "adapters" / "codex-cli"
+            shutil.copytree(
+                _CODEX_INSTALLER.parent,
+                adapter,
+                ignore=shutil.ignore_patterns("plugin"),
+            )
+            (root / "lib").mkdir()
+            shutil.copy2(_REPO / "lib" / "install-common.sh", root / "lib" / "install-common.sh")
+            shutil.copytree(_REPO / "skills", root / "skills")
+            shutil.copytree(_REPO / "core", root / "core", dirs_exist_ok=True)
+
+            (adapter / "plugin" / "skills" / "opsx-ship").mkdir(parents=True)
+            (adapter / "plugin" / "skills" / "opsx-ship" / "SKILL.md").write_text(
+                "seeded stale bundle skill\n", encoding="utf-8"
+            )
+
+            subprocess.run(
+                ["bash", str(adapter / "install.sh"), "--plugin"],
+                cwd=_REPO,
+                env={**os.environ, **self.env},
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertFalse(
+                (adapter / "plugin" / "skills" / "opsx-ship").exists(),
+                "regeneration must remove a stale bundled ship skill",
+            )
+            expected = {
+                path.name for path in (adapter / "skills").iterdir() if path.is_dir()
+            } | {path.name for path in (root / "skills").iterdir() if path.is_dir()}
+            actual = {
+                path.name
+                for path in (adapter / "plugin" / "skills").iterdir()
+                if path.is_dir()
+            }
+            self.assertEqual(actual, expected, "bundle skill set must equal the union of sources")
+
+        self.assertFalse(
+            (_CODEX_INSTALLER.parent / "plugin" / "skills" / "opsx-ship").exists(),
+            "the test must not create a ship skill in the repository bundle",
+        )
         self.assertEqual(
-            bundled.read_bytes(),
-            (_CODEX_INSTALLER.parent / "skills" / "opsx-ship" / "SKILL.md").read_bytes(),
-            "plugin bundle ship skill must match the adapter skill",
+            _bundle_snapshot(real_bundle),
+            real_before,
+            "--plugin must be exercised on the copy, never on the repository bundle",
         )
 
 

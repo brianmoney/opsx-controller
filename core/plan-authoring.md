@@ -433,8 +433,8 @@ resolves one already-authored change by slug and drives it with no compiled
 manifest and no mandatory split. No compile step is required for that mode, and
 `opsx-run` is not the answer for standalone model-level work: it is the
 deterministic single-change controller entrypoint, not the model-level
-standalone route. `/opsx-ship` is a separate legacy conductor contract, not the
-approved standalone path and not a required retry loop for this mode.
+standalone route. There is no per-change conductor command, so no standalone
+form is routed to one.
 
 ## Current OpenSpec Facts
 

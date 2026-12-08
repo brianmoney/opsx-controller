@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
-"""Generate every distributed phase-agent and command-surface file.
+"""Generate every distributed phase-agent file.
 
-Two canonical source families feed this generator:
+One canonical source family feeds this generator:
 
 * The implementer, reviewer, and archiver instruction bodies are authored once
   under ``core/phase-agents/``. Each distribution keeps a thin template under
   ``<distribution>/agent-templates/`` that carries only client-specific
   metadata and steps and a single ``{{phase_body}}`` placeholder.
-* The ``/opsx-ship`` command body is authored once at
-  ``core/commands/opsx-ship.md``. Each supported surface keeps a thin template
-  under ``<distribution>/command-templates/`` that carries only client-specific
-  frontmatter/preamble and the same single ``{{phase_body}}`` placeholder.
 
-This generator renders both families of committed files from those shared
+This generator renders the committed phase-agent files from those shared
 inputs.
 
 Every generated output starts with a header naming this generator and the
@@ -34,8 +30,6 @@ from pathlib import Path
 PHASES = ("implementer", "reviewer", "archiver")
 
 PLACEHOLDER = "{{phase_body}}"
-
-COMMAND_BODY = "core/commands/opsx-ship.md"
 
 # (output path, template path, header style) for every generated file. The
 # Codex plugin copy shares the adapter template so it stays byte-identical.
@@ -68,34 +62,6 @@ _SPECS = (
     (
         "plugins/opsx-controller/agents/opsx-{phase}.md",
         "plugins/opsx-controller/agent-templates/opsx-{phase}.md.tmpl",
-        "yaml",
-    ),
-)
-
-# (output path, template path, header style) for the command-surface family.
-# The canonical body is core/commands/opsx-ship.md; each surface template
-# carries only its client-specific frontmatter/preamble and one placeholder.
-# The Codex plugin bundle copy is produced by the Codex installer's --plugin
-# regeneration from adapters/codex-cli/skills/, so it is not a generator output.
-_COMMAND_SPECS = (
-    (
-        "adapters/opencode/commands/opsx-ship.md",
-        "adapters/opencode/command-templates/opsx-ship.md.tmpl",
-        "yaml",
-    ),
-    (
-        "adapters/claude-code/skills/opsx-ship/SKILL.md",
-        "adapters/claude-code/command-templates/opsx-ship.md.tmpl",
-        "yaml",
-    ),
-    (
-        "adapters/codex-cli/skills/opsx-ship/SKILL.md",
-        "adapters/codex-cli/command-templates/opsx-ship.md.tmpl",
-        "yaml",
-    ),
-    (
-        "plugins/opsx-controller/skills/opsx-ship/SKILL.md",
-        "plugins/opsx-controller/command-templates/opsx-ship.md.tmpl",
         "yaml",
     ),
 )
@@ -166,9 +132,6 @@ def render_outputs(root: Path) -> "OrderedDict[str, str]":
             source_rel = f"core/phase-agents/{phase}.md"
             body = _read_canonical(root / source_rel)
             outputs[output_rel] = _render(root, body, source_rel, template_path, style)
-    for output_rel, template_rel, style in _COMMAND_SPECS:
-        body = _read_canonical(root / COMMAND_BODY)
-        outputs[output_rel] = _render(root, body, COMMAND_BODY, template_rel, style)
     return outputs
 
 

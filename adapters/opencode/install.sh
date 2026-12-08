@@ -55,7 +55,7 @@ install_commands() {
   mkdir -p "$dest_dir"
   # Remove stale legacy command files from previous installations
   local legacy cmd
-  for legacy in opsx-author.md opsx-archive-no-prompt.md opsx-verify-auto.md opsx-review.md opsx-drive.md; do
+  for legacy in opsx-author.md opsx-archive-no-prompt.md opsx-verify-auto.md opsx-review.md opsx-drive.md opsx-ship.md; do
     rm -f "$dest_dir/$legacy"
   done
   local file
@@ -69,6 +69,8 @@ install_agents() {
   mkdir -p "$dest_dir"
   # Remove stale nested controller agent from previous installations
   rm -f "$dest_dir/opsx-controller.md"
+  # Remove the retired per-change conductor agent from previous installations
+  rm -f "$dest_dir/opsx-ship.md"
 
   # The four supervised agent definitions are optional-role artifacts: they
   # carry OPSX_<SUPERVISED_ROLE>_{MODEL,VARIANT} placeholders, so they are

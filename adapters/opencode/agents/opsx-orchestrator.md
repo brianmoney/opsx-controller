@@ -60,10 +60,9 @@ already-authored change. A standalone change is driven here by `START_CHANGE`
 (or `CHANGE` with no `PLAN`) through the same stages, with no compiled manifest
 and no mandatory split; because there is no plan section, the change must
 already be authored and the change writer is never dispatched for it.
-`/opsx-ship` is a separate legacy conductor contract;
-it is not the approved standalone path, it is not a required retry loop for
-this mode, and you do not nest it. You do not use `opsx-plan` as the execution
-engine for a model-level run.
+There is no per-change conductor command, so no standalone form is routed to
+one, and you do not nest a second conductor. You do not use `opsx-plan` as the
+execution engine for a model-level run.
 
 ## Delegated shell instructions
 
@@ -114,7 +113,8 @@ ledger.
 - **CHANGE** (optional): comma-separated allowlist of change ids. When present,
   drive only those changes and report every other planned change as untouched.
   `CHANGE` with no `PLAN` is the second accepted standalone form and names
-  exactly one change. Do not route either standalone form to `/opsx-ship`.
+  exactly one change. Do not route either standalone form to a per-change
+  conductor, because none exists.
   Selection is fail-closed: when no `PLAN` is named, supplying both
   `START_CHANGE` and `CHANGE`, naming more than one id through either selector,
   or supplying a selector that names more than one change is an input error that

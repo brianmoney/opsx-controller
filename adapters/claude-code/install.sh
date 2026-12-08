@@ -43,6 +43,8 @@ install_skills() {
   mkdir -p "$dest_root"
   # Remove stale opsx-drive skill directory from previous installations
   rm -rf "$dest_root/opsx-drive"
+  # Remove the retired per-change conductor skill from previous installations
+  rm -rf "$dest_root/opsx-ship"
   local skill_dir skill_name
   for skill_dir in "$ROOT_DIR"/adapters/claude-code/skills/*; do
     [[ -d "$skill_dir" ]] || continue

@@ -217,9 +217,8 @@ drives one already-authored change by slug with no compiled manifest and no
 mandatory split, honors the resolved human-gate set, and defaults the acceptance
 tier to `poc` with an optional explicit tier that never lowers a mandatory gate.
 `opsx-run` remains the deterministic single-change controller entrypoint, not
-the model-level standalone route. `/opsx-ship` is a separate legacy conductor
-contract; it is not the approved standalone path and is never a required retry
-loop for this mode.
+the model-level standalone route. There is no per-change conductor command, so
+no standalone form is routed to one.
 
 ### Fix while narrowing, review, and evidence
 

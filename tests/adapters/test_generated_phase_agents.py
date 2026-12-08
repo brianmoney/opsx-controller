@@ -9,6 +9,8 @@ placeholder, and assert the per-adapter metadata survives generation.
 from __future__ import annotations
 
 import importlib.util
+import contextlib
+import io
 import shutil
 import subprocess
 import sys
@@ -31,16 +33,9 @@ _TEMPLATE_DIRS = (
     "plugins/opsx-controller/agent-templates",
 )
 
-_COMMAND_TEMPLATE_DIRS = (
-    "adapters/opencode/command-templates",
-    "adapters/claude-code/command-templates",
-    "adapters/codex-cli/command-templates",
-    "plugins/opsx-controller/command-templates",
-)
-
-# Generated phase-agents (six distributions x three phases) plus the four
-# command surfaces rendered from core/commands/opsx-ship.md.
-_GENERATED_OUTPUT_COUNT = 22
+# Generated phase-agents: six distributions x three phases, with no command or
+# skill surface family in the output set.
+_GENERATED_OUTPUT_COUNT = 18
 
 _MODEL_TOKENS = {
     "implementer": ("{env:OPSX_IMPLEMENTER_MODEL}", "{env:OPSX_IMPLEMENTER_VARIANT}"),
@@ -67,7 +62,7 @@ class RenderParityTests(unittest.TestCase):
         self.assertEqual(
             len(rendered),
             _GENERATED_OUTPUT_COUNT,
-            "expected 22 generated outputs (18 phase agents + 4 command surfaces)",
+            "expected 18 generated outputs (18 phase agents)",
         )
         for relative, expected in rendered.items():
             with self.subTest(output=relative):
@@ -104,8 +99,7 @@ class RenderParityTests(unittest.TestCase):
             root = Path(tmp)
             # Build a minimal tree the checker can re-render from.
             shutil.copytree(_ROOT / "core" / "phase-agents", root / "core" / "phase-agents")
-            shutil.copytree(_ROOT / "core" / "commands", root / "core" / "commands")
-            for template_dir in _TEMPLATE_DIRS + _COMMAND_TEMPLATE_DIRS:
+            for template_dir in _TEMPLATE_DIRS:
                 shutil.copytree(_ROOT / template_dir, root / template_dir)
             rendered = self.generator.render_outputs(_ROOT)
             for relative in rendered:
@@ -124,6 +118,75 @@ class RenderParityTests(unittest.TestCase):
                 self.generator.check_outputs(root),
                 ["adapters/opencode/agents/opsx-implementer.md"],
             )
+
+
+class GenerationErrorTests(unittest.TestCase):
+    """The generator fails closed on a broken canonical body or template.
+
+    Each test builds a throwaway root holding the generator's whole input —
+    ``core/phase-agents/`` plus the five ``agent-templates/`` directories —
+    breaks exactly one input, and asserts both the in-process ``GenerateError``
+    message and the ``main()`` exit code with the message captured from stderr.
+    """
+
+    def setUp(self) -> None:
+        self.generator = _load_generator()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+        shutil.copytree(
+            _ROOT / "core" / "phase-agents", self.root / "core" / "phase-agents"
+        )
+        for template_dir in _TEMPLATE_DIRS:
+            shutil.copytree(_ROOT / template_dir, self.root / template_dir)
+
+    def _run_main(self) -> tuple[int, str]:
+        out_dir = self.root / "_out"
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = self.generator.main(
+                ["--root", str(self.root), "--output-root", str(out_dir)]
+            )
+        return code, stderr.getvalue()
+
+    def _assert_fails_closed(self, expected_message: str) -> None:
+        with self.assertRaises(self.generator.GenerateError) as caught:
+            self.generator.render_outputs(self.root)
+        self.assertEqual(str(caught.exception), expected_message)
+
+        code, stderr = self._run_main()
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, f"error: {expected_message}\n")
+
+    def test_missing_canonical_body_fails_closed(self) -> None:
+        missing = self.root / "core" / "phase-agents" / "reviewer.md"
+        missing.unlink()
+        self._assert_fails_closed(f"missing canonical body: {missing}")
+
+    def test_missing_template_fails_closed(self) -> None:
+        missing = (
+            self.root / "adapters" / "dsh" / "agent-templates" / "opsx-archiver.md.tmpl"
+        )
+        missing.unlink()
+        self._assert_fails_closed(f"missing template: {missing}")
+
+    def test_placeholder_count_mismatch_fails_closed(self) -> None:
+        template = (
+            self.root
+            / "adapters"
+            / "dsh"
+            / "agent-templates"
+            / "opsx-implementer.md.tmpl"
+        )
+        body = template.read_text(encoding="utf-8").replace("{{phase_body}}", "")
+
+        for count, text in ((0, body), (2, body + "\n{{phase_body}}\n{{phase_body}}\n")):
+            with self.subTest(placeholder_count=count):
+                template.write_text(text, encoding="utf-8")
+                self._assert_fails_closed(
+                    f"{template} must contain exactly one {{{{phase_body}}}} "
+                    f"placeholder, found {count}"
+                )
 
 
 class TemplateShapeTests(unittest.TestCase):
