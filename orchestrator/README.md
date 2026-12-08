@@ -301,14 +301,15 @@ A change is marked `done` only when all of the following agree:
 
 Whether an `archive(<id>):` commit is *also* required depends on the repo:
 
-- **`openspec/changes/archive/` is tracked** (the default OpenSpec layout): the
-  commit is required evidence. A missing or unreachable commit fails the change,
-  because it means the archive was never durably recorded.
-- **`openspec/changes/archive/` is gitignored** (as in this repo): the archiver
-  has nothing to stage, so no commit is produced. The commit degrades to a
-  corroborating signal — logged as a note when present, never blocking when
-  absent — and the on-disk dated directory plus the change directory's removal
-  are the load-bearing evidence.
+- **`openspec/changes/archive/` is tracked** (the default OpenSpec layout, and
+  the case in this repository): the commit is required evidence. A missing or
+  unreachable commit fails the change, because it means the archive was never
+  durably recorded.
+- **`openspec/changes/archive/` is gitignored** (a non-default repository
+  arrangement): the archiver has nothing to stage, so no commit is produced. The
+  commit degrades to a corroborating signal — logged as a note when present,
+  never blocking when absent — and the on-disk dated directory plus the change
+  directory's removal are the load-bearing evidence.
 
 The orchestrator decides which case applies by asking git whether the path is
 covered by an ignore rule, independent of what happens to be tracked today.

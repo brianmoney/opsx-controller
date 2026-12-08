@@ -371,6 +371,31 @@ change starts only after the operator grants new authority to commit and a fresh
 handoff verification passes. Post-archive work must not silently rewrite accepted
 or prior source.
 
+## Archived change history is tracked
+
+`openspec/changes/archive/` is **tracked** in this repository and SHALL NOT be
+re-ignored. Archived change directories are the durable record of what changed,
+why a requirement was removed, and what the migration path was —
+`openspec/specs/` keeps only the post-change requirements, so that text exists
+nowhere else and a fresh clone cannot recover a record that was never committed.
+Every newly archived dated directory is staged and committed with its
+`archive(<change>):` commit, and that commit is required evidence of completion.
+
+The run-state ignores are `.opsx-run/` (per-run controller state) and
+`.opsx-plan/` (machine-local model configuration). They are ephemeral and stay
+ignored; archives are history and are not. The regression guard is
+`tests/test_archive_tracking_policy.py`: re-adding the ignore rule or leaving a
+retained archive file untracked turns that suite red, and nothing in the runtime
+would notice, because the shipped gates branch on the ignore rule instead of
+rejecting it.
+
+`f44cb3a` (2026-07-26) gitignored this tree and deleted 31 archived changes /
+152 files in the same commit, on the rationale that "new archives stay local".
+That trade-off is reversed here. Those 31 dated directories are recoverable from
+`f44cb3a^` (`git show f44cb3a^:openspec/changes/archive/<date>-<change>/proposal.md`
+still reads one in full), but they are **not** in `HEAD` and this change does not
+restore them — restoring them is a separate decision.
+
 ## Maintainer Notes: deploy after every change
 
 This section applies to the maintainer's own machine, after a change has

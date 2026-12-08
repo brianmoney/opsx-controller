@@ -1,6 +1,6 @@
 ## Purpose
 
-Define the commit hygiene requirements for archive operations when moving OpenSpec changes from `openspec/changes/<change>/` to `openspec/changes/archive/YYYY-MM-DD-<change>/`. Where the dated archive directory is gitignored, the orchestrator still needs it on disk as local evidence, but its contents are not part of the repository's tracked history.
+Define the commit hygiene requirements for archive operations when moving OpenSpec changes from `openspec/changes/<change>/` to `openspec/changes/archive/YYYY-MM-DD-<change>/`. The dated archive directory is tracked: the archive move, the change-directory deletion, and the synced specs are committed together in one archive commit so an archived change stays readable from a fresh clone. The `archive(<change>):` commit is required evidence that the archive was durably recorded.
 
 ## Requirements
 
