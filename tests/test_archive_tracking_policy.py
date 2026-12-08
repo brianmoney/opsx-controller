@@ -79,35 +79,41 @@ class ArchiveTrackingPolicyTests(unittest.TestCase):
         )
 
     def test_tracked_archive_tree_matches_retained_tree(self) -> None:
-        """Every retained archive file and dated directory is tracked."""
+        """The tracked archive path set equals the retained path set exactly."""
         archive_dir = REPO_ROOT / ARCHIVE_REL
         self.assertTrue(archive_dir.is_dir(), f"{ARCHIVE_REL} is missing on disk")
 
-        on_disk_files = sorted(
+        on_disk_files = {
             str(path.relative_to(REPO_ROOT))
             for path in archive_dir.rglob("*")
             if path.is_file()
-        )
-        tracked_files = sorted(tracked_archive_files(REPO_ROOT))
+        }
+        tracked_files = set(tracked_archive_files(REPO_ROOT))
 
-        missing = sorted(set(on_disk_files) - set(tracked_files))
+        missing = sorted(on_disk_files - tracked_files)
+        extra = sorted(tracked_files - on_disk_files)
         self.assertEqual(
-            len(tracked_files),
-            len(on_disk_files),
-            "tracked archive count does not match the retained tree on disk; "
-            f"untracked retained files ({len(missing)}): {missing[:10]}",
+            tracked_files,
+            on_disk_files,
+            "tracked archive path set does not equal the retained tree on disk; "
+            f"untracked retained files ({len(missing)}): {missing[:10]}; "
+            f"tracked paths absent from disk ({len(extra)}): {extra[:10]}",
         )
 
         on_disk_dirs = {
             str(path.relative_to(REPO_ROOT)) for path in archive_dir.iterdir() if path.is_dir()
         }
-        tracked_dirs = {path.split("/")[3] for path in tracked_files}
+        tracked_dirs = {"/".join(path.split("/")[:4]) for path in tracked_files}
+
+        missing_dirs = sorted(on_disk_dirs - tracked_dirs)
+        extra_dirs = sorted(tracked_dirs - on_disk_dirs)
         self.assertEqual(
-            len(tracked_dirs),
-            len(on_disk_dirs),
-            "tracked dated-directory count does not match the dated "
-            f"directories on disk; untracked ({len(on_disk_dirs - tracked_dirs)}): "
-            f"{sorted(on_disk_dirs - tracked_dirs)[:10]}",
+            tracked_dirs,
+            on_disk_dirs,
+            "tracked dated-directory path set does not equal the dated "
+            f"directories on disk; untracked ({len(missing_dirs)}): "
+            f"{missing_dirs[:10]}; tracked but absent from disk "
+            f"({len(extra_dirs)}): {extra_dirs[:10]}",
         )
 
     def test_probe_detects_a_reintroduced_ignore_rule(self) -> None:

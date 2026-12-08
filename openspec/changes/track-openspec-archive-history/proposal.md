@@ -93,8 +93,14 @@ needs no delta. See `design.md` — Decisions — for the full reasoning.
   delta.
 - `orchestrator/README.md` — the "as in this repo" gitignored branch corrected.
 - `AGENTS.md` — short policy note making the decision discoverable.
-- No source code, no `lib/orchestrator/` change, no archiver agent body or
-  adapter template change, no implementation-plan change. One new test file,
-  `tests/test_archive_tracking_policy.py`, is the only `tests/` change.
+- `core/phase-agents/archiver.md` — the tracked branch gains its missing staging
+  action (step 13 issues an explicit `git add -- <dated destination>`; step 14
+  fails closed when it is absent), and the six rendered `opsx-archiver` copies
+  under `adapters/` and `plugins/` are regenerated from it. The decision probe
+  itself is unchanged.
+- No source code, no `lib/orchestrator/` or `orchestrator/` change, no
+  non-archiver phase body or adapter template change, no implementation-plan
+  change. One new test file, `tests/test_archive_tracking_policy.py`, is the only
+  `tests/` change.
 - Future archives get larger: every archived change's directory now enters
   history. Expected cost is the same order as the current 2.2 MB.

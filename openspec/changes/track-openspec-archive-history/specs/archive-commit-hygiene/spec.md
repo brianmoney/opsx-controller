@@ -9,10 +9,11 @@ would now forbid the durable record a fresh clone depends on.
 **Migration**: Superseded by "The dated archive directory is staged and committed
 with the archive commit". A newly archived dated directory is a member of the
 explicit archive commit scope and is committed with the archive. The archiver's
-step-11 probe (`git check-ignore --no-index -q openspec/changes/archive/`) now
-exits non-zero, so the installed worker definitions take the tracked branch with
-no body edit, and `IMPLEMENTATION_PATHS` needs no archive-destination entry
-beyond the dated directory itself.
+step-11 probe (`git check-ignore --no-index -q openspec/changes/archive/`) exits
+non-zero in this repository, so the worker takes the tracked branch; that branch
+now carries an explicit `git add -- openspec/changes/archive/YYYY-MM-DD-<change>`
+in step 13 and a fail-closed check in step 14, and `IMPLEMENTATION_PATHS` needs no
+archive-destination entry beyond the dated directory itself.
 
 ### Requirement: Archive-commit evidence follows the ignore status of the destination
 

@@ -79,14 +79,15 @@ itself.
   the repository root from its own path and asserts three things: (a)
   `git check-ignore --no-index -q openspec/changes/archive/` exits **non-zero**,
   with a failure message naming the reintroduced ignore rule; (b) the tracked
-  archive set equals the retained tree — `git ls-files
-  openspec/changes/archive` lists as many paths as `find
-  openspec/changes/archive -type f`, and the unique dated directories in that
-  tracked list (`git ls-files openspec/changes/archive | cut -d/ -f4 | sort -u |
-  wc -l`) are as many as `ls -d openspec/changes/archive/*/ | wc -l`; (c) the
-  probe is sensitive rather than vacuous — in a `tempfile` repository whose
-  `.gitignore` contains `openspec/changes/archive/`, the same probe exits `0`.
-  No other `tests/` path changes.
+  archive set **equals** the retained tree as a path set — `set(git ls-files
+  openspec/changes/archive)` equals `set(find openspec/changes/archive -type f)`
+  and the unique dated-directory path set derived from the tracked list equals
+  `set(ls -d openspec/changes/archive/*/)`, asserted in both directions so a
+  balanced substitution cannot keep cardinalities equal and pass, with the
+  `missing`/`extra` deltas named in the failure message; (c) the probe is
+  sensitive rather than vacuous — in a `tempfile` repository whose `.gitignore`
+  contains `openspec/changes/archive/`, the same probe exits `0`. No other
+  `tests/` path changes.
 
 - [x] 1.8 Prove the guard runs green and cannot pass vacuously:
   `python3 -m unittest tests.test_archive_tracking_policy -v` exits `0` with
@@ -139,15 +140,19 @@ itself.
   what makes `verify_direct_archive_done` (`orchestrator/opsx-plan.py:1139`)
   reject an archive with no `archive(<change>):` commit.
 
-- [x] 3.2 Prove the archiver takes the tracked branch with no body edit:
-  `git check-ignore --no-index -q openspec/changes/archive/; echo $?` prints `1`,
-  and reading `core/phase-agents/archiver.md:130-149` confirms step 11's non-zero
-  exit selects "the destination is tracked, and the moved directory belongs in
-  the archive commit". Verify no body or template changed:
-  `python3 scripts/generate-phase-agents.py --check` prints
-  `ok: 22 generated file(s) up to date` and exits `0`, and
-  `git diff --name-only` lists no path under `core/phase-agents/`, `adapters/`,
-  or `plugins/`.
+- [x] 3.2 Prove the archiver takes the tracked branch and now has an explicit
+  action for it: `git check-ignore --no-index -q openspec/changes/archive/; echo
+  $?` prints `1`, so step 11's non-zero exit selects "the destination is tracked,
+  and the moved directory belongs in the archive commit", and reading
+  `core/phase-agents/archiver.md` step 13 confirms that branch is acted on by an
+  explicit `git add -- openspec/changes/archive/YYYY-MM-DD-<change>` (never
+  `git add -A`) with step 14 failing closed when the staged set holds no
+  additions under the dated directory. The body edit is the canonical file only:
+  `python3 scripts/generate-phase-agents.py --check` prints `ok: 22 generated
+  file(s) up to date` and exits `0`, and no
+  `adapters/*/agents/opsx-archiver.*`, `adapters/codex-cli/plugin/agents/`
+  archiver copy, or `plugins/opsx-controller/agents/opsx-archiver.md` was
+  hand-edited — each is a `python3 scripts/generate-phase-agents.py` output.
 
 - [ ] 3.3 Prove this change's own archive is recorded durably:
   `git log -1 --format=%H --fixed-strings
@@ -212,14 +217,21 @@ itself.
   allowed paths are `.gitignore`, `openspec/changes/archive/**`,
   `openspec/changes/track-openspec-archive-history/**`,
   `openspec/specs/archive-commit-hygiene/spec.md`, `orchestrator/README.md`,
-  `AGENTS.md`, and `tests/test_archive_tracking_policy.py`. Verify:
+  `AGENTS.md`, `tests/test_archive_tracking_policy.py`,
+  `core/phase-agents/archiver.md`, and the six regenerated archiver renders
+  (`adapters/*/agents/opsx-archiver.*`,
+  `adapters/codex-cli/plugin/agents/opsx-archiver.toml`,
+  `plugins/opsx-controller/agents/opsx-archiver.md`). Verify:
   `git diff --name-only <base>..HEAD | grep -vE
-  '^(\.gitignore$|openspec/changes/(archive|track-openspec-archive-history)/|openspec/specs/archive-commit-hygiene/spec\.md$|orchestrator/README\.md$|AGENTS\.md$|tests/test_archive_tracking_policy\.py$)'
+  '^(\.gitignore$|openspec/changes/(archive|track-openspec-archive-history)/|openspec/specs/archive-commit-hygiene/spec\.md$|orchestrator/README\.md$|AGENTS\.md$|tests/test_archive_tracking_policy\.py$|core/phase-agents/archiver\.md$|(adapters/(opencode|claude-code|dsh)/agents/opsx-archiver\.(md|toml)|adapters/codex-cli/(agents|plugin/agents)/opsx-archiver\.toml|plugins/opsx-controller/agents/opsx-archiver\.md)$)'
   prints nothing, and separately `git diff --name-only <base>..HEAD | grep -E
-  '^(lib/|core/phase-agents/|adapters/|plugins/|openspec/plans/)'` prints
-  nothing, while `git diff --name-only <base>..HEAD | grep -E '^tests/' | grep
+  '^(lib/|orchestrator/opsx-plan\.py$|openspec/plans/)'` prints nothing, while
+  `git diff --name-only <base>..HEAD | grep -E '^(core/phase-agents/|adapters/|plugins/)' | grep -vE
+  '(^core/phase-agents/archiver\.md$|opsx-archiver\.(md|toml)$)'` prints nothing
+  and `git diff --name-only <base>..HEAD | grep -E '^tests/' | grep
   -v '^tests/test_archive_tracking_policy\.py$'` prints nothing — no runtime
-  module, no phase-agent body, no adapter artifact, no plan, and no other test.
+  module, no non-archiver phase-agent body, no non-archiver adapter artifact, no
+  plan, and no other test.
 
 - [x] 5.7 Prove no history was rewritten or deleted: `git log --oneline` still
   contains `f44cb3a` and `92a16d5` unchanged
@@ -232,7 +244,14 @@ itself.
 - [x] 5.8 Prove delivery stayed local: record `git rev-parse origin/main` before
   the first commit and confirm it is byte-identical at the end (measured at
   authoring time: `92a16d5`), while `git rev-parse HEAD` is this change's archive
-  commit; `git log --oneline origin/main..HEAD` lists exactly this change's
-  commits, and no remote branch was created (`git branch -r --contains HEAD`
-  names no branch introduced by this run). Nothing was pushed, amended, merged,
-  or force-updated.
+  commit; the change's own commit range is `git log --oneline b3d8e82..HEAD` —
+  not `origin/main..HEAD`, because `origin/main` sits at `92a16d5` and that range
+  also lists the four commits between `92a16d5` and `BASE_REV` (`0fd9d47`,
+  `8dfef51`, `8c99ca8`, `b3d8e82`), which are not this change's — and every
+  commit it lists belongs to this change, and no remote branch was created
+  (`git branch -r --contains HEAD` names no branch introduced by this run).
+  Nothing was pushed, amended, merged, or force-updated.
+  Verify: `git log --oneline b3d8e82..HEAD | wc -l` matches the number of
+  commits this change made, `git rev-parse origin/main` still prints
+  `92a16d5...`, and `git log --oneline origin/main..HEAD` is the same list
+  **plus** those four pre-existing commits.
