@@ -208,7 +208,7 @@ itself.
   openspec/plans/agent-first-architecture-overhaul-plan.md`; it exits `0` and
   prints no diagnostic, proving the plan was not edited and still validates.
 
-- [ ] 5.6 Prove the change's commits stay inside the accepted edit set. The only
+- [x] 5.6 Prove the change's commits stay inside the accepted edit set. The only
   allowed paths are `.gitignore`, `openspec/changes/archive/**`,
   `openspec/changes/track-openspec-archive-history/**`,
   `openspec/specs/archive-commit-hygiene/spec.md`, `orchestrator/README.md`,
@@ -221,7 +221,7 @@ itself.
   -v '^tests/test_archive_tracking_policy\.py$'` prints nothing — no runtime
   module, no phase-agent body, no adapter artifact, no plan, and no other test.
 
-- [ ] 5.7 Prove no history was rewritten or deleted: `git log --oneline` still
+- [x] 5.7 Prove no history was rewritten or deleted: `git log --oneline` still
   contains `f44cb3a` and `92a16d5` unchanged
   (`git cat-file -t 92a16d5` reports `commit`), the change's commits are ordinary
   non-merge commits on the same branch, and `git diff --diff-filter=D
@@ -229,7 +229,7 @@ itself.
   directory (`openspec/changes/track-openspec-archive-history/`), so no archived
   file was deleted and no `f44cb3a` archive was restored.
 
-- [ ] 5.8 Prove delivery stayed local: record `git rev-parse origin/main` before
+- [x] 5.8 Prove delivery stayed local: record `git rev-parse origin/main` before
   the first commit and confirm it is byte-identical at the end (measured at
   authoring time: `92a16d5`), while `git rev-parse HEAD` is this change's archive
   commit; `git log --oneline origin/main..HEAD` lists exactly this change's
