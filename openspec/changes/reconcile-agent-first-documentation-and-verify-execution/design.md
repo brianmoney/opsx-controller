@@ -728,3 +728,9 @@ Operator's words:
 > I've already observed P3 in the wild and it worked as expected. I'm not going to
 > run P2 P4/P5 now, I want to close this out. I will test those soon enough. If
 > there's an issue I fix it via change here.
+
+## Documentation defects found in acceptance — 2026-12-09
+
+An operator ran `bash install.sh --global --verify` as the deploy step. It installed nothing, and verify reported `MISSING` retained artifacts including `~/.local/lib/opsx-controller/plan_validator.py` and `~/.config/opencode/skills/opsx-controller/SKILL.md`. The retained artifacts had been present (timestamped) and were later removed, so the report accurately described the machine; it was not a false positive. The root cause was documentation presenting `--global --verify` as a deploy command. The code is verify-only by design, as its own `usage()` says.
+
+Evidence that the installer is not at fault: a fresh throwaway home and a legacy-to-current upgraded home both produce install exit 0 followed by verify exit 0, with every retained path created; plain `install.sh --global` on a replica of the affected home restores all missing paths. Deployment instructions now prescribe install/repair first and verify second.
