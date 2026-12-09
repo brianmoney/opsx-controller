@@ -35,6 +35,52 @@ delivery is local: no push, pull request, or merge. A change counts as complete
 only when its accepted source and plan are present at `HEAD` and the archiver's
 clean-`HEAD` record is verified.
 
+## Architecture at a glance
+
+The orchestrator is the only execution authority and delegates every unit of
+work. Authoring happens before it; the per-change OpenSpec workflow sits beside
+it, not inside it.
+
+```mermaid
+flowchart TB
+    OP["Operator<br/>PLAN · START_CHANGE · CHANGE"]
+    PLAN["opsx-plan<br/>authoring command + skill"]
+    VALIDATE["opsx-validate<br/>read-only structural check"]
+    ORCH["opsx-orchestrator<br/>sole execution authority<br/>no edit · no shell"]
+    SKILL["opsx-controller skill<br/>reference only"]
+    UPSTREAM["Upstream OpenSpec<br/>propose · apply · archive · verify"]
+
+    subgraph WORKERS["Delegated workers"]
+        WRITER["opsx-change-writer<br/>author"]
+        IMPL["opsx-implementer<br/>implement"]
+        REVIEW["opsx-review<br/>review"]
+        HYGIENE["opsx-repo-hygiene<br/>hygiene"]
+        ARCHIVER["opsx-archiver<br/>archive"]
+        AUDITOR["opsx-integration-auditor<br/>release audit"]
+        SPLIT["opsx-split-materializer<br/>split"]
+    end
+
+    OP --> PLAN --> VALIDATE --> ORCH
+    OP -. standalone change authored first .-> UPSTREAM
+    UPSTREAM -. START_CHANGE .-> ORCH
+    SKILL -. documents the contract .-> ORCH
+
+    ORCH --> WRITER
+    ORCH --> IMPL
+    ORCH --> REVIEW
+    ORCH --> HYGIENE
+    ORCH --> ARCHIVER
+    ORCH --> AUDITOR
+    ORCH --> SPLIT
+```
+
+`opsx-change-writer` is dispatched only for a named plan; a standalone change
+must already be authored through upstream OpenSpec. Split materialization is
+optional and requires exact authority, never general autonomy.
+
+Open [`docs/org-chart.html`](docs/org-chart.html) in a browser for the
+interactive version, including the reference layers and hard boundaries.
+
 ## Native modes
 
 There are two native modes. Both are driven by `opsx-orchestrator`; neither

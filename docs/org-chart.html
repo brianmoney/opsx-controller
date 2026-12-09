@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Org chart of the opsx-controller orchestrator, its seven delegated worker agents, the opsx-controller and opsx-plan skills, model roles, and upstream OpenSpec boundary.">
+<title>opsx-controller — agent and skill org chart</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f7fb;
+    --surface: #ffffff;
+    --surface-2: #eef1f7;
+    --text: #16202b;
+    --muted: #5c6878;
+    --line: #cfd6e2;
+    --line-strong: #94a1b5;
+    --shadow: 0 1px 2px rgba(22, 32, 43, .05), 0 10px 30px rgba(22, 32, 43, .06);
+    --focus: #1f6feb;
+    --conductor: #6f5ce6;
+    --author: #2f7cf6;
+    --build: #178a5c;
+    --review: #c07f00;
+    --conclude: #0b8b8d;
+    --surgery: #c2478f;
+    --boundary: #677486;
+    --radius: .95rem;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #0e1218;
+      --surface: #161c25;
+      --surface-2: #1d2430;
+      --text: #e7edf6;
+      --muted: #a1adbd;
+      --line: #2b3542;
+      --line-strong: #546174;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 12px 34px rgba(0, 0, 0, .35);
+      --focus: #66a3ff;
+      --conductor: #a394ff;
+      --author: #74aaff;
+      --build: #54c99a;
+      --review: #e2b45a;
+      --conclude: #5fc9cb;
+      --surgery: #e58ab5;
+      --boundary: #93a1b3;
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  html { background: var(--bg); }
+
+  body {
+    margin: 0;
+    min-block-size: 100dvh;
+    background:
+      radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--conductor) 10%, transparent), transparent 34rem),
+      var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: clamp(1rem, .92rem + .2vw, 1.08rem);
+    line-height: 1.55;
+  }
+
+  a { color: var(--focus); }
+
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: .25rem;
+  }
+
+  .skip {
+    position: absolute;
+    inset-block-start: .5rem;
+    inset-inline-start: .5rem;
+    z-index: 10;
+    padding: .5rem .75rem;
+    border-radius: .5rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    clip-path: inset(50%);
+  }
+
+  .skip:focus,
+  .skip:active {
+    clip-path: none;
+  }
+
+  .page-header {
+    max-inline-size: 1180px;
+    margin-inline: auto;
+    padding: 2.5rem 1rem 1.25rem;
+  }
+
+  .eyebrow {
+    margin: 0 0 .4rem;
+    color: var(--muted);
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(1.65rem, 1.25rem + 1.4vw, 2.5rem);
+    line-height: 1.12;
+    letter-spacing: -.02em;
+  }
+
+  .lede {
+    max-inline-size: 62ch;
+    margin-block: .6rem 1rem;
+    color: var(--muted);
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem .55rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: .76rem;
+  }
+
+  .legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    padding: .2rem .55rem;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--surface);
+    color: var(--muted);
+  }
+
+  .legend li::before {
+    content: "";
+    inline-size: .55rem;
+    block-size: .55rem;
+    border-radius: 50%;
+    background: var(--dot);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 2.15fr) minmax(280px, 1fr);
+    gap: 1.25rem;
+    align-items: start;
+    max-inline-size: 1180px;
+    margin-inline: auto;
+    padding: 0 1rem 3rem;
+  }
+
+  .panel {
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: calc(var(--radius) + .15rem);
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+  }
+
+  h2 {
+    margin: 0 0 .85rem;
+    font-size: 1.08rem;
+    letter-spacing: -.01em;
+  }
+
+  .side h2 {
+    margin-block-start: 1.1rem;
+  }
+
+  .chart {
+    display: grid;
+    gap: .35rem;
+  }
+
+  .tier {
+    display: grid;
+    gap: .7rem;
+  }
+
+  .tier--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tier--3 {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  }
+
+  .tier--out {
+    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  }
+
+  .tier-label {
+    margin: .3rem 0 0;
+    color: var(--muted);
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  .node {
+    --accent: var(--boundary);
+    display: grid;
+    align-content: start;
+    gap: .3rem;
+    padding: .85rem .95rem;
+    border: 1px solid var(--line);
+    border-block-start: 3px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .node h4,
+  .node h5 {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.25;
+    letter-spacing: -.01em;
+  }
+
+  .node .role {
+    margin: 0;
+    color: var(--accent);
+    font-size: .67rem;
+    font-weight: 800;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+
+  .node p {
+    margin: 0;
+    color: var(--muted);
+    font-size: .84rem;
+    line-height: 1.42;
+  }
+
+  .node code {
+    padding: .05rem .25rem;
+    border-radius: .3rem;
+    background: var(--surface-2);
+    font-size: .86em;
+  }
+
+  .node--conductor {
+    padding: 1.15rem 1.2rem;
+    border: 1px solid color-mix(in srgb, var(--conductor) 45%, var(--line));
+    border-block-start: 4px solid var(--conductor);
+    background:
+      linear-gradient(120deg, color-mix(in srgb, var(--conductor) 12%, var(--surface)), var(--surface) 62%);
+  }
+
+  .node--conductor h4 {
+    font-size: clamp(1.1rem, 1rem + .5vw, 1.35rem);
+  }
+
+  .node--operator { --accent: var(--boundary); }
+  .node--author { --accent: var(--author); }
+  .node--build { --accent: var(--build); }
+  .node--review { --accent: var(--review); }
+  .node--conclude { --accent: var(--conclude); }
+  .node--surgery { --accent: var(--surgery); }
+  .node--conductor { --accent: var(--conductor); }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .3rem;
+    margin: .15rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tags li {
+    padding: .1rem .4rem;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: .68rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  .connector {
+    display: grid;
+    place-items: center;
+    gap: .25rem;
+    padding-block: .1rem;
+  }
+
+  .connector::before {
+    content: "";
+    inline-size: 2px;
+    block-size: 24px;
+    border-radius: 99px;
+    background: linear-gradient(var(--line-strong), var(--line));
+  }
+
+  .connector span {
+    padding: .12rem .55rem;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: .69rem;
+  }
+
+  .lanes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .7rem;
+    align-items: start;
+  }
+
+  .lane {
+    display: grid;
+    gap: .45rem;
+    padding: .6rem;
+    border: 1px dashed var(--line);
+    border-radius: calc(var(--radius) + .1rem);
+    background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  }
+
+  .lane-title {
+    margin: 0;
+    color: var(--muted);
+    font-size: .7rem;
+    font-weight: 800;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+
+  .lane .stack {
+    display: grid;
+    gap: .45rem;
+  }
+
+  .side {
+    display: grid;
+    gap: .75rem;
+  }
+
+  .side .panel {
+    padding: .95rem 1rem;
+  }
+
+  .side h3 {
+    margin: 0 0 .4rem;
+    font-size: .86rem;
+    letter-spacing: .01em;
+  }
+
+  .side p,
+  .side li {
+    color: var(--muted);
+    font-size: .8rem;
+    line-height: 1.45;
+  }
+
+  .side p { margin: 0 0 .45rem; }
+
+  .side ul {
+    margin: 0;
+    padding-inline-start: 1rem;
+  }
+
+  .side li + li { margin-block-start: .22rem; }
+
+  .side code {
+    padding: .04rem .22rem;
+    border-radius: .28rem;
+    background: var(--surface-2);
+    font-size: .9em;
+  }
+
+  .mapping {
+    display: grid;
+    gap: .25rem;
+    margin: .45rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .72rem;
+  }
+
+  .mapping li {
+    display: grid;
+    grid-template-columns: 5.2rem minmax(0, 1fr);
+    gap: .45rem;
+    color: var(--muted);
+  }
+
+  .mapping strong {
+    color: var(--text);
+    font-weight: 700;
+  }
+
+  .boundary {
+    border-inline-start: 3px solid var(--boundary);
+    padding-inline-start: .7rem;
+  }
+
+  footer {
+    max-inline-size: 1180px;
+    margin-inline: auto;
+    padding: 0 1rem 2.5rem;
+    color: var(--muted);
+    font-size: .76rem;
+  }
+
+  footer p { margin: .2rem 0; }
+
+  @media (max-width: 920px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 640px) {
+    .lanes,
+    .tier--2 { grid-template-columns: 1fr; }
+    .page-header { padding-block-start: 1.75rem; }
+  }
+
+  @media print {
+    body { background: #fff; }
+    .layout { grid-template-columns: 1fr; }
+    .node { box-shadow: none; }
+    .skip { display: none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the org chart</a>
+
+<header class="page-header">
+  <p class="eyebrow">opsx-controller</p>
+  <h1>Agent &amp; skill org chart</h1>
+  <p class="lede">How the conductor, its delegated workers, the reference skills, and the upstream OpenSpec boundary relate. Everything below is derived from the repository’s canonical agent bodies, skill package, and adapters.</p>
+  <ul class="legend" aria-label="Chart colour legend">
+    <li style="--dot: var(--boundary)">Operator / boundary</li>
+    <li style="--dot: var(--author)">Authoring</li>
+    <li style="--dot: var(--conductor)">Conductor</li>
+    <li style="--dot: var(--build)">Build</li>
+    <li style="--dot: var(--review)">Review</li>
+    <li style="--dot: var(--conclude)">Conclude</li>
+    <li style="--dot: var(--surgery)">Plan surgery</li>
+  </ul>
+</header>
+
+<main id="main" class="layout">
+  <section class="panel" aria-labelledby="who-reports">
+    <h2 id="who-reports">Who reports to whom</h2>
+
+    <div class="chart">
+      <h3 class="tier-label">Entry point</h3>
+      <div class="tier">
+        <article class="node node--operator">
+          <p class="role">You</p>
+          <h4>Operator</h4>
+          <p>Writes a Markdown plan with the <code>opsx-plan</code> authoring entrypoint, validates it, then invokes the conductor. For a single change, upstream OpenSpec authors the change first.</p>
+          <ul class="tags">
+            <li>PLAN</li>
+            <li>START_CHANGE</li>
+            <li>CHANGE</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="connector" aria-hidden="true"><span>provides a plan or an authored change</span></div>
+
+      <h3 class="tier-label">Authoring tools</h3>
+      <div class="tier tier--2">
+        <article class="node node--author">
+          <p class="role">Writes the input</p>
+          <h4>opsx-plan</h4>
+          <p>Authoring command and skill. Produces one phased Markdown plan following <code>core/plan-authoring.md</code>. Never executes a run.</p>
+        </article>
+        <article class="node node--author">
+          <p class="role">Checks the input</p>
+          <h4>opsx-validate</h4>
+          <p>Read-only structural validator. Exit <code>0</code> clean, <code>1</code> diagnostics, <code>2</code> could not run. No compile step or manifest.</p>
+        </article>
+      </div>
+
+      <div class="connector" aria-hidden="true"><span>validated plan · already-authored change</span></div>
+
+      <h3 class="tier-label">Conductor</h3>
+      <div class="tier">
+        <article class="node node--conductor">
+          <p class="role">Sole execution authority</p>
+          <h4>opsx-orchestrator</h4>
+          <p>Holds no edit and no shell capability. Resolves the plan, acceptance tier, human gates, and dependency order; owns the run ledger, dispatch decisions, and evidence adjudication. Delegates every unit of work.</p>
+          <ul class="tags">
+            <li>model role: controller</li>
+            <li>no edit</li>
+            <li>no shell</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="connector" aria-hidden="true"><span>delegates every unit of work</span></div>
+
+      <h3 class="tier-label">Delegated workers</h3>
+      <div class="lanes">
+        <section class="lane" aria-labelledby="lane-author">
+          <h4 class="lane-title" id="lane-author">Author</h4>
+          <div class="stack">
+            <article class="node node--author">
+              <p class="role">Named-plan only</p>
+              <h5>opsx-change-writer</h5>
+              <p>Authors or amends one change’s proposal, design, tasks, and spec deltas from a plan section, then validates them. Never implements or archives.</p>
+              <ul class="tags"><li>model role: implementer</li></ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="lane" aria-labelledby="lane-build">
+          <h4 class="lane-title" id="lane-build">Build &amp; review</h4>
+          <div class="stack">
+            <article class="node node--build">
+              <p class="role">Writes source</p>
+              <h5>opsx-implementer</h5>
+              <p>Implements a change’s pending tasks, or one scoped corrective round from review findings.</p>
+              <ul class="tags"><li>model role: implementer</li></ul>
+            </article>
+            <article class="node node--review">
+              <p class="role">Read-only · fresh every round</p>
+              <h5>opsx-review</h5>
+              <p>Reviews the frozen diff and evidence against the plan section and the acceptance tier. Owns coverage and stable blocker identities.</p>
+              <ul class="tags"><li>model role: reviewer</li></ul>
+            </article>
+            <article class="node node--build">
+              <p class="role">Scoped repairs</p>
+              <h5>opsx-repo-hygiene</h5>
+              <p>Commits only the accepted pathspecs the handoff auditor named. Never invents scope or rewrites accepted bytes.</p>
+              <ul class="tags"><li>model role: controller</li></ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="lane" aria-labelledby="lane-conclude">
+          <h4 class="lane-title" id="lane-conclude">Conclude &amp; audit</h4>
+          <div class="stack">
+            <article class="node node--conclude">
+              <p class="role">Writes the archive commit</p>
+              <h5>opsx-archiver</h5>
+              <p>Archives after a clean review, commits the explicit implementation paths, and returns the clean-<code>HEAD</code> handoff record.</p>
+              <ul class="tags"><li>model role: archiver</li></ul>
+            </article>
+            <article class="node node--conclude">
+              <p class="role">Release only · read-only</p>
+              <h5>opsx-integration-auditor</h5>
+              <p>Fresh independent audit after archive. Proves or disproves that the next change can start reproducibly from <code>HEAD</code>.</p>
+              <ul class="tags"><li>model role: controller</li></ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="lane" aria-labelledby="lane-surgery">
+          <h4 class="lane-title" id="lane-surgery">Plan surgery</h4>
+          <div class="stack">
+            <article class="node node--surgery">
+              <p class="role">Exact authority only</p>
+              <h5>opsx-split-materializer</h5>
+              <p>The only writer for an authorized split. Freezes the donor, revises the tracked plan to the chosen nodes, and commits the bounded rebind.</p>
+              <ul class="tags"><li>model role: implementer</li></ul>
+            </article>
+          </div>
+        </section>
+      </div>
+
+      <div class="connector" aria-hidden="true"><span>durable result</span></div>
+
+      <h3 class="tier-label">Output</h3>
+      <div class="tier tier--out">
+        <article class="node node--operator">
+          <p class="role">Tracked history</p>
+          <h4>Archive</h4>
+          <p><code>openspec/changes/archive/</code> holds the durable record. Archive is a freeze.</p>
+        </article>
+        <article class="node node--operator">
+          <p class="role">Delivery</p>
+          <h4>Local commits</h4>
+          <p>Accepted source and plan at <code>HEAD</code>. No push, pull request, or merge.</p>
+        </article>
+        <article class="node node--operator">
+          <p class="role">Run evidence</p>
+          <h4>Ledger</h4>
+          <p><code>.opsx-run/&lt;run&gt;/</code> keeps <code>checkpoint.md</code> and append-only <code>events.jsonl</code>.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side" aria-label="Reference layer and boundaries">
+    <section class="panel" aria-labelledby="reference-layer">
+      <h2 id="reference-layer">Reference layer</h2>
+      <h3>opsx-controller skill</h3>
+      <p>Reference bundle, not an executor. It tells an agent the plan-level route, the two native modes, the adapter boundary, and where the contracts live.</p>
+      <ul>
+        <li><code>skills/opsx-controller/SKILL.md</code></li>
+        <li><code>references/controller-contract.md</code></li>
+        <li><code>references/phase-protocol.md</code></li>
+        <li><code>references/adapters.md</code></li>
+        <li><code>references/state-schema.md</code></li>
+      </ul>
+      <h3>Canonical documents</h3>
+      <p><code>core/plan-authoring.md</code> defines the plan shape and split authorizations. <code>core/phase-protocol.md</code> defines stage inputs and worker behaviour.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="upstream-boundary">
+      <h2 id="upstream-boundary">Upstream OpenSpec</h2>
+      <p>Owns per-change propose, apply, archive, and verify. That is also where a standalone change must be authored before <code>START_CHANGE</code>.</p>
+      <p class="boundary">This repository does not reimplement the per-change workflow, and the conductor does not author a standalone change.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="model-roles">
+      <h2 id="model-roles">Model roles</h2>
+      <p><code>models.toml</code> is resolved user-global or repository-local. Four roles are required.</p>
+      <ul class="mapping">
+        <li><strong>controller</strong><span>orchestrator, integration-auditor, repo-hygiene</span></li>
+        <li><strong>implementer</strong><span>implementer, change-writer, split-materializer</span></li>
+        <li><strong>reviewer</strong><span>review</span></li>
+        <li><strong>archiver</strong><span>archiver</span></li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="adapters">
+      <h2 id="adapters">Adapter surfaces</h2>
+      <ul>
+        <li><strong>OpenCode</strong> — executes: eight agents, the skill, the <code>opsx-plan</code> command, and the validator pair.</li>
+        <li><strong>Claude Code</strong> — authoring only: <code>opsx-plan-author</code> and skills.</li>
+        <li><strong>Codex CLI</strong> — authoring only: plugin/skill bundle.</li>
+        <li><strong>DSH</strong> — documentation only: no executable, no validator.</li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="hard-rules">
+      <h2 id="hard-rules">Hard rules</h2>
+      <ul>
+        <li>Human gates stop the run; gated work is never dispatched.</li>
+        <li>A split needs exact authority, never a review verdict or general autonomy.</li>
+        <li>Delivery is local: no push, pull request, merge, or amend of another’s commit.</li>
+        <li><code>opsx-validate</code> is read-only; no compiler, manifest, or run state is involved.</li>
+      </ul>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  <p>Source of truth: <code>core/phase-agents/</code>, <code>adapters/opencode/agents/</code>, <code>skills/opsx-controller/</code>, and <code>README.md</code>.</p>
+  <p>Static reference page; it is not part of the installed surface. Native agents are generated with <code>scripts/generate-phase-agents.py</code>.</p>
+</footer>
+</body>
+</html>
