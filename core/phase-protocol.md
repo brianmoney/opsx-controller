@@ -1,17 +1,12 @@
 # Phase Protocol
 
-Adapters should preserve a compact handoff between controller and phase runners.
+The native `opsx-orchestrator` conducts plan-level OpenSpec work by delegating
+to phase agents. There is no per-change controller state contract.
 
-Recommended phase input fields:
-
-- `CHANGE`
-- `ROUND`
-- `STATE_FILE`
-- `LATEST_FIX_PROMPT`
-- `TASK_COUNTS`
-- `CONTEXT_CACHE_STATUS`
-- `CONTEXT_CACHE_VALID`
-- `CONTEXT_CACHE_SUMMARY`
+Implementer inputs include `PLAN_PATH`, `ACCEPTANCE`, `BASE_REV`,
+`EVIDENCE_DIR`, `REVIEW_FINDINGS`, and `CYCLE`. The archiver also receives
+`ROUND` and `STATE_FILE` as fixed compatibility inputs; they do not imply a
+per-change state store.
 
 Implement phase:
 
@@ -66,9 +61,8 @@ Machine-readable outputs should be JSON when the host client supports it.
 
 ## Completion and deferral handoff
 
-Apply the evidence and impact rules in
-`controller-contract.md#evidence-based-completion-and-accepted-deferrals` in both
-phases. Keep requirement, execution-path, observation-source, and verification
+Apply the evidence and impact rules in both phases. Keep requirement,
+execution-path, observation-source, and verification
 references in existing change artifacts. Summarize what was implemented,
 verified, and explicitly deferred in the existing result `summary`.
 
@@ -77,14 +71,12 @@ identified plain follow-up outside the active task checkboxes. It does not
 produce another implementation round or a review finding solely because it is
 unimplemented. A worker's deferral label alone is not acceptance; active
 unchecked automatable tasks and unsupported required guarantees still block.
-No new JSON fields, phase statuses, or controller-state edits are needed.
+No new JSON fields or phase statuses are needed.
 
-## Round Budget
+## Convergence
 
-Rounds are the shared retry budget for a change (`max_rounds`, default 5).
-Both review failures and implement-side completeness retries consume the
-budget: when implement returns `implemented` with unchecked automatable tasks,
-the controller re-enters implement with a corrective prompt naming those
-tasks and increments `round`; exhausting `max_rounds` fails the change naming
-the remaining task ids. Telemetry and report views treat these the same as
-any other consumed round.
+Convergence follows fix-while-narrowing on stable blocker identity. Continue a
+fresh review only when blocking findings shrink with closure evidence; new,
+renamed, split, downgraded, or non-shrinking blockers stop progress. No numeric
+round limit substitutes for this rule; an explicitly supplied wall-clock budget
+is only a runaway guard.

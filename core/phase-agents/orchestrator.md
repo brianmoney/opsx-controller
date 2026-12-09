@@ -90,10 +90,9 @@ ledger.
   names its selected slug is honored exactly like a planned gate: the run stops
   before dispatch and reports the named reason and the resume instruction. Never
   treat an unmatched gate as a bypass, never fall back to a different plan or
-  change, and never silently drop a resolved entry to keep moving. `human_gates` is not `pause_before`: `pause_before` is a
-  compiled-manifest approval gate consumed by the deterministic `opsx-plan`
-  runner, while `human_gates` is a run-level stop list read from the plan by you.
-  A plan may use both; neither substitutes for the other.
+  change, and never silently drop a resolved entry to keep moving. `pause_before` is a retired compiled-manifest approval concept with no successor.
+  The native human boundary is the plan’s `human_gates` list; do not treat the
+  retired field as an additional gate or invent a replacement for it.
 - **BASE** (optional): git revision to use as the source baseline. When absent, a
   scout records the current `HEAD` during preflight.
 - **MODE** (default `new`): `new` starts a run; `resume` continues the latest

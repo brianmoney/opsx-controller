@@ -128,13 +128,18 @@ installation status.
 ### Requirement: The reference documents the manual task marker
 
 The plan-authoring reference SHALL document the `(manual)` task marker
-convention and SHALL direct authors of changes intended for unattended
-`opsx-plan` runs to either keep side-effecting live-runtime verification
-out of `tasks.md` (expressing it as operator follow-up in the proposal or
-design, or covering it with automated tests) or mark the corresponding task
-lines with `(manual)`. The reference SHALL state that an unchecked
-automatable task fails the run before archive, so an unmarked manual task
-in an unattended run is an authoring defect.
+convention and SHALL direct authors of changes intended for an unattended
+model-level run to either keep side-effecting live-runtime verification out of
+`tasks.md` (expressing it as operator follow-up in the proposal or design, or
+covering it with automated tests) or mark the corresponding task lines with
+`(manual)`. The reference SHALL state that an unchecked automatable task fails the
+run before archive, so an unmarked manual task in an unattended run is an
+authoring defect.
+
+The reference SHALL NOT describe the marker in terms of a deterministic
+`opsx-plan` run, because that runtime is retired. The unattended run the marker
+serves is the model-level `opsx-orchestrator` route, and the gate that reads the
+marker is `task-completeness-gates`.
 
 #### Scenario: Author plans live-runtime verification for an unattended change
 
@@ -156,9 +161,14 @@ Every repository document, skill package, or plugin README that describes
 writing plan documents SHALL direct readers to the client-neutral
 `core/plan-authoring.md` reference rather than restating the authoring convention
 or omitting the authoring path. Repository documentation SHALL describe
-plan-level orchestration (`opsx-plan` / `opsx-run`) and SHALL route per-change
-propose, apply, archive, and verify work to upstream OpenSpec rather than teaching
-a controller-owned per-change workflow.
+plan-level orchestration as the model-level `opsx-orchestrator` route and SHALL
+route per-change propose, apply, archive, and verify work to upstream OpenSpec
+rather than teaching a controller-owned per-change workflow.
+
+Repository documentation SHALL NOT instruct a reader to run a retired
+deterministic executable: `opsx-plan`, `opsx-run`, and `opsx-watch-plan` are
+deleted by this change, and a document that still names one SHALL be corrected or
+deleted rather than left as a supported instruction.
 
 #### Scenario: Authoring documentation points at the reference
 
@@ -171,8 +181,8 @@ a controller-owned per-change workflow.
 - **WHEN** a reader consults the controller documentation for how per-change
   work is performed
 - **THEN** the documentation directs them to upstream OpenSpec commands and
-  skills for propose, apply, archive, and verify, and reserves `opsx-plan` /
-  `opsx-run` for plan-level orchestration and the supported single-change loop
+  skills for propose, apply, archive, and verify, and names the model-level
+  `opsx-orchestrator` as the plan-level execution authority
 
 ### Requirement: Plan frontmatter declares human gates
 
@@ -184,9 +194,10 @@ The field SHALL mean: the listed changes are operator-gated for a model-level
 plan run and are not started by `opsx-orchestrator` without new operator
 authority. It SHALL be distinct from `pause_before`:
 
-- `pause_before` is a compiled-manifest gate consumed by the deterministic
-  `opsx-plan` runner and is placed through the `## Suggested Manual Gates`
-  section;
+- `pause_before` is a compiled-manifest gate placed through the
+  `## Suggested Manual Gates` section; the deterministic controller that consumed
+  it is retired, so no requirement SHALL treat an existing `pause_before` key as a
+  live approval gate;
 - `human_gates` is frontmatter read directly by the model-level orchestrator and
   does not add a TOML manifest key.
 
@@ -220,9 +231,9 @@ the listed slugs to be verified against the plan’s `### Change:` headings.
 
 #### Scenario: Human gates and pause_before are distinguished
 - **WHEN** an author reads the frontmatter and manual-gate guidance
-- **THEN** the reference explains that `human_gates` is a model-run stop list
-  while `pause_before` is a compiled-manifest approval gate, and that neither
-  substitutes for the other
+- **THEN** the reference explains that `human_gates` is the model-run stop list
+  while `pause_before` belongs to the retired compiled-manifest gate, and that
+  only `human_gates` is enforced after this change
 
 #### Scenario: The authoring command requires the field to be considered
 - **WHEN** a model authors a plan through `/opsx-plan`

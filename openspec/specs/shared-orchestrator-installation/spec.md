@@ -181,7 +181,7 @@ two documents and no validator.
 - **THEN** every file and directory in the tree is unchanged, including no
   seeded model configuration file and no `.gitignore` update
 
-### Requirement: Retired installed copies are removed only by attribution
+### Requirement: Retired installed copies are removed only by attribution and a source-absent copy is kept
 
 An install SHALL remove a file at a declared retired install path only when it
 attributes that file to OPSX under exactly one of two tiers, evaluated in order:
@@ -198,22 +198,29 @@ attributes that file to OPSX under exactly one of two tiers, evaluated in order:
    `<!-- … -->` HTML form in a dsh role file.
 
 Tier 1 SHALL compare rendered bytes rather than raw source bytes, because an
-installed generated agent is a rendered file: the four supervised agents and the
-controller-round `opsx-reviewer` are installed after placeholder substitution and
-carry no generator marker, so a raw byte comparison never matches them and the
-marker tier never sees them.
-
-The attribution render SHALL resolve the model and variant of every role the
-rendered source references, including the four supervised roles whose built-in
-`OPSX_VARIANT_DEFAULT_*` values the install path no longer carries, so a supervised
-agent installed by a previous version still compares byte-for-byte. This table is
+installed generated agent is a rendered file. The attribution render SHALL resolve
+the model and variant of every role the rendered source references. This table is
 attribution-only; the install path resolves the retained roles alone.
+
+**A retired path whose producing source this change deletes is source-absent.**
+The retired executables (`opsx-plan`, `opsx-run`, `opsx-watch-plan`,
+`opsx-supervise`, `opsx-worker-exec`, the retired DSH worker shim), the retired
+`lib/orchestrator`, `lib/supervisor`, `samples`, and autopilot-unit sources, and
+the supervised and controller-round execution agent sources are deleted here, and
+the retired inventory SHALL carry no source mapping for them rather than a mapping
+to a file that no longer exists. Their installed paths SHALL remain in the
+declared retired inventory, so removal and verification still visit and name them.
+Such a path is attributable only under tier 2; a wrapper, a shim, a package file,
+or a supervised agent installed by a previous version carries no generator marker,
+so it SHALL be reported by path and left on disk. It SHALL NOT be deleted by path
+name alone, and this change SHALL NOT add a third tier, a pinned-content table, or
+an unconditional removal line for it.
 
 The installer SHALL NOT carry a per-path table of content checks for source-absent
 retired paths, and SHALL NOT attribute a file by path alone: a file that matches no
-tier is reported by path and left on disk. That covers a locally modified legacy
-copy, a foreign file at a retired path, and a rendered copy whose model or variant
-environment has changed since the install.
+tier is reported by path and left on disk. That covers a stale legacy executable, a
+locally modified legacy copy, a foreign file at a retired path, and a rendered copy
+whose model or variant environment has changed since the install.
 
 A directory SHALL be removed only when every regular file in it is attributed under
 tier 1 or 2 and it holds no other file; a directory holding any unattributed file
@@ -228,7 +235,10 @@ visits, so it is neither removed nor reported.
 Verification SHALL exit non-zero for a retired artifact that is present and
 attributable, because that is the removal the install failed to perform.
 Verification SHALL report an unattributed file at a retired path without treating
-it as a failure, since the requirement forbids the installer from removing it.
+it as a failure, since the requirement forbids the installer from removing it. A
+machine that still holds a pre-change install therefore verifies successfully: its
+surviving retained artifacts are present, its retired source-absent copies are
+reported by path, and the operator removes them by hand if they are unwanted.
 
 **Recorded exception — the inherited legacy exact-path cleanup.** The
 unconditional exact-path cleanup for the retired ship assets and the superseded
@@ -267,25 +277,32 @@ because the install removes that path unconditionally.
 #### Scenario: An attributable legacy copy is removed
 
 - **WHEN** an operator runs an installer on a machine whose
-  `~/.local/bin/opsx-plan` matches a fresh render of the repository copy byte for
-  byte
+  `~/.local/lib/opsx-controller/plan-authoring.md` matches a fresh render of
+  `core/plan-authoring.md` byte for byte
 - **THEN** the installer removes it and reports the removal by path
 
-#### Scenario: A rendered retired agent is removed by re-render
-
-- **WHEN** `~/.config/opencode/agents/opsx-supervisor.md` exists from a previous
-  install, installed with its model placeholders substituted, and a fresh render of
-  `adapters/opencode/agents/opsx-supervisor.md` under the current model environment
-  is byte-identical to it
-- **THEN** the installer removes it and reports the removal by path, even though the
-  file carries no generator marker
-
-#### Scenario: A generated marker attributes a drifted source-absent path
+#### Scenario: A generated marker attributes a source-absent retired path
 
 - **WHEN** a retired path's installed file carries the phase-agent generator's
   marker comment and either its source is gone or its bytes differ from the
   current render of that source
 - **THEN** the installer removes it and reports the removal by path
+
+#### Scenario: A source-deleted retired executable is reported and kept
+
+- **WHEN** `~/.local/bin/opsx-plan` exists from a pre-change install, the
+  repository no longer ships the source it was copied from, and the file carries
+  no generated marker
+- **THEN** the installer reports that path as unattributed, leaves the file on
+  disk, completes the retained install, and `--verify` reports it without exiting
+  non-zero for it
+
+#### Scenario: A source-deleted retired directory is reported and kept
+
+- **WHEN** `~/.local/lib/opsx-controller/lib/supervisor` exists from a pre-change
+  install and the repository ships no `lib/supervisor` source
+- **THEN** the installer reports the directory by path and removes nothing, and
+  no file inside it is deleted by name alone
 
 #### Scenario: A locally modified legacy copy is reported and kept
 

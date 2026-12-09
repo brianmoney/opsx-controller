@@ -26,18 +26,6 @@ _TOML = "toml"
 # Each entry is (distribution label, repo-relative path, loader kind).
 _IMPLEMENTERS = (
     ("opencode", "adapters/opencode/agents/opsx-implementer.md", _MARKDOWN),
-    ("claude-code", "adapters/claude-code/agents/opsx-implementer.md", _MARKDOWN),
-    ("codex-cli", "adapters/codex-cli/agents/opsx-implementer.toml", _TOML),
-    ("dsh", "adapters/dsh/agents/opsx-implementer.md", _MARKDOWN),
-    ("plugin", "plugins/opsx-controller/agents/opsx-implementer.md", _MARKDOWN),
-)
-
-_REVIEWERS = (
-    ("opencode", "adapters/opencode/agents/opsx-reviewer.md", _MARKDOWN),
-    ("claude-code", "adapters/claude-code/agents/opsx-reviewer.md", _MARKDOWN),
-    ("codex-cli", "adapters/codex-cli/agents/opsx-reviewer.toml", _TOML),
-    ("dsh", "adapters/dsh/agents/opsx-reviewer.md", _MARKDOWN),
-    ("plugin", "plugins/opsx-controller/agents/opsx-reviewer.md", _MARKDOWN),
 )
 
 
@@ -182,47 +170,9 @@ class ImplementerInstructionContractTests(unittest.TestCase):
                     self.assertIn(clause, text, f"{label}: missing {clause!r}")
 
 
-class ReviewerInstructionContractTests(unittest.TestCase):
-    def test_all_distributions_declare_the_contract(self) -> None:
-        for label, relative, kind in _REVIEWERS:
-            with self.subTest(distribution=label):
-                text = _load((label, relative, kind))
-                for clause in _REVIEWER_CLAUSES:
-                    self.assertIn(clause, text, f"{label}: missing {clause!r}")
-
-    def test_reviewers_exclude_deferrals_from_findings(self) -> None:
-        for label, relative, kind in _REVIEWERS:
-            with self.subTest(distribution=label):
-                text = _load((label, relative, kind))
-                for clause in (
-                    "never encode them in finding_counts, findings, or fix_prompt",
-                    "Do not downgrade an accepted deferral to a note",
-                ):
-                    self.assertIn(clause, text, f"{label}: missing {clause!r}")
-
-    def test_obsolete_blanket_classification_is_gone(self) -> None:
-        for label, relative, kind in _REVIEWERS:
-            with self.subTest(distribution=label):
-                text = _load((label, relative, kind))
-                for clause in _OBSOLETE_REVIEWER_CLAUSES:
-                    self.assertNotIn(
-                        clause, text, f"{label}: obsolete classification survived"
-                    )
-
-    def test_reviewers_keep_mechanical_task_gate(self) -> None:
-        for label, relative, kind in _REVIEWERS:
-            with self.subTest(distribution=label):
-                text = _load((label, relative, kind))
-                self.assertIn(
-                    "verdict=fail with a blocking finding per unchecked "
-                    "non-(manual) task",
-                    text,
-                )
-
-
 class CodexTomlExtractionTests(unittest.TestCase):
     def test_codex_role_files_expose_developer_instructions(self) -> None:
-        for label, relative, kind in _IMPLEMENTERS + _REVIEWERS:
+        for label, relative, kind in _IMPLEMENTERS:
             if kind != _TOML:
                 continue
             with self.subTest(distribution=label):
@@ -230,94 +180,6 @@ class CodexTomlExtractionTests(unittest.TestCase):
                     (_ROOT / relative).read_text(encoding="utf-8")
                 )
                 self.assertTrue(data["developer_instructions"].strip())
-
-
-_POLICY_HEADING = "## Evidence-based completion and accepted deferrals"
-_CORE_CONTRACT = _ROOT / "core" / "controller-contract.md"
-_SKILL_CONTRACT = (
-    _ROOT / "skills" / "opsx-controller" / "references" / "controller-contract.md"
-)
-_CODEX_BUNDLE_FILES = (
-    "opsx-implementer.toml",
-    "opsx-reviewer.toml",
-    "opsx-archiver.toml",
-)
-
-_CLAUDE_PLUGIN_PHASES = ("implementer", "reviewer", "archiver")
-
-
-def _markdown_body(path: Path) -> str:
-    """Return the content after a leading YAML frontmatter block."""
-    text = path.read_text(encoding="utf-8")
-    if not text.startswith("---"):
-        return text
-    return text.split("---", 2)[2]
-
-
-def _policy_section_bytes(path: Path) -> bytes:
-    """Return the shared policy section bytes, heading through next heading."""
-    data = path.read_bytes()
-    start = data.index(_POLICY_HEADING.encode("utf-8"))
-    next_heading = data.find(b"\n## ", start)
-    end = len(data) if next_heading == -1 else next_heading + 1
-    return data[start:end]
-
-
-class SharedPolicyParityTests(unittest.TestCase):
-    def test_policy_section_is_byte_identical_across_references(self) -> None:
-        core_section = _policy_section_bytes(_CORE_CONTRACT)
-        skill_section = _policy_section_bytes(_SKILL_CONTRACT)
-        self.assertTrue(core_section.strip())
-        self.assertEqual(
-            core_section,
-            skill_section,
-            "shared policy section drifted between core/controller-contract.md "
-            "and skills/opsx-controller/references/controller-contract.md",
-        )
-
-
-class CodexBundleParityTests(unittest.TestCase):
-    def test_generated_plugin_toml_matches_authored_sources(self) -> None:
-        for name in _CODEX_BUNDLE_FILES:
-            with self.subTest(file=name):
-                authored = (
-                    _ROOT / "adapters" / "codex-cli" / "agents" / name
-                ).read_bytes()
-                generated = (
-                    _ROOT / "adapters" / "codex-cli" / "plugin" / "agents" / name
-                ).read_bytes()
-                self.assertEqual(
-                    generated,
-                    authored,
-                    "generated Codex plugin copy differs from its authored "
-                    "adapter source; awaiting bundle regeneration",
-                )
-
-
-class ClaudePluginParityTests(unittest.TestCase):
-    """The plugin agents share the generated Claude Code agent content.
-
-    Frontmatter differs (the plugin carries its own package description), so
-    parity is asserted on the body after the frontmatter block: both are
-    rendered from the same canonical body and client step.
-    """
-
-    def test_plugin_bodies_match_generated_claude_code_agents(self) -> None:
-        for phase in _CLAUDE_PLUGIN_PHASES:
-            with self.subTest(phase=phase):
-                adapter = _markdown_body(
-                    _ROOT / "adapters" / "claude-code" / "agents" / f"opsx-{phase}.md"
-                )
-                plugin = _markdown_body(
-                    _ROOT / "plugins" / "opsx-controller" / "agents" / f"opsx-{phase}.md"
-                )
-                self.assertTrue(adapter.strip())
-                self.assertEqual(
-                    plugin,
-                    adapter,
-                    "Claude plugin agent body drifted from the generated "
-                    "Claude Code agent; regenerate the phase agents",
-                )
 
 
 if __name__ == "__main__":

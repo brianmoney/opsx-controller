@@ -40,11 +40,6 @@ _ARCHIVER_BODY = _REPO / "core" / "phase-agents" / "archiver.md"
 
 _GENERATED_ARCHIVERS = (
     "adapters/opencode/agents/opsx-archiver.md",
-    "adapters/claude-code/agents/opsx-archiver.md",
-    "adapters/codex-cli/agents/opsx-archiver.toml",
-    "adapters/dsh/agents/opsx-archiver.md",
-    "adapters/codex-cli/plugin/agents/opsx-archiver.toml",
-    "plugins/opsx-controller/agents/opsx-archiver.md",
 )
 
 #: The exact release-audit check set. The perf/evidence-script check is retired,

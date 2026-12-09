@@ -42,12 +42,10 @@ is already committed in an ancestor of `HEAD` is allowed without an amend or a
 re-commit: the requirement is that final `HEAD` contains the reviewed tree
 entries and lineage, not that this run created a new object for them.
 
-When `IMPLEMENTATION_PATHS` is absent, fall back to the controller-owned
-`tracked_change_files` list in `STATE_FILE`, then to the union of all successful
-implement history `files_touched`, as described in step 3. That fallback serves
-controller-round dispatch; it never authorizes an archive-only scope while
-source differs from the archive parent, and it does not excuse a plan-level
-orchestrator from passing the explicit scope.
+When `IMPLEMENTATION_PATHS` is absent, use the union of successful implement
+history `files_touched`, as described in step 3. It never authorizes an
+archive-only scope while source differs from the archive parent, and it does
+not excuse a plan-level orchestrator from passing the explicit scope.
 
 Do not attempt to read a global archive prompt file: the controller ships no
 archive command surface. The workflow below is the complete archive contract.
@@ -64,11 +62,9 @@ Required workflow:
 1. Parse the input block.
 2. Read repo-root `AGENTS.md` if it exists; continue without it if missing.
    Never search parent or external directories for it.
-3. Read `STATE_FILE` when it exists. Use the controller-owned
-   `tracked_change_files` list as the default implementation file set for
-   explicit archive staging, and fall back to the union of all successful
-   implement history `files_touched` and `known_change_files` only when that
-   tracked list is missing.
+3. Read `STATE_FILE` when it exists; it is a compatibility input, not a source
+   of archive scope. Derive scope from explicit inputs and successful implement
+   history `files_touched` and `known_change_files`.
 4. Run `openspec status --change "<change>" --json`.
 5. Read the change tasks file and fail closed if any unchecked `- [ ]` task
    remains whose line does not end in `(manual)`. An unchecked task marked

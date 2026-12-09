@@ -211,13 +211,14 @@ class PlanOrchestratorContractTests(unittest.TestCase):
         text = _PLAN_AUTHORING.read_text(encoding="utf-8")
         flat = _flat(text)
         self.assertIn(
-            "distinct from `pause_before`, and neither substitutes for the "
-            "other",
+            "`pause_before` is a retired compiled-manifest concept with no "
+            "successor",
             flat,
         )
+        self.assertIn("native human gates use `human_gates`", flat)
         self.assertIn("a run-level stop before the change", flat)
         self.assertIn("compiled TOML manifest", flat)
-        self.assertIn("an approval step in the compiled DAG", flat)
+        self.assertIn("adds no manifest key", flat)
 
     def test_plan_authoring_human_gates_absence_and_unknown_slug(self) -> None:
         text = _PLAN_AUTHORING.read_text(encoding="utf-8")

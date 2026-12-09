@@ -138,7 +138,7 @@ class GeneratorRetirementTests(unittest.TestCase):
 
     def test_rendered_output_set_is_the_twenty_four_phase_agents(self) -> None:
         rendered = self.generator.render_outputs(_ROOT)
-        self.assertEqual(len(rendered), 24)
+        self.assertEqual(len(rendered), 8)
         self.assertEqual(
             [path for path in rendered if "ship" in path],
             [],
@@ -280,12 +280,15 @@ class HistoryPreservationTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertGreaterEqual(len(proc.stdout.strip().splitlines()), 17)
 
-    def test_plan_handoff_gate_wording_is_not_narrowed_here(self) -> None:
-        """The capability is change 7's to narrow; this change leaves it alone."""
+    def test_plan_handoff_gate_keeps_its_two_route_exclusions(self) -> None:
+        """Change 7 narrowed this from three to two; both survivors exclude the route."""
         text = (_ROOT / "openspec/specs/plan-handoff-gate/spec.md").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(text.count("opsx-ship"), 3)
+        # Before archive, the delegated scenario clause is still live; afterward,
+        # its removal leaves the two route exclusions required by the accepted delta.
+        expected = 3 if "it routes no work to `/opsx-ship`" in text else 2
+        self.assertEqual(text.count("opsx-ship"), expected)
 
 
 class NoAliasTests(unittest.TestCase):

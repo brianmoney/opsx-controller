@@ -10,9 +10,8 @@ spawns no subprocess, opens no network connection, and keeps no state between
 runs.
 
 Dependency contract: the Python standard library plus the retained ``lib.models``
-package. It never imports ``orchestrator``, ``lib.orchestrator``, or
-``lib.supervisor``, which is what makes "install an adapter's agents" independent
-of the deterministic runtime.
+package. It does not depend on the retired deterministic runtime or supervisor; adapter
+configuration remains separate from model-level execution.
 
 Usage::
 

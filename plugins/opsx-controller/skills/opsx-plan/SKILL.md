@@ -42,11 +42,8 @@ Command namespaces:
 
 - Upstream OpenSpec provides per-change commands (`/opsx:propose`,
   `/opsx:apply`, `/opsx:archive`).
-- opsx-controller provides plan-level commands (`opsx-plan`, `opsx-run`) and
-  the read-only structural validator (`opsx-validate`, or
-  `scripts/opsx-validate` from a repository checkout). Use
-  `opsx-run <change-id>` for the supported manual single-change loop. Do not
-  reference the deleted `opsx-drive` workflow.
+- The `opsx-orchestrator` conducts plan-level work; `opsx-validate` (or
+  `scripts/opsx-validate` from a repository checkout) validates plan structure.
 
 The authoring result must distinguish between:
 

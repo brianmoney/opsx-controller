@@ -5,10 +5,8 @@ output, byte-compare it against the committed copy, render into a temporary
 directory, assert the templates carry exactly one ``{{phase_body}}``
 placeholder, and assert the per-adapter metadata survives generation.
 
-The surface is twenty-four outputs over nine roles, not six distributions x
-three phases: the five non-OpenCode specs render the three controller-round
-phases and the OpenCode spec renders those three plus the six native roles, so
-the metadata maps keyed to phase names stay scoped to the non-native roles.
+The retained OpenCode distribution renders eight native roles from eight
+canonical bodies and eight templates.
 """
 
 from __future__ import annotations
@@ -20,7 +18,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -28,10 +25,9 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parents[2]
 _GENERATOR = _ROOT / "scripts" / "generate-phase-agents.py"
 
-_PHASES = ("implementer", "reviewer", "archiver")
+_PHASES = ("implementer", "archiver")
 
-#: Roles whose only distribution is OpenCode: the three controller-round phases
-#: plus the six native roles. Must match the generator's ``NATIVE_ROLES``.
+#: Roles whose only distribution is OpenCode. Must match the generator.
 _NATIVE_ROLES = _PHASES + (
     "orchestrator",
     "change-writer",
@@ -41,26 +37,16 @@ _NATIVE_ROLES = _PHASES + (
     "split-materializer",
 )
 
-_TEMPLATE_DIRS = (
-    "adapters/opencode/agent-templates",
-    "adapters/claude-code/agent-templates",
-    "adapters/codex-cli/agent-templates",
-    "adapters/dsh/agent-templates",
-    "plugins/opsx-controller/agent-templates",
-)
+_TEMPLATE_DIRS = ("adapters/opencode/agent-templates",)
 
-# Generated phase agents: the five non-OpenCode specs render the three
-# controller-round phases (5 x 3 = 15) and the OpenCode spec renders those three
-# plus the six native roles (1 x 9 = 9), so twenty-four outputs over nine roles.
-_GENERATED_OUTPUT_COUNT = 24
+# Eight OpenCode roles produce eight outputs.
+_GENERATED_OUTPUT_COUNT = 8
 
-#: Twenty-one templates: five distributions x three phases, plus six OpenCode
-#: native-role templates. The Codex plugin copy reuses the codex-cli template.
-_TEMPLATE_COUNT = 21
+# One OpenCode template per generated output.
+_TEMPLATE_COUNT = 8
 
 _MODEL_TOKENS = {
     "implementer": ("{env:OPSX_IMPLEMENTER_MODEL}", "{env:OPSX_IMPLEMENTER_VARIANT}"),
-    "reviewer": ("{env:OPSX_REVIEWER_MODEL}", "{env:OPSX_REVIEWER_VARIANT}"),
     "archiver": ("{env:OPSX_ARCHIVER_MODEL}", "{env:OPSX_ARCHIVER_VARIANT}"),
 }
 
@@ -83,8 +69,7 @@ class RenderParityTests(unittest.TestCase):
         self.assertEqual(
             len(rendered),
             _GENERATED_OUTPUT_COUNT,
-            "expected 24 generated outputs (five distributions x three phases, "
-            "plus the six OpenCode-only native roles)",
+            "expected eight OpenCode outputs",
         )
         for relative, expected in rendered.items():
             with self.subTest(output=relative):
@@ -192,13 +177,13 @@ class GenerationErrorTests(unittest.TestCase):
             )
 
     def test_missing_canonical_body_fails_closed(self) -> None:
-        missing = self.root / "core" / "phase-agents" / "reviewer.md"
+        missing = self.root / "core" / "phase-agents" / "archiver.md"
         missing.unlink()
         self._assert_fails_closed(f"missing canonical body: {missing}")
 
     def test_missing_template_fails_closed(self) -> None:
         missing = (
-            self.root / "adapters" / "dsh" / "agent-templates" / "opsx-archiver.md.tmpl"
+            self.root / "adapters" / "opencode" / "agent-templates" / "opsx-archiver.md.tmpl"
         )
         missing.unlink()
         self._assert_fails_closed(f"missing template: {missing}")
@@ -207,7 +192,7 @@ class GenerationErrorTests(unittest.TestCase):
         template = (
             self.root
             / "adapters"
-            / "dsh"
+            / "opencode"
             / "agent-templates"
             / "opsx-implementer.md.tmpl"
         )
@@ -223,7 +208,7 @@ class GenerationErrorTests(unittest.TestCase):
 
     def test_empty_canonical_body_fails_closed(self) -> None:
         """E2: a body file that exists but carries no text."""
-        empty = self.root / "core" / "phase-agents" / "reviewer.md"
+        empty = self.root / "core" / "phase-agents" / "archiver.md"
         empty.write_text("\n", encoding="utf-8")
         self._assert_fails_closed(
             f"empty canonical body: {empty}", assert_no_partial_write=True
@@ -249,9 +234,7 @@ class TemplateShapeTests(unittest.TestCase):
         self.assertEqual(
             len(templates),
             _TEMPLATE_COUNT,
-            "expected 21 templates (five distributions x three phases, plus six "
-            "OpenCode native-role templates); the Codex plugin copy reuses the "
-            "codex-cli template",
+            "expected eight OpenCode templates",
         )
         for template in templates:
             with self.subTest(template=str(template.relative_to(_ROOT))):
@@ -291,8 +274,7 @@ class MetadataPreservationTests(unittest.TestCase):
         self.generator = _load_generator()
 
     def test_generated_header_present_in_first_lines(self) -> None:
-        # Driven by the generator's own rendered keys, so every one of the 24
-        # outputs is covered instead of a hand-kept list of 18.
+        # Driven by the generator's rendered key set, covering every output.
         for relative in self.generator.render_outputs(_ROOT):
             role = Path(relative).name
             role = role[len("opsx-") :].rsplit(".", 1)[0]
@@ -311,68 +293,6 @@ class MetadataPreservationTests(unittest.TestCase):
                 with self.subTest(phase=phase, token=token):
                     self.assertIn(token, text)
 
-    def test_codex_metadata_survives(self) -> None:
-        sandbox_modes = {
-            "implementer": "workspace-write",
-            "reviewer": "read-only",
-            "archiver": "danger-full-access",
-        }
-        for phase, sandbox_mode in sandbox_modes.items():
-            for relative in (
-                f"adapters/codex-cli/agents/opsx-{phase}.toml",
-                f"adapters/codex-cli/plugin/agents/opsx-{phase}.toml",
-            ):
-                with self.subTest(output=relative):
-                    data = tomllib.loads(
-                        (_ROOT / relative).read_text(encoding="utf-8")
-                    )
-                    self.assertEqual(data["sandbox_mode"], sandbox_mode)
-                    self.assertEqual(
-                        data["model"], _MODEL_TOKENS[phase][0]
-                    )
-                    self.assertEqual(data["model_reasoning_effort"], "high")
-                    self.assertTrue(data["developer_instructions"].strip())
-
-    def test_claude_metadata_survives(self) -> None:
-        expectations = {
-            "implementer": ("Read, Edit, MultiEdit, Write, Glob, Grep, Bash", "high"),
-            "reviewer": ("Read, Glob, Grep, Bash", "xhigh"),
-            "archiver": ("Read, Edit, MultiEdit, Write, Glob, Grep, Bash", "high"),
-        }
-        for phase, (tools, effort) in expectations.items():
-            for prefix in ("adapters/claude-code/agents", "plugins/opsx-controller/agents"):
-                relative = f"{prefix}/opsx-{phase}.md"
-                with self.subTest(output=relative):
-                    text = (_ROOT / relative).read_text(encoding="utf-8")
-                    self.assertIn(f"tools: {tools}", text)
-                    self.assertIn("model: inherit", text)
-                    self.assertIn(f"effort: {effort}", text)
-
-    def test_dsh_files_have_no_frontmatter(self) -> None:
-        for phase in _PHASES:
-            text = (
-                _ROOT / "adapters/dsh/agents" / f"opsx-{phase}.md"
-            ).read_text(encoding="utf-8")
-            with self.subTest(phase=phase):
-                self.assertFalse(text.startswith("---"))
-                self.assertIn("DeepSeek Harness", text)
-
-
-class ClaudePluginParityTests(unittest.TestCase):
-    def test_plugin_body_matches_generated_claude_code_body(self) -> None:
-        for phase in _PHASES:
-            with self.subTest(phase=phase):
-                claude = (
-                    _ROOT / "adapters/claude-code/agents" / f"opsx-{phase}.md"
-                ).read_text(encoding="utf-8")
-                plugin = (
-                    _ROOT / "plugins/opsx-controller/agents" / f"opsx-{phase}.md"
-                ).read_text(encoding="utf-8")
-                self.assertEqual(
-                    claude.split("---", 2)[2],
-                    plugin.split("---", 2)[2],
-                    "Claude plugin body drifted from the generated Claude Code agent",
-                )
 
 
 if __name__ == "__main__":

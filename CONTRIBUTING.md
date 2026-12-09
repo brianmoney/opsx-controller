@@ -2,10 +2,9 @@
 
 ## Running the tests
 
-Two independent suites, both stdlib/runtime only — no repo `.venv` or
-`node_modules` required.
+The Python suite uses the standard library; no repo `.venv` is required.
 
-Python (3.11+, stdlib-only — the orchestrator relies on `tomllib`):
+Python (3.11+, standard library):
 
 ```bash
 python3 -m unittest discover -t . -s tests
@@ -16,36 +15,22 @@ Run it from the repository root. Discovery picks up any `test_*.py` under
 `__init__.py` when you create a new test package, or discovery will skip the
 directory without saying so.
 
-To run one module or one test while iterating:
-
-```bash
-python3 -m unittest tests.orchestrator.test_opsx_plan
-python3 -m unittest tests.orchestrator.test_opsx_plan.ArchiveCommitEvidenceGateTests
-```
-
-JavaScript (Node, no dependencies):
-
-```bash
-node tests/opencode/test-opsx-usage-emitter.js
-```
-
-Both run in CI on every push and pull request (`.github/workflows/test.yml`).
+To run one module or test while iterating, use its current `tests.*` module path. The Python suite runs in CI on every push and pull request (`.github/workflows/test.yml`).
 
 ## Why stdlib-only
 
-`orchestrator/opsx-plan.py` is deliberately dependency-free. It's the thing
+`opsx-orchestrator` is the model-level plan conductor. It is the thing
 that drives your actual OpenSpec changes through implement/review/archive —
-keeping it stdlib-only means no supply-chain surface and no version drift
-between environments. Contributions to the orchestrator should preserve this.
+the native agent conducts plan-level work. Keep repository validators and helpers
+stdlib-only where practical.
 
 ## The OpenSpec-driven workflow
 
 Changes to this repo's own behavior are expected to go through the same
 OpenSpec change workflow the tool implements: propose a change under
 `openspec/changes/<id>/` (proposal, design, tasks, delta specs), implement
-it, review it, and archive it. Start with `core/controller-contract.md`,
-`core/state-schema.md`, and `core/phase-protocol.md` for the shared contract
-every adapter implements.
+it, review it, and archive it. Start with `core/phase-protocol.md` for the
+native phase contracts.
 
 Ordinary bug fixes and small, self-contained PRs don't need to go through
 the full OpenSpec ceremony — use judgment.

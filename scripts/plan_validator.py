@@ -18,8 +18,7 @@ wrong" from "I could not run the check".
 
 It is standard-library only, self-contained, and read-only. It writes no file,
 keeps no state between runs, dispatches nothing, spawns no subprocess, opens no
-network connection, and never imports the deterministic runtime
-(``orchestrator``, ``lib.orchestrator``, or ``lib.supervisor``). The parser is a
+network connection, and never imports or invokes the retired deterministic runtime or supervisor. The parser is a
 small reader for the documented shape — frontmatter scalars and block
 sequences, the documented ``split_authorizations`` mapping shape, ATX ``##`` and
 ``###`` headings, and per-change ``**Field:**`` paragraphs — not a general YAML

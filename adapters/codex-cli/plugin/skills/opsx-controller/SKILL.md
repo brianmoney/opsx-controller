@@ -3,8 +3,7 @@ name: opsx-controller
 description:
   Guided plan-level orchestration for OpenSpec repositories. Use when a repo
   already uses OpenSpec and you want either the model-level `opsx-orchestrator`
-  (a markdown plan or one already-authored change, with no compiled manifest) or
-  the deterministic `opsx-plan`/`opsx-run` implement-review-archive loop.
+  (a markdown plan or one already-authored change).
   Per-change propose, apply, archive, and verify work stays with upstream
   OpenSpec.
 license: MIT
@@ -33,16 +32,9 @@ Route by the mode you are actually using:
   repository; verify command forms against repository docs. It does not use the
   deterministic `STATE_FILE`, `max_rounds`, `no_progress_streak`, or
   `context_cache`, and it has no numeric corrective cap.
-- **Deterministic (`opsx-plan` / `opsx-run`).** `opsx-plan compile` turns a
-  markdown plan into a runnable TOML dependency DAG; `opsx-plan run` (and
-  `opsx-run <change-id>`) sequence changes through implement → review → archive
-  with a strict review gate and durable per-change state. Read these references
-  for that path:
-  - `references/controller-contract.md` — deterministic controller contract
-  - `references/state-schema.md` — per-change `STATE_FILE` compatibility
-    snapshot
-  - `references/phase-protocol.md` — deterministic phase handoff
-  - `references/adapters.md` — adapter and dispatch matrix
+- Read `references/controller-contract.md`, `references/phase-protocol.md`, and
+  `references/adapters.md` for the native orchestration and adapter contract.
+  The retired deterministic state schema is not part of the supported workflow.
 
 Per-change propose, apply, archive, and verify remain upstream OpenSpec work.
 
@@ -64,20 +56,6 @@ upstream OpenSpec.
 3. Plan authoring follows the shared client-neutral reference
    `core/plan-authoring.md` in the source repository.
 
-**Deterministic orchestration** (`opsx-plan` / `opsx-run`):
-
-1. Write a compilable markdown implementation plan following the shared
-   client-neutral reference `core/plan-authoring.md`.
-2. `opsx-plan compile` converts it into a runnable TOML dependency DAG.
-3. `opsx-plan run` sequences changes through direct implement → review →
-   archive dispatch, with durable per-change state and a strict review gate.
-   A plan missing any of `implement_invoke`, `review_invoke`, or
-   `archive_invoke` fails closed at load time — direct dispatch is the only
-   execution model.
-
-`opsx-run <change-id>` is the supported manual single-change loop; it is pinned
-to the OpenCode adapter.
-
 **Per-change work (upstream OpenSpec):** for a single change, use the upstream
 OpenSpec commands and skills for propose, apply, archive, and verify. That is
 the only per-change route: no controller-owned conductor command exists, and a
@@ -94,7 +72,4 @@ This package is a guide and reference bundle.
 - For other coding clients, map the same controller contract onto client-native
   commands, skills, or agents.
 
-For the deterministic path, keep the durable state contract, strict review gate,
-and explicit archive scope intact. For the model-level path, keep the fresh
-reviewer, the closure-evidence narrowing rule, and explicit archive scope
-intact.
+Preserve human gates, authorized split boundaries, review evidence, and explicit archive scope in the native orchestrator workflow.

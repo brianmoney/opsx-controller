@@ -18,17 +18,12 @@ Then invoke the plugin skills as:
 Plugin contents:
 
 - `skills/opsx-plan/SKILL.md`: implementation-plan authoring entrypoint
-- `agents/opsx-implementer.md`: implementation phase agent
-- `agents/opsx-reviewer.md`: review phase agent
-- `agents/opsx-archiver.md`: archive phase agent
 - `agents/opsx-plan-author.md`: implementation-plan authoring agent
 
-This plugin packages the Claude Code adapter's plan-level orchestration surface
-and its implement/review/archive phase agents. Plan documents are authored
-against the shared client-neutral reference `core/plan-authoring.md`. Per-change
-propose, apply, archive, and verify work goes through upstream OpenSpec; the
-plugin's phase agents are invoked by `opsx-plan` through its configured direct
-stage invokes, not directly by the user.
+This plugin packages plan authoring only. Execution is model-level conduction by
+`opsx-orchestrator`; per-change propose, apply, archive, and verify work goes
+through upstream OpenSpec. The retired deterministic runner, compiler, manifest,
+supervisor, and plugin execution agents are not supported.
 
 Validator note:
 

@@ -9,12 +9,9 @@ One canonical source family feeds this generator:
   metadata and steps and a single ``{{phase_body}}`` placeholder.
 
 The role set is per spec rather than one list applied to every distribution, so
-a distribution renders exactly the roles it has templates for. The five
-non-OpenCode specs (Claude Code, Codex CLI, dsh, the shared Codex plugin copy,
-and the OpenCode controller plugin) render the three controller-round phases;
-the OpenCode spec renders those three plus the six native roles. That is nine
-canonical bodies, twenty-one templates, and twenty-four committed outputs
-(5 x 3 + 1 x 9).
+a distribution renders exactly the roles it has templates for. Only the OpenCode spec remains, rendering the two retained controller roles
+plus the six native roles: eight canonical bodies, eight templates, and eight
+committed outputs (1 x 8).
 
 This generator renders the committed phase-agent files from those shared
 inputs.
@@ -35,7 +32,7 @@ import sys
 from collections import OrderedDict
 from pathlib import Path
 
-PHASES = ("implementer", "reviewer", "archiver")
+PHASES = ("implementer", "archiver")
 
 #: Roles whose only distribution today is OpenCode.
 NATIVE_ROLES = PHASES + (
@@ -59,36 +56,7 @@ _SPECS = (
         "yaml",
         NATIVE_ROLES,
     ),
-    (
-        "adapters/claude-code/agents/opsx-{role}.md",
-        "adapters/claude-code/agent-templates/opsx-{role}.md.tmpl",
-        "yaml",
-        PHASES,
-    ),
-    (
-        "adapters/codex-cli/agents/opsx-{role}.toml",
-        "adapters/codex-cli/agent-templates/opsx-{role}.toml.tmpl",
-        "toml",
-        PHASES,
-    ),
-    (
-        "adapters/dsh/agents/opsx-{role}.md",
-        "adapters/dsh/agent-templates/opsx-{role}.md.tmpl",
-        "html",
-        PHASES,
-    ),
-    (
-        "adapters/codex-cli/plugin/agents/opsx-{role}.toml",
-        "adapters/codex-cli/agent-templates/opsx-{role}.toml.tmpl",
-        "toml",
-        PHASES,
-    ),
-    (
-        "plugins/opsx-controller/agents/opsx-{role}.md",
-        "plugins/opsx-controller/agent-templates/opsx-{role}.md.tmpl",
-        "yaml",
-        PHASES,
-    ),
+
 )
 
 

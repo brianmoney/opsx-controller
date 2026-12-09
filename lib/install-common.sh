@@ -115,43 +115,23 @@ OPSX_RETAINED_DSH_GLOBAL=(".config/opsx-controller/dsh/README.md" ".config/opsx-
 OPSX_RETAINED_DSH_PROJECT=(".opsx-controller/dsh/README.md" ".opsx-controller/dsh/plan-authoring.md")
 # Literal installed-path => source mappings for retired executables.
 declare -A OPSX_RETIRED_SOURCE_GLOBAL=(
-  [".local/bin/opsx-plan"]="orchestrator/opsx-plan.py"
-  [".local/bin/opsx-run"]="orchestrator/opsx-plan.py"
-  [".local/bin/opsx-watch-plan"]="scripts/opsx-watch-plan"
-  [".local/bin/opsx-supervise"]="adapters/opencode/bin/opsx-supervise"
-  [".local/bin/opsx-worker-exec"]="adapters/opencode/bin/opsx-worker-exec"
-  [".local/bin/opsx-dsh-worker"]="adapters/dsh/bin/opsx-dsh-worker"
 )
 declare -A OPSX_RETIRED_SOURCE_PROJECT=(
-  [".opsx-controller/bin/opsx-plan"]="orchestrator/opsx-plan.py"
-  [".opsx-controller/bin/opsx-run"]="orchestrator/opsx-plan.py"
-  [".opsx-controller/bin/opsx-watch-plan"]="scripts/opsx-watch-plan"
-  [".opsx-controller/bin/opsx-supervise"]="adapters/opencode/bin/opsx-supervise"
-  [".opsx-controller/bin/opsx-worker-exec"]="adapters/opencode/bin/opsx-worker-exec"
-  [".opsx-controller/bin/opsx-dsh-worker"]="adapters/dsh/bin/opsx-dsh-worker"
 )
 declare -A OPSX_RETIRED_DIRECTORY_GLOBAL=(
-  [".local/lib/opsx-controller/lib/orchestrator"]="lib/orchestrator"
-  [".local/lib/opsx-controller/lib/supervisor"]="lib/supervisor"
   [".local/lib/opsx-controller/lib/metrics"]="lib/metrics"
   [".local/lib/opsx-controller/lib/pricing"]="lib/pricing"
   [".local/lib/opsx-controller/lib/models"]="lib/models"
   [".local/lib/opsx-controller/docs"]="docs"
-  [".local/lib/opsx-controller/systemd"]="systemd"
 )
 declare -A OPSX_RETIRED_DIRECTORY_PROJECT=(
-  [".opsx-controller/lib/orchestrator"]="lib/orchestrator"
-  [".opsx-controller/lib/supervisor"]="lib/supervisor"
   [".opsx-controller/lib/metrics"]="lib/metrics"
   [".opsx-controller/lib/pricing"]="lib/pricing"
   [".opsx-controller/lib/models"]="lib/models"
   [".opsx-controller/docs"]="docs"
-  [".opsx-controller/systemd"]="systemd"
 )
 OPSX_RETIRED_SOURCE_GLOBAL[".local/lib/opsx-controller/plan-authoring.md"]="core/plan-authoring.md"
 OPSX_RETIRED_SOURCE_PROJECT[".opsx-controller/plan-authoring.md"]="core/plan-authoring.md"
-OPSX_RETIRED_DIRECTORY_GLOBAL[".local/lib/opsx-controller/samples"]="orchestrator/samples"
-OPSX_RETIRED_DIRECTORY_PROJECT[".opsx-controller/samples"]="orchestrator/samples"
 
 opsx_retired_source() {
   local surface="$1" suffix="$2" mapped="" key tail scope

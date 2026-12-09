@@ -87,13 +87,13 @@ archive it, and reports the resume instruction. A later change whose dependency
 is a gated change is not started either. Changes that are not listed are
 orchestrator-owned and are driven to completion without per-change questions.
 
-`human_gates` is distinct from `pause_before`, and neither substitutes for the
-other:
+`pause_before` is a retired compiled-manifest concept with no successor;
+`human_gates` is the native human boundary:
 
 | Field | Declared in | Read by | Gates |
 |-------|-------------|---------|-------|
 | `human_gates` | plan frontmatter | the model-level `opsx-orchestrator` run | a run-level stop before the change |
-| `pause_before` | compiled TOML manifest | the `opsx-plan` / `opsx-run` controller | an approval step in the compiled DAG |
+| `pause_before` | retired compiled TOML manifest | none | no successor; native human gates use `human_gates` |
 
 The validator checks that every `human_gates` entry resolves to a `### Change:`
 heading in the same document and that no entry repeats; an unknown slug is
@@ -274,7 +274,7 @@ implement may leave it unchecked, review does not flag it, and archive still
 succeeds — recording it as an operator checklist to complete after the change
 is archived.
 
-For a change that will run unattended under `opsx-plan`, keep side-effecting
+For a change that will run unattended under the model-level orchestrator, keep side-effecting
 live-runtime verification out of `tasks.md` entirely. Express operator
 follow-up as prose in the proposal or design, or cover it with automated
 tests. If a manual step must stay a task, mark the task line `(manual)`.
@@ -410,15 +410,10 @@ opsx-controller provides plan-level orchestration commands:
   From a repository checkout it is `scripts/opsx-validate <plan>`; after an
   installer deploys it, it is `opsx-validate <plan>` on `PATH`. It reads one
   document, prints diagnostics, and exits.
-- **`opsx-plan`** — the deterministic controller CLI (run and report on
-  multi-change plans). The CLI entrypoint is installed to
-  `~/.local/bin/opsx-plan`. It is not an authoring or validation dependency.
-- **`opsx-run`** — manual single-change controller loop (OpenCode only: the
-  `run-one` path is pinned to the OpenCode adapter and has no `--adapter` flag;
-  Claude Code and dsh run a single change through a one-change plan manifest
-  instead). Codex CLI plan-run is unsupported — the adapter defines no stage
-  invokes.
-- **`opsx-watch-plan`** — live stage-log follower.
+The deterministic `opsx-plan`/`opsx-run` runtime, compiler/manifests, and
+`opsx-watch-plan` are retired. The native OpenCode `opsx-orchestrator` is the
+sole execution authority; markdown plans need no compile or supervisor step.
+
 
 ### Rule
 
@@ -430,11 +425,8 @@ A single change that is not part of a named plan is driven on the approved
 model-level path by a configured `opsx-orchestrator` invocation with
 `START_CHANGE: <change-id>` — or `CHANGE: <change-id>` with no `PLAN` — which
 resolves one already-authored change by slug and drives it with no compiled
-manifest and no mandatory split. No compile step is required for that mode, and
-`opsx-run` is not the answer for standalone model-level work: it is the
-deterministic single-change controller entrypoint, not the model-level
-standalone route. There is no per-change conductor command, so no standalone
-form is routed to one.
+manifest and no mandatory split. No compile step is required; this is the native standalone route. Per-change
+propose, apply, archive, and verify remain upstream OpenSpec work.
 
 ## Current OpenSpec Facts
 

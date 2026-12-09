@@ -166,23 +166,6 @@ the earlier correction was insufficient.
 - **THEN** the next corrective handoff preserves its locus and explains the inadequate prior fix
 - **AND** the implementer reassesses the execution/evidence path and verifies the root-cause correction before claiming closure
 
-### Requirement: Corrective handoffs persist across retry dispatch
-The controller SHALL persist a failed review's complete corrective handoff in
-both `last_review.fix_prompt` and `latest_fix_prompt`, and SHALL supply it as
-`LATEST_FIX_PROMPT` to the next implementation dispatch. A clean review SHALL
-clear `latest_fix_prompt` only after recording the passing result.
-
-#### Scenario: Multiple findings survive state persistence
-- **WHEN** a reviewer returns a failed handoff containing multiple labeled
-  findings
-- **THEN** the per-change state retains the complete handoff and the next
-  implementation input contains the same labeled sections
-
-#### Scenario: Passing review clears stale retry scope
-- **WHEN** a later review passes with zero findings after a prior failed review
-- **THEN** `latest_fix_prompt` is empty and subsequent controller state does not
-  present the prior corrective handoff as active work
-
 ### Requirement: Plan-level reviews use an adversarial coverage matrix the reviewer derives
 
 A plan-level change review SHALL test the case classes the change’s surfaces
