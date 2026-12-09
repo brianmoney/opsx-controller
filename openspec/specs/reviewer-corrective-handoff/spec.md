@@ -166,23 +166,6 @@ the earlier correction was insufficient.
 - **THEN** the next corrective handoff preserves its locus and explains the inadequate prior fix
 - **AND** the implementer reassesses the execution/evidence path and verifies the root-cause correction before claiming closure
 
-### Requirement: Corrective handoffs persist across retry dispatch
-The controller SHALL persist a failed review's complete corrective handoff in
-both `last_review.fix_prompt` and `latest_fix_prompt`, and SHALL supply it as
-`LATEST_FIX_PROMPT` to the next implementation dispatch. A clean review SHALL
-clear `latest_fix_prompt` only after recording the passing result.
-
-#### Scenario: Multiple findings survive state persistence
-- **WHEN** a reviewer returns a failed handoff containing multiple labeled
-  findings
-- **THEN** the per-change state retains the complete handoff and the next
-  implementation input contains the same labeled sections
-
-#### Scenario: Passing review clears stale retry scope
-- **WHEN** a later review passes with zero findings after a prior failed review
-- **THEN** `latest_fix_prompt` is empty and subsequent controller state does not
-  present the prior corrective handoff as active work
-
 ### Requirement: Plan-level reviews use an adversarial coverage matrix the reviewer derives
 
 A plan-level change review SHALL test the case classes the change’s surfaces
@@ -399,6 +382,15 @@ the writer and never by a session the writer spawned. The reviewer SHALL review 
 an immutable accepted candidate. A diff that changes during review SHALL be
 reported as a moving target and SHALL NOT be reviewed as a mixed revision.
 
+The native reviewer's instruction body SHALL be authored once, client-neutrally,
+at `core/phase-agents/review.md`, and SHALL be rendered to the OpenCode reviewer
+agent by `scripts/generate-phase-agents.py`. It is distinct from
+`core/phase-agents/reviewer.md`, which is the instruction body for the
+controller-round reviewer role; neither body SHALL be substituted for the other,
+and the reviewer agent file SHALL NOT be authored or edited by hand. This clause
+records where the native reviewer body lives; it changes no review requirement
+of this capability.
+
 Every re-review that follows a scoped fix SHALL read the corrective diff, the
 prior findings, and the regression surface the findings could plausibly affect.
 It SHALL NOT review only the last correction, and it SHALL report each prior
@@ -453,6 +445,13 @@ evidence.
 - **WHEN** the same defect class is blocking in one round and advisory in the next
 - **THEN** the reviewer records an explicit adjudication note naming the reason
   for the change
+
+#### Scenario: The native reviewer body has one authored source
+- **WHEN** a native reviewer instruction clause changes
+- **THEN** the change is made in `core/phase-agents/review.md` and reaches the
+  installed reviewer agent through regeneration, without editing the reviewer
+  agent file or the distinct controller-round `core/phase-agents/reviewer.md`
+  body
 
 ### Requirement: Prior blockers close only through a stable identity and structured evidence
 

@@ -1,5 +1,2 @@
-# Completion checks
-- For orchestrator or adapter changes, run both `python3 -m unittest discover -t . -s tests` and `node tests/opencode/test-opsx-usage-emitter.js` from the repository root.
-- For OpenSpec artifact changes, run `openspec validate <change> --strict` or `openspec validate --all` as appropriate.
-- New Python test packages require `__init__.py` so unittest discovery includes them.
-- After code touching installed-runtime sources, maintainer must reinstall the relevant adapter with `--global --verify` after merge.
+- Run `python3 -m unittest discover -t . -s tests` from the repository root.
+- Native model-level plan conduction uses `opsx-orchestrator`; no deterministic compile/runner or separate JavaScript emitter suite remains.

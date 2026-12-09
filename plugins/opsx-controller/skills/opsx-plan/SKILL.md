@@ -1,5 +1,5 @@
 ---
-description: Author one phased OpenSpec implementation-plan markdown document in Claude Code and only claim compilation when the claude-code adapter compiler self-check actually runs.
+description: Author one phased OpenSpec implementation-plan markdown document in Claude Code and report the read-only structural validator's result truthfully.
 argument-hint: [planning-request]
 disable-model-invocation: true
 allowed-tools: Read, Glob, Grep, Bash, Agent(opsx-controller:opsx-plan-author)
@@ -26,9 +26,9 @@ Workflow:
 3. Read the installed plan-authoring reference:
    `.claude/opsx-controller/plan-authoring.md` (project-first) or
    `~/.claude/opsx-controller/plan-authoring.md` (global fallback). This
-   reference contains the full machine-read compile convention, document
-   structure, dependency rules, current OpenSpec facts, and plan-quality
-   heuristics. If neither the project-level nor the global
+   reference contains the document structure, the validator-checked
+   structural rules, dependency rules, current OpenSpec facts, and
+   plan-quality heuristics. If neither the project-level nor the global
    `plan-authoring.md` exists, stop and report that the shared
    plan-authoring guidance is unavailable; do not author from memory, do
    not reproduce a convention, and do not claim the reference was read.
@@ -42,16 +42,18 @@ Command namespaces:
 
 - Upstream OpenSpec provides per-change commands (`/opsx:propose`,
   `/opsx:apply`, `/opsx:archive`).
-- opsx-controller provides plan-level commands (`opsx-plan`, `opsx-run`).
-  Use `opsx-run <change-id>` for the supported manual single-change loop.
-  Do not reference the deleted `opsx-drive` workflow.
+- The `opsx-orchestrator` conducts plan-level work; `opsx-validate` (or
+  `scripts/opsx-validate` from a repository checkout) validates plan structure.
 
 The authoring result must distinguish between:
 
-- markdown authored and compile self-check passed (via
-  `opsx-plan compile --adapter claude-code <doc> -o /tmp/opsx-plan-selfcheck.toml --force`)
-- markdown authored but compile self-check unavailable because `opsx-plan`
-  and/or a resolved `controller` model for `claude-code` was not configured
+- markdown authored and the read-only validator self-check passed
+- markdown authored but not validated because no validator entry point
+  resolved (`opsx-validate` on `PATH` or `scripts/opsx-validate` from a
+  repository checkout)
 
-Never present markdown authoring as successful TOML compilation unless the
-compile self-check actually ran and succeeded.
+Never present markdown authoring as a compile or TOML-manifest result. There is
+no compilation step: no compile adapter, compile client, controller model, or
+manifest is involved in authoring. The validator proves a split entry's mapped
+obligation partition only; completeness of the obligation map remains the
+orchestrator's and materializer's judgment.

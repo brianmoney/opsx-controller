@@ -11,7 +11,12 @@ I/O, reads no clock, and uses no randomness:
 * scope discipline, where an out-of-scope finding is a follow-up and a
   previously establishable one is a reviewer process defect;
 * fix-while-narrowing keyed to stable blocker identity and closure evidence,
-  with no round budget and no inherited cap;
+  with no round budget and no inherited cap; identity is the ``blocker_id``
+  alone, so a reworded report of the same defect keeps its identity;
+* review-dispatch independence, where the reviewer is never the writer or a
+  session the writer spawned, a reviewer session an earlier round already used is
+  refused so every round takes a fresh reviewer, and a tree that moved after the
+  frozen revision fails the review rather than passing against the current tree;
 * reviewer-owned coverage and the adjudicated field inventory, including the
   rule that a missing accepted-surface row is gate-producing and a secret value
   is never echoed;
@@ -131,16 +136,48 @@ STOP_REASONS = (
 
 @dataclass(frozen=True)
 class ReviewFinding:
-    """One finding, identified by a stable blocker id and a severity."""
+    """One finding, identified by a stable blocker id and a severity.
+
+    ``text`` is the reviewer's wording for the finding. It is deliberately
+    excluded from identity: a re-worded report of the same defect is the same
+    blocker, so ``text`` may change freely between rounds without creating a new
+    identity. Defaults to the empty string so existing constructor calls are
+    unaffected.
+    """
 
     blocker_id: str
     severity: str = "critical"
+    text: str = ""
 
     def __post_init__(self) -> None:
         if self.severity not in SEVERITIES:
             raise ValueError(
                 f"severity must be one of {SEVERITIES}: {self.severity!r}"
             )
+
+    @property
+    def identity(self) -> str:
+        """Return the stable blocker identity: the id alone, never the text."""
+
+        return self.blocker_id
+
+
+def finding_identity(finding: ReviewFinding) -> str:
+    """Return one finding's stable identity, keyed on ``blocker_id`` only.
+
+    Requirement: a reworded finding keeps its identity, and two findings with the
+    same wording and different ids are different blockers. Wording is display
+    only and never participates in the key.
+    """
+
+    return finding.blocker_id
+
+
+def same_blocker(first: ReviewFinding, second: ReviewFinding) -> bool:
+    """Return whether two findings are the same blocker by stable identity."""
+
+    return finding_identity(first) == finding_identity(second)
+
 
 
 @dataclass(frozen=True)
@@ -315,6 +352,108 @@ def fix_while_narrowing(
             authorization=authorization,
         )
     return FixDecision("fix", ("proper-subset-with-closure-evidence",))
+
+
+# ---------------------------------------------------------------------------
+# Review dispatch independence
+# ---------------------------------------------------------------------------
+
+#: The reasons a review dispatch is refused. Each is a distinct defect class.
+REVIEW_DISPATCH_DEFECTS = (
+    "reviewer-identity-missing",
+    "reviewer-is-the-writer",
+    "reviewer-spawned-by-writer",
+    "reviewer-session-was-the-writer",
+    "reviewer-reused-from-earlier-round",
+    "tree-moved-after-freeze",
+)
+
+
+@dataclass(frozen=True)
+class ReviewDispatch:
+    """One reviewer dispatch decision against the single-writer discipline.
+
+    Requirement: a reviewer is never the writer or a session the writer spawned,
+    a fresh independent reviewer is dispatched for every review round, and a
+    tree that changed after the frozen revision is a failed review rather than a
+    review of the current tree.
+
+    Freshness is per round: the reviewer session the prior round used is refused
+    on this round even when it is otherwise independent.
+    """
+
+    acceptable: bool
+    defects: tuple[str, ...]
+    verdict: str = "accepted"
+
+
+def review_dispatch(
+    *,
+    writer_identity: str,
+    reviewer_identity: str,
+    writer_spawned_reviewer: bool = False,
+    reviewer_session_was_writer: bool = False,
+    prior_reviewer_sessions: Iterable[str] = (),
+    frozen_revision: str = "",
+    current_revision: str = "",
+) -> ReviewDispatch:
+    """Decide whether one reviewer dispatch satisfies review independence.
+
+    * a reviewer that is the writer is refused;
+    * a reviewer the writer spawned is refused, and so is a session the writer
+      previously used;
+    * a reviewer session any earlier round already used is refused: every review
+      round takes a fresh reviewer, so reuse is a dispatch defect rather than a
+      continuation;
+    * a tree whose current identity differs from the frozen revision fails the
+      review: the diff moved, so the result is not a partial pass.
+
+    ``prior_reviewer_sessions`` is the reviewer-session history of the earlier
+    review rounds for this change. It is empty on the first round, so round 1 is
+    accepted with no prior identity; on a later round, naming a session from that
+    history is a refused reuse. The argument is an identity history, never a
+    count or an allowance, so it cannot reintroduce a round budget.
+    """
+
+    history = tuple(session for session in prior_reviewer_sessions if session)
+
+    defects: list[str] = []
+    if not reviewer_identity:
+        defects.append("reviewer-identity-missing")
+    if reviewer_identity and reviewer_identity == writer_identity:
+        defects.append("reviewer-is-the-writer")
+    if writer_spawned_reviewer:
+        defects.append("reviewer-spawned-by-writer")
+    if reviewer_session_was_writer:
+        defects.append("reviewer-session-was-the-writer")
+    if reviewer_identity and reviewer_identity in history:
+        defects.append("reviewer-reused-from-earlier-round")
+
+    moved = bool(frozen_revision) and current_revision != frozen_revision
+    if moved:
+        defects.append("tree-moved-after-freeze")
+
+    if "reviewer-is-the-writer" in defects or "reviewer-identity-missing" in defects:
+        verdict = "refused"
+    elif (
+        "reviewer-spawned-by-writer" in defects
+        or "reviewer-session-was-the-writer" in defects
+    ):
+        verdict = "refused"
+    elif "reviewer-reused-from-earlier-round" in defects:
+        verdict = "refused"
+    elif moved:
+        # The reviewer is independent, but the tree moved under it: the review
+        # failed rather than passing against a different snapshot.
+        verdict = "failed-review"
+    else:
+        verdict = "accepted"
+
+    return ReviewDispatch(
+        acceptable=not defects,
+        defects=tuple(defects),
+        verdict=verdict,
+    )
 
 
 # ---------------------------------------------------------------------------

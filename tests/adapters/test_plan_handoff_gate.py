@@ -20,6 +20,7 @@ Two families live here:
 from __future__ import annotations
 
 import copy
+import inspect
 import json
 import re
 import tempfile
@@ -39,11 +40,6 @@ _ARCHIVER_BODY = _REPO / "core" / "phase-agents" / "archiver.md"
 
 _GENERATED_ARCHIVERS = (
     "adapters/opencode/agents/opsx-archiver.md",
-    "adapters/claude-code/agents/opsx-archiver.md",
-    "adapters/codex-cli/agents/opsx-archiver.toml",
-    "adapters/dsh/agents/opsx-archiver.md",
-    "adapters/codex-cli/plugin/agents/opsx-archiver.toml",
-    "plugins/opsx-controller/agents/opsx-archiver.md",
 )
 
 #: The exact release-audit check set. The perf/evidence-script check is retired,
@@ -1056,6 +1052,59 @@ class HandoffFixtureBehaviorTests(unittest.TestCase):
         self.assertIn("informational", check["evidence"])
         self.assertTrue(fixture.handoff_ready(report))
 
+    def test_local_only_delivery_is_unchanged_by_the_delivery_evidence(self) -> None:
+        # With no remote at all, the result and every check agree on local
+        # delivery; the delivery record never asks for a waiver.
+        fresh = self._repaired()
+        self.assertEqual(fixture.delivery_state(self.fixture)["local_only"], True)
+        self.assertEqual(self._checks(fresh)["local-only-delivery"]["result"], "passed")
+
+        # An existing upstream changes no check on any of the nine ids.
+        before = {entry["id"]: entry["result"] for entry in fresh["checks"]}
+        fixture.add_remote_upstream(self.fixture)
+        after_report = fixture.audit(self.fixture)
+        after = {entry["id"]: entry["result"] for entry in after_report["checks"]}
+        self.assertEqual(before, after)
+        self.assertTrue(fixture.handoff_ready(after_report))
+
+    def test_no_delivery_step_exposes_push_remote_branch_pr_or_merge(self) -> None:
+        # The delivery record is local-only: it reads the upstream and never
+        # names a push, remote branch, pull request, or merge as a step.
+        delivery = fixture.delivery_state(self.fixture)
+        self.assertEqual(delivery["local_only"], True)
+        self.assertIn("local", delivery["evidence"])
+        for retired in ("git push", "pull request", "remote branch"):
+            with self.subTest(retired=retired):
+                self.assertNotIn(f"run {retired}", delivery["evidence"].lower())
+
+        # The docstring and body of the delivery helper describe local delivery
+        # only; a push/PR/merge step there would be a contract change.
+        helper_source = _flat(fixture.delivery_state.__doc__ or "")
+        self.assertIn("local-only", helper_source.lower())
+        self.assertIn("never changes the result", helper_source.lower())
+        for retired in ("git push", "pull request", "remote branch"):
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, helper_source)
+
+        # No fixture helper performs a push, PR, or merge: the only git verbs it
+        # records are local.
+        for name in (
+            "apply_blockers",
+            "_stage_and_commit",
+            "audit",
+            "delivery_state",
+        ):
+            with self.subTest(name=name):
+                source = inspect.getsource(getattr(fixture, name))
+                for retired in (
+                    '"push"',
+                    "'push'",
+                    '"pull"',
+                    '"merge"',
+                    '"request-pull"',
+                ):
+                    self.assertNotIn(retired, source)
+
     # --- evidence retention and phased repair --------------------------
 
     def test_baseline_commits_before_evidence(self) -> None:
@@ -1649,7 +1698,89 @@ class HandoffFixtureBehaviorTests(unittest.TestCase):
         )
         self.assertEqual(self._checks(report)["source-manifest-at-head"]["result"], "failed")
 
-    def test_accepted_source_in_ancestor_with_matching_entries_passes(self) -> None:
+    def test_an_omitted_or_empty_implementation_set_fails_while_source_differs(
+        self,
+    ) -> None:
+        # The baseline fixture leaves accepted source uncommitted, so the source
+        # really differs from the archive parent: an empty record cannot pass.
+        self.assertFalse(self.fixture.artifacts_only)
+        self.assertTrue(
+            fixture.status_lines(self.fixture.root),
+            "the fixture must leave accepted source uncommitted",
+        )
+
+        for accepted in ((), None):
+            with self.subTest(accepted=accepted):
+                self.fixture.accepted_source = accepted or ()
+                blocked = fixture.audit(self.fixture)
+                self.assertFalse(fixture.handoff_ready(blocked))
+                ids = {blocker["id"] for blocker in blocked["blockers"]}
+                self.assertIn("implementation-scope-missing", ids)
+                self.assertIn("archive-commit-implementation-paths", ids)
+                self.assertEqual(
+                    self._checks(blocked)["archive-commit-implementation-paths"][
+                        "result"
+                    ],
+                    "failed",
+                )
+
+    def test_a_mode_or_type_mismatch_fails_though_the_path_exists(self) -> None:
+        self._repaired()
+        path = fixture.IMPLEMENTATION_PATHS[0]
+        accepted = fixture.accepted_source_from_head(
+            self.fixture.root, fixture.IMPLEMENTATION_PATHS
+        )
+        self.assertIsNotNone(fixture.head_entry(self.fixture.root, path))
+
+        variants = (
+            ("mode", {**accepted[0], "mode": "100755"}),
+            ("type", {**accepted[0], "type": "tree"}),
+            ("blob", {**accepted[0], "blob": "0" * 40}),
+        )
+        for label, mutated in variants:
+            with self.subTest(field=label):
+                self.fixture.accepted_source = (mutated,) + tuple(accepted[1:])
+                report = fixture.audit(self.fixture)
+                self.assertFalse(fixture.handoff_ready(report))
+                # The path still exists at HEAD; only its entry differs.
+                self.assertIsNotNone(fixture.head_entry(self.fixture.root, path))
+                check = self._checks(report)["source-manifest-at-head"]
+                self.assertEqual(check["result"], "failed")
+                self.assertIn(path, check["evidence"])
+                blocker = next(
+                    b
+                    for b in report["blockers"]
+                    if b["id"] == "source-freeze-violation"
+                )
+                self.assertEqual(blocker["repair"]["action"], "operator-decision")
+                self.assertNotEqual(blocker["repair"]["action"], "commit-pathspecs")
+
+                # A freeze violation is a stop; no writer repairs it.
+                head = fixture.head_sha(self.fixture.root)
+                repair = fixture.apply_blockers(self.fixture, report["blockers"])
+                self.assertEqual(repair["status"], "blocked")
+                self.assertEqual(repair["staged_paths"], [])
+                self.assertEqual(fixture.head_sha(self.fixture.root), head)
+
+    def test_an_archive_only_commit_is_a_stop_not_completion(self) -> None:
+        # The baseline is an archive-only commit with the accepted source still
+        # uncommitted: archived, but not delivered.
+        self.assertEqual(self.fixture.archive_implementation_paths, ())
+        report = fixture.audit(self.fixture)
+
+        self.assertFalse(fixture.handoff_ready(report))
+        self.assertEqual(report["status"], "blocked")
+        self.assertEqual(fixture.gate_decision(report), "repair")
+        self.assertIsNone(
+            fixture.next_change(report, fixture.PLAN_CHANGES, fixture.CHANGE)
+        )
+        check = self._checks(report)["archive-commit-implementation-paths"]
+        self.assertEqual(check["result"], "failed")
+        ids = {blocker["id"] for blocker in report["blockers"]}
+        self.assertIn("implementation-uncommitted", ids)
+        self.assertIn("archive-commit-implementation-paths", ids)
+
+    def test_an_accepted_source_in_ancestor_with_matching_entries_passes(self) -> None:
         self._repaired()
         head = fixture.head_sha(self.fixture.root)
         self.fixture.accepted_source = fixture.accepted_source_from_head(
@@ -1874,6 +2005,202 @@ class HandoffFixtureBehaviorTests(unittest.TestCase):
                 human_gates=resolution["gates"],
             ),
             fixture.NEXT_CHANGE,
+        )
+
+    def test_human_gates_resolution_replaces_rather_than_merges(self) -> None:
+        plan_changes = fixture.GATED_PLAN_CHANGES
+        plan = fixture.plan_text(self.fixture)
+
+        from_plan = fixture.resolve_human_gates(plan_changes, plan=plan)
+        self.assertTrue(from_plan["ok"])
+        self.assertEqual(from_plan["gates"], (fixture.GATED_CHANGE,))
+        self.assertEqual(from_plan["source"], "plan")
+
+        # An explicit value replaces the frontmatter list; it is never merged.
+        replaced = fixture.resolve_human_gates(
+            plan_changes, explicit=fixture.NEXT_CHANGE, plan=plan
+        )
+        self.assertTrue(replaced["ok"])
+        self.assertEqual(replaced["gates"], (fixture.NEXT_CHANGE,))
+        self.assertNotIn(fixture.GATED_CHANGE, replaced["gates"])
+        self.assertEqual(replaced["source"], "invocation")
+        self.assertEqual(replaced["recorded"], fixture.NEXT_CHANGE)
+
+        # A comma-separated explicit value is the same invocation-list form.
+        listed = fixture.resolve_human_gates(
+            plan_changes, explicit=f"{fixture.NEXT_CHANGE},{fixture.GATED_CHANGE}", plan=plan
+        )
+        self.assertEqual(
+            listed["gates"], (fixture.NEXT_CHANGE, fixture.GATED_CHANGE)
+        )
+        self.assertEqual(listed["source"], "invocation")
+
+    def test_an_explicit_none_clears_the_gates_and_is_recorded_verbatim(self) -> None:
+        plan = fixture.plan_text(self.fixture)
+        cleared = fixture.resolve_human_gates(
+            fixture.GATED_PLAN_CHANGES, explicit="none", plan=plan
+        )
+        self.assertTrue(cleared["ok"])
+        self.assertEqual(cleared["gates"], ())
+        self.assertEqual(cleared["source"], "invocation")
+        # The operator override is quoted exactly, not normalized or dropped.
+        self.assertEqual(cleared["recorded"], "none")
+
+        # With the list cleared, the change the frontmatter gated is runnable.
+        stop = fixture.human_gate_stop(
+            cleared, fixture.GATED_PLAN_CHANGES, fixture.CHANGE
+        )
+        self.assertFalse(stop["stop"])
+        self.assertIn(fixture.GATED_CHANGE, stop["runnable"])
+
+    def test_an_unknown_slug_fails_closed_with_no_gate_set_and_no_dispatch(
+        self,
+    ) -> None:
+        for explicit in ("not-in-the-plan", "one-change,not-in-the-plan"):
+            with self.subTest(explicit=explicit):
+                resolution = fixture.resolve_human_gates(
+                    fixture.GATED_PLAN_CHANGES,
+                    explicit=explicit,
+                    plan=fixture.plan_text(self.fixture),
+                )
+                self.assertFalse(resolution["ok"])
+                self.assertEqual(resolution["gates"], ())
+                self.assertTrue(resolution["unknown"])
+                self.assertIn("not-in-the-plan", resolution["error"])
+
+                stop = fixture.human_gate_stop(
+                    resolution, fixture.GATED_PLAN_CHANGES, fixture.CHANGE
+                )
+                self.assertTrue(stop["stop"])
+                self.assertEqual(stop["kind"], "preflight-error")
+                self.assertEqual(stop["runnable"], ())
+                self.assertIsNone(stop["gated_change"])
+
+                dependency_stop = fixture.dependency_gated_stop(
+                    resolution,
+                    fixture.GATED_CHAIN_PLAN_CHANGES,
+                    fixture.GATED_CHAIN_DEPENDENCIES,
+                    fixture.CHANGE,
+                )
+                self.assertTrue(dependency_stop["stop"])
+                self.assertEqual(dependency_stop["kind"], "preflight-error")
+                self.assertEqual(dependency_stop["dispatch"], ())
+
+    # --- dependency-gated stop -------------------------------------------
+
+    def _gated_chain_resolution(self) -> dict:
+        resolution = fixture.resolve_human_gates(
+            fixture.GATED_CHAIN_PLAN_CHANGES,
+            explicit=fixture.GATED_CHANGE,
+            plan="",
+        )
+        self.assertTrue(resolution["ok"], resolution["error"])
+        self.assertEqual(resolution["gates"], (fixture.GATED_CHANGE,))
+        return resolution
+
+    def test_a_later_change_with_a_gated_immediate_dependency_is_not_runnable(
+        self,
+    ) -> None:
+        resolution = self._gated_chain_resolution()
+
+        # Advancing in plan order, the gate itself is hit first and the record
+        # stops with nothing dispatched.
+        before_gate = fixture.dependency_gated_stop(
+            resolution,
+            fixture.GATED_CHAIN_PLAN_CHANGES,
+            fixture.GATED_CHAIN_DEPENDENCIES,
+            fixture.NEXT_CHANGE,
+        )
+        self.assertTrue(before_gate["stop"])
+        self.assertEqual(before_gate["kind"], "human-gate")
+        self.assertEqual(before_gate["gated_change"], fixture.GATED_CHANGE)
+        self.assertEqual(before_gate["dispatch"], ())
+
+        # The change whose immediate dependency is the gated one is not
+        # runnable either: the stop names it, the gate, and the edge walked.
+        stop = fixture.dependency_gated_stop(
+            resolution,
+            fixture.GATED_CHAIN_PLAN_CHANGES,
+            fixture.GATED_CHAIN_DEPENDENCIES,
+            fixture.GATED_CHANGE,
+        )
+        self.assertTrue(stop["stop"])
+        self.assertEqual(stop["kind"], "dependency-gated")
+        self.assertEqual(stop["gated_change"], fixture.GATED_CHANGE)
+        self.assertEqual(stop["blocked_change"], fixture.AFTER_GATE)
+        self.assertEqual(
+            stop["dependency_chain"], (fixture.AFTER_GATE, fixture.GATED_CHANGE)
+        )
+        self.assertEqual(stop["dispatch"], ())
+        self.assertIn(fixture.GATED_CHANGE, stop["reason"])
+        self.assertIn(fixture.AFTER_GATE, stop["reason"])
+        # The record names the resume instruction for the gated change.
+        self.assertIn(fixture.GATED_CHANGE, stop["resume"])
+        self.assertIn(fixture.AFTER_GATE, stop["resume"])
+
+    def test_a_transitive_gated_dependency_also_blocks_the_advance(self) -> None:
+        resolution = self._gated_chain_resolution()
+
+        # ``deep-after`` reaches the gate only through ``after-gate``, so the
+        # gated change is not its immediate predecessor.
+        stop = fixture.dependency_gated_stop(
+            resolution,
+            fixture.GATED_CHAIN_PLAN_CHANGES,
+            fixture.GATED_CHAIN_DEPENDENCIES,
+            fixture.AFTER_GATE,
+        )
+        self.assertTrue(stop["stop"])
+        self.assertEqual(stop["kind"], "dependency-gated")
+        self.assertEqual(stop["gated_change"], fixture.GATED_CHANGE)
+        self.assertEqual(stop["blocked_change"], fixture.DEEP_AFTER)
+        self.assertEqual(
+            stop["dependency_chain"],
+            (fixture.DEEP_AFTER, fixture.AFTER_GATE, fixture.GATED_CHANGE),
+        )
+        self.assertEqual(stop["dispatch"], ())
+
+        # The walked path is bounded to the plan's own edges.
+        self.assertEqual(
+            fixture._gated_dependency_chain(
+                fixture.DEEP_AFTER,
+                (fixture.GATED_CHANGE,),
+                fixture.GATED_CHAIN_DEPENDENCIES,
+                fixture.GATED_CHAIN_PLAN_CHANGES,
+            ),
+            (fixture.DEEP_AFTER, fixture.AFTER_GATE, fixture.GATED_CHANGE),
+        )
+        self.assertEqual(
+            fixture._gated_dependency_chain(
+                fixture.DEEP_AFTER,
+                (),
+                fixture.GATED_CHAIN_DEPENDENCIES,
+                fixture.GATED_CHAIN_PLAN_CHANGES,
+            ),
+            (),
+        )
+
+    def test_no_stop_when_every_dependency_is_ungated(self) -> None:
+        resolution = fixture.resolve_human_gates(
+            fixture.GATED_CHAIN_PLAN_CHANGES, explicit="none", plan=""
+        )
+        stop = fixture.dependency_gated_stop(
+            resolution,
+            fixture.GATED_CHAIN_PLAN_CHANGES,
+            fixture.GATED_CHAIN_DEPENDENCIES,
+            fixture.NEXT_CHANGE,
+        )
+        self.assertFalse(stop["stop"])
+        self.assertEqual(stop["gated_change"], None)
+        self.assertEqual(stop["dispatch"], ())
+        # Nor is an out-of-plan dependency treated as a plan edge.
+        self.assertEqual(
+            fixture._gated_dependency_chain(
+                fixture.DEEP_AFTER,
+                ("not-a-plan-change",),
+                {fixture.DEEP_AFTER: ("not-a-plan-change",)},
+                fixture.GATED_CHAIN_PLAN_CHANGES,
+            ),
+            (),
         )
 
     # --- end-to-end -----------------------------------------------------

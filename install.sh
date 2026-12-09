@@ -20,27 +20,31 @@ usage() {
     'Usage:' \
     '  bash install.sh --global' \
     '  bash install.sh --global --verify' \
+    '  bash install.sh --global --dry-run' \
     '  bash install.sh --global --only opencode,claude-code' \
     '  bash install.sh --project /path/to/project' \
     '  bash install.sh --project /path/to/project --verify' \
+    '  bash install.sh --project /path/to/project --dry-run' \
     '  bash install.sh --project /path/to/project --only codex-cli' \
     '  bash install.sh --help' \
     '' \
-    'Installs every supported adapter (opencode, claude-code, codex-cli, dsh)' \
-    'and the shared opsx-plan orchestrator in one invocation. Adapters are' \
-    'installed through their own installers, which remain directly runnable.' \
+    'Installs every supported adapter (opencode, claude-code, codex-cli, dsh).' \
+    'Run --verify separately after installation; --dry-run previews without writes.' \
+    'Each adapter also remains directly runnable.' \
     '' \
     'Flags:' \
-    '  --global              Install globally (adapter config under ~/.config,' \
-    '                        orchestrator to ~/.local/bin and ~/.local/lib).' \
-    '  --project <path>      Install into a single project directory; the shared' \
-    '                        orchestrator is installed self-contained under' \
+    '  --global              Install adapter files and the shared validator pair' \
+    '                        (plan_validator.py and opsx-validate).' \
+    '  --project <path>      Install adapter files and validator pair under' \
     '                        <path>/.opsx-controller.' \
     '  --verify              Run each adapter installer with its verification' \
     '                        path and report any missing artifacts.' \
     '  --only <adapters>     Comma-separated subset of adapters to install.' \
     '                        Defaults to all adapters when omitted.' \
-    '                        Valid adapters: opencode, claude-code, codex-cli, dsh'
+    '                        Valid adapters: opencode, claude-code, codex-cli, dsh' \
+    '  --dry-run             Preview retained and retired inventory decisions.' \
+    '  --help                Show this help.' \
+    'No deterministic runtime, watcher, supervisor, or systemd packaging is installed.'
 }
 
 ROOT_DIR="$SCRIPT_DIR"
@@ -48,6 +52,7 @@ ROOT_DIR="$SCRIPT_DIR"
 MODE=""
 PROJECT_DIR=""
 VERIFY=false
+DRY_RUN=false
 ONLY=()
 
 # Parse flags. --verify and --only may appear in any order; the mode
@@ -67,6 +72,9 @@ while (($#)); do
       ;;
     --verify)
       VERIFY=true
+      ;;
+    --dry-run)
+      DRY_RUN=true
       ;;
     --only)
       [[ $# -ge 2 ]] || { usage >&2; exit 1; }
@@ -132,6 +140,9 @@ fi
 if $VERIFY; then
   MODE_ARGS+=(--verify)
 fi
+if $DRY_RUN; then
+  MODE_ARGS+=(--dry-run)
+fi
 
 # Run each selected adapter in the fixed order, tracking per-adapter success
 # or failure so a partial failure reports exactly which adapters completed and
@@ -164,5 +175,10 @@ report_partial() {
 trap 'report_partial' EXIT
 
 for adapter in "${SELECTED[@]}"; do
-  run_adapter "$adapter"
+  if $VERIFY; then
+    run_adapter "$adapter" || true
+  else
+    run_adapter "$adapter"
+  fi
 done
+if $VERIFY && [[ "${#FAILED_ADAPTERS[@]}" -gt 0 ]]; then exit 1; fi

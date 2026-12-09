@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Generate every distributed phase-agent and command-surface file.
+"""Generate every distributed phase-agent file.
 
-Two canonical source families feed this generator:
+One canonical source family feeds this generator:
 
-* The implementer, reviewer, and archiver instruction bodies are authored once
-  under ``core/phase-agents/``. Each distribution keeps a thin template under
+* Every generated role's instruction body is authored once under
+  ``core/phase-agents/``. Each distribution keeps a thin template under
   ``<distribution>/agent-templates/`` that carries only client-specific
   metadata and steps and a single ``{{phase_body}}`` placeholder.
-* The ``/opsx-ship`` command body is authored once at
-  ``core/commands/opsx-ship.md``. Each supported surface keeps a thin template
-  under ``<distribution>/command-templates/`` that carries only client-specific
-  frontmatter/preamble and the same single ``{{phase_body}}`` placeholder.
 
-This generator renders both families of committed files from those shared
+The role set is per spec rather than one list applied to every distribution, so
+a distribution renders exactly the roles it has templates for. Only the OpenCode spec remains, rendering the two retained controller roles
+plus the six native roles: eight canonical bodies, eight templates, and eight
+committed outputs (1 x 8).
+
+This generator renders the committed phase-agent files from those shared
 inputs.
 
 Every generated output starts with a header naming this generator and the
@@ -31,73 +32,31 @@ import sys
 from collections import OrderedDict
 from pathlib import Path
 
-PHASES = ("implementer", "reviewer", "archiver")
+PHASES = ("implementer", "archiver")
+
+#: Roles whose only distribution today is OpenCode.
+NATIVE_ROLES = PHASES + (
+    "orchestrator",
+    "change-writer",
+    "review",
+    "integration-auditor",
+    "repo-hygiene",
+    "split-materializer",
+)
 
 PLACEHOLDER = "{{phase_body}}"
 
-COMMAND_BODY = "core/commands/opsx-ship.md"
-
-# (output path, template path, header style) for every generated file. The
-# Codex plugin copy shares the adapter template so it stays byte-identical.
+# (output path, template path, header style, roles) for every generated file.
+# The Codex plugin copy shares the adapter template so it stays byte-identical,
+# and each spec renders only the roles it has templates for.
 _SPECS = (
     (
-        "adapters/opencode/agents/opsx-{phase}.md",
-        "adapters/opencode/agent-templates/opsx-{phase}.md.tmpl",
+        "adapters/opencode/agents/opsx-{role}.md",
+        "adapters/opencode/agent-templates/opsx-{role}.md.tmpl",
         "yaml",
+        NATIVE_ROLES,
     ),
-    (
-        "adapters/claude-code/agents/opsx-{phase}.md",
-        "adapters/claude-code/agent-templates/opsx-{phase}.md.tmpl",
-        "yaml",
-    ),
-    (
-        "adapters/codex-cli/agents/opsx-{phase}.toml",
-        "adapters/codex-cli/agent-templates/opsx-{phase}.toml.tmpl",
-        "toml",
-    ),
-    (
-        "adapters/dsh/agents/opsx-{phase}.md",
-        "adapters/dsh/agent-templates/opsx-{phase}.md.tmpl",
-        "html",
-    ),
-    (
-        "adapters/codex-cli/plugin/agents/opsx-{phase}.toml",
-        "adapters/codex-cli/agent-templates/opsx-{phase}.toml.tmpl",
-        "toml",
-    ),
-    (
-        "plugins/opsx-controller/agents/opsx-{phase}.md",
-        "plugins/opsx-controller/agent-templates/opsx-{phase}.md.tmpl",
-        "yaml",
-    ),
-)
 
-# (output path, template path, header style) for the command-surface family.
-# The canonical body is core/commands/opsx-ship.md; each surface template
-# carries only its client-specific frontmatter/preamble and one placeholder.
-# The Codex plugin bundle copy is produced by the Codex installer's --plugin
-# regeneration from adapters/codex-cli/skills/, so it is not a generator output.
-_COMMAND_SPECS = (
-    (
-        "adapters/opencode/commands/opsx-ship.md",
-        "adapters/opencode/command-templates/opsx-ship.md.tmpl",
-        "yaml",
-    ),
-    (
-        "adapters/claude-code/skills/opsx-ship/SKILL.md",
-        "adapters/claude-code/command-templates/opsx-ship.md.tmpl",
-        "yaml",
-    ),
-    (
-        "adapters/codex-cli/skills/opsx-ship/SKILL.md",
-        "adapters/codex-cli/command-templates/opsx-ship.md.tmpl",
-        "yaml",
-    ),
-    (
-        "plugins/opsx-controller/skills/opsx-ship/SKILL.md",
-        "plugins/opsx-controller/command-templates/opsx-ship.md.tmpl",
-        "yaml",
-    ),
 )
 
 
@@ -159,16 +118,13 @@ def _insert_header(content: str, style: str, note: str) -> str:
 def render_outputs(root: Path) -> "OrderedDict[str, str]":
     """Return ``{repo-relative output path: rendered text}`` for every file."""
     outputs: "OrderedDict[str, str]" = OrderedDict()
-    for output_template, template_rel, style in _SPECS:
-        for phase in PHASES:
-            output_rel = output_template.format(phase=phase)
-            template_path = template_rel.format(phase=phase)
-            source_rel = f"core/phase-agents/{phase}.md"
+    for output_template, template_rel, style, roles in _SPECS:
+        for role in roles:
+            output_rel = output_template.format(role=role)
+            template_path = template_rel.format(role=role)
+            source_rel = f"core/phase-agents/{role}.md"
             body = _read_canonical(root / source_rel)
             outputs[output_rel] = _render(root, body, source_rel, template_path, style)
-    for output_rel, template_rel, style in _COMMAND_SPECS:
-        body = _read_canonical(root / COMMAND_BODY)
-        outputs[output_rel] = _render(root, body, COMMAND_BODY, template_rel, style)
     return outputs
 
 

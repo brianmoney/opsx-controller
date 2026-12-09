@@ -33,7 +33,8 @@ temporary git repository, so the tests can assert the observable contract:
 * ``PLAN_PATH`` omission is an input defect, ``PLAN_PATH: none`` is the only
   standalone form, and a named plan never falls back to a different plan;
 * ``human_gates`` resolves from explicit input, then plan frontmatter, and a
-  gated change is never started;
+  gated change is never started — nor is a later change whose dependency, at any
+  depth through the plan's own edges, is that gated change;
 * the next change is selected only after the audit ``status`` is ``ready``.
 
 Nothing here ships to an adapter. It exists so the fixture is deterministic,
@@ -126,10 +127,27 @@ OCCUPYING_CHANGE = "legacy-cache-rewrite"
 PLAN_CHANGES = (CHANGE, NEXT_CHANGE)
 #: A plan with one operator-gated change third and a later change after it.
 GATED_CHANGE = "gated-change"
-GATED_PLAN_CHANGES = (CHANGE, NEXT_CHANGE, GATED_CHANGE, "after-gate")
+AFTER_GATE = "after-gate"
+#: A change that reaches the gate only through ``after-gate``.
+DEEP_AFTER = "deep-after"
+GATED_PLAN_CHANGES = (CHANGE, NEXT_CHANGE, GATED_CHANGE, AFTER_GATE)
 
 #: The next change depends on the change just archived.
 PLAN_DEPENDENCIES = {NEXT_CHANGE: (CHANGE,)}
+
+#: A plan whose gated change is an immediate dependency of ``after-gate`` and a
+#: transitive dependency of ``deep-after``.
+GATED_CHAIN_PLAN_CHANGES = (
+    CHANGE,
+    NEXT_CHANGE,
+    GATED_CHANGE,
+    AFTER_GATE,
+    DEEP_AFTER,
+)
+GATED_CHAIN_DEPENDENCIES = {
+    AFTER_GATE: (GATED_CHANGE,),
+    DEEP_AFTER: (AFTER_GATE,),
+}
 
 #: The recorded operator authority restriction used by the human-only tests.
 ARCHIVE_ONLY_WAIVER = (
@@ -2624,6 +2642,125 @@ def human_gate_stop(
         "reason": "",
         "resume": "",
     }
+
+
+def dependency_gated_stop(
+    resolution: dict,
+    plan_changes: tuple[str, ...],
+    dependencies: dict[str, tuple[str, ...]],
+    current: str,
+) -> dict:
+    """Return whether a later change is blocked by a *gated dependency*.
+
+    Requirement: a later change whose dependency is gated is not started, and
+    an orchestrator does not advance past a gate through a dependency chain.
+    The dependency closure is walked transitively, so a change that reaches the
+    gated change only through an intermediate predecessor is blocked too.
+
+    Returns a record with:
+
+    * ``stop`` — true when the next change or a transitive dependency of it is
+      in the resolved gate set;
+    * ``kind`` — ``preflight-error``, ``human-gate``, or ``dependency-gated``;
+    * ``gated_change`` — the gated slug that blocks the advance;
+    * ``blocked_change`` — the change the stop protects;
+    * ``dependency_chain`` — the edges walked from the blocked change;
+    * ``resume`` — the resume instruction naming the gate;
+    * ``dispatch`` — always empty: nothing is dispatched through a gate.
+    """
+
+    if not resolution.get("ok", False):
+        return {
+            "stop": True,
+            "kind": "preflight-error",
+            "gated_change": None,
+            "blocked_change": None,
+            "dependency_chain": (),
+            "reason": resolution.get("error", ""),
+            "resume": "correct the human_gates value, then re-run",
+            "dispatch": (),
+        }
+
+    gates = tuple(resolution.get("gates", ()))
+    index = plan_changes.index(current) if current in plan_changes else -1
+    pending = plan_changes[index + 1 :]
+
+    for candidate in pending:
+        if candidate in gates:
+            return {
+                "stop": True,
+                "kind": "human-gate",
+                "gated_change": candidate,
+                "blocked_change": candidate,
+                "dependency_chain": (),
+                "reason": f"{candidate} is in the resolved human-gate set",
+                "resume": (
+                    f"the operator clears the gate for {candidate} and the run "
+                    f"resumes at {candidate}"
+                ),
+                "dispatch": (),
+            }
+        chain = _gated_dependency_chain(candidate, gates, dependencies, plan_changes)
+        if not chain:
+            continue
+        gated = chain[-1]
+        return {
+            "stop": True,
+            "kind": "dependency-gated",
+            "gated_change": gated,
+            "blocked_change": candidate,
+            "dependency_chain": chain,
+            "reason": (
+                f"{candidate} depends on the gated change {gated} through "
+                + " -> ".join(chain)
+            ),
+            "resume": (
+                f"the operator clears the gate for {gated}; the run then "
+                f"resumes at {candidate}"
+            ),
+            "dispatch": (),
+        }
+
+    return {
+        "stop": False,
+        "kind": "",
+        "gated_change": None,
+        "blocked_change": None,
+        "dependency_chain": (),
+        "reason": "",
+        "resume": "",
+        "dispatch": (),
+    }
+
+
+def _gated_dependency_chain(
+    change: str,
+    gates: tuple[str, ...],
+    dependencies: dict[str, tuple[str, ...]],
+    plan_changes: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Return the dependency path from *change* to a gated change, or ``()``.
+
+    The walk is breadth-first over the declared plan edges and is bounded to the
+    plan's own changes, so a cycle cannot loop and an out-of-plan dependency is
+    not treated as a plan edge. The returned path starts at *change* and ends at
+    the gated slug.
+    """
+
+    known = set(plan_changes)
+    frontier: list[tuple[str, ...]] = [(change,)]
+    seen: set[str] = {change}
+    while frontier:
+        path = frontier.pop(0)
+        for dependency in dependencies.get(path[-1], ()):
+            if dependency not in known or dependency in seen:
+                continue
+            candidate = path + (dependency,)
+            if dependency in gates:
+                return candidate
+            seen.add(dependency)
+            frontier.append(candidate)
+    return ()
 
 
 # ---------------------------------------------------------------------------

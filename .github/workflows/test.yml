@@ -13,9 +13,3 @@ jobs:
           python-version: '3.11'
       - name: Run Python tests
         run: python3 -m unittest discover -t . -s tests
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: Run JS tests
-        run: node tests/opencode/test-opsx-usage-emitter.js

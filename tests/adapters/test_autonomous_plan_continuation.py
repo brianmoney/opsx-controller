@@ -1303,21 +1303,6 @@ class CarryForwardContractTests(unittest.TestCase):
             plan_mode,
         )
 
-    def test_implementer_plan_mode_carry_forward_stays_out_of_controller_mode(
-        self,
-    ) -> None:
-        controller_round = _section(self.implementer_text, "Controller-round workflow")
-        self.assertNotIn(
-            "carry_forward",
-            controller_round,
-            "the controller-round output protocol must not gain plan-mode fields",
-        )
-        self.assertIn(
-            "The controller-round output contract later in this file does not "
-            "apply in plan-orchestrator mode.",
-            self.implementer_flat,
-        )
-
     # --- 8.4: the prohibition is stated in every surface ----------------
 
     def test_reopening_an_archive_is_forbidden_in_every_surface(self) -> None:

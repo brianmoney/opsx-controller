@@ -1,14 +1,26 @@
 """Contract tests for the plan-level OpenCode orchestrator surface.
 
-These are static contract checks: the orchestrator must stay delegation-only,
-the plan-authoring reference must declare the acceptance tier and the optional
-`human_gates` stop list, and the plan-authoring command must require both.
+These are mostly static contract checks: the orchestrator must stay
+delegation-only, the plan-authoring reference must declare the acceptance tier
+and the optional `human_gates` stop list, and the plan-authoring command must
+require both.
+
+One family pairs those prose assertions with decision assertions from
+`tests.adapters.run_mode_fixture`: the `poc`/`phase` stage list, the
+release-only fresh auditor, and the tier precedence with its recorded source are
+asserted twice, once against the shipped prose and once against the pure
+decision model, so the two artifacts cannot drift apart silently. The decision
+model proves the normative protocol only; it does not prove live model behavior
+or prompt efficacy.
 """
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
+
+from tests.adapters import run_mode_fixture as run_mode
 
 _REPO = Path(__file__).resolve().parents[2]
 
@@ -31,6 +43,29 @@ def _table_row(text: str, dimension: str) -> str:
     raise AssertionError(f"missing table row for {dimension!r}")
 
 
+def _section_text(text: str, heading: str, level: int = 3) -> str:
+    """Return one markdown section's body without flattening its line breaks."""
+
+    marker = "#" * level + " " + heading
+    if marker not in text:
+        raise AssertionError(f"missing markdown section: {marker!r}")
+    rest = text.split(marker, 1)[1]
+    stop = re.search(r"\n#{1,%d} " % level, rest)
+    return rest[: stop.start()] if stop else rest
+
+
+def _numbered_titles(section: str) -> list[str]:
+    """Return the prose's ordered ``1. **Title** — ...`` stage titles."""
+
+    return re.findall(r"(?m)^\s*\d+\.\s+\*\*(.+?)\*\*", section)
+
+
+def _bulleted_titles(section: str) -> list[str]:
+    """Return the prose's ordered ``- **Title** — ...`` entries."""
+
+    return re.findall(r"(?m)^-\s+\*\*(.+?)\*\*", section)
+
+
 class PlanOrchestratorContractTests(unittest.TestCase):
     def test_orchestrator_is_delegation_only(self) -> None:
         text = _ORCHESTRATOR.read_text(encoding="utf-8")
@@ -38,7 +73,8 @@ class PlanOrchestratorContractTests(unittest.TestCase):
         self.assertIn("bash: deny", text)
         self.assertIn("task: allow", text)
         self.assertIn("question: allow", text)
-        self.assertIn('"opsx-supervision": allow', text)
+        self.assertIn('skill:\n    "*": deny', text)
+        self.assertNotIn('"opsx-supervision": allow', text)
         self.assertNotIn("bash: allow", text)
         self.assertNotIn("edit: allow", text)
 
@@ -175,13 +211,14 @@ class PlanOrchestratorContractTests(unittest.TestCase):
         text = _PLAN_AUTHORING.read_text(encoding="utf-8")
         flat = _flat(text)
         self.assertIn(
-            "distinct from `pause_before`, and neither substitutes for the "
-            "other",
+            "`pause_before` is a retired compiled-manifest concept with no "
+            "successor",
             flat,
         )
+        self.assertIn("native human gates use `human_gates`", flat)
         self.assertIn("a run-level stop before the change", flat)
         self.assertIn("compiled TOML manifest", flat)
-        self.assertIn("an approval step in the compiled DAG", flat)
+        self.assertIn("adds no manifest key", flat)
 
     def test_plan_authoring_human_gates_absence_and_unknown_slug(self) -> None:
         text = _PLAN_AUTHORING.read_text(encoding="utf-8")
@@ -347,6 +384,176 @@ class PlanOrchestratorContractTests(unittest.TestCase):
             "failed, never as a pass",
             flat,
         )
+
+
+class PairedDecisionContractTests(unittest.TestCase):
+    """The decided stage set, audit, and tier precedence match the prose.
+
+    Each case asserts the same contract twice: against the shipped
+    orchestrator prose and against the pure decision model in
+    `tests.adapters.run_mode_fixture`. A change to either surface alone fails
+    the pair, which is the drift this class exists to prevent.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = _ORCHESTRATOR.read_text(encoding="utf-8")
+        cls.flat = _flat(cls.text)
+
+    def test_the_poc_phase_stage_list_matches_the_decided_set(self) -> None:
+        """The prose's numbered stage list equals the decided sequence, in order.
+
+        A reordered, added, or dropped prose stage fails: the assertion compares
+        the ordered sequence, not set membership.
+        """
+
+        self.assertIn("### `poc` and `phase`: one stage set", self.text)
+        section = _section_text(self.text, "`poc` and `phase`: one stage set")
+        flat = _flat(section)
+
+        decided = run_mode.stages_for("phase")
+        self.assertEqual(decided, run_mode.stages_for("poc"))
+        self.assertEqual(
+            decided,
+            (
+                "resolve",
+                "author",
+                "validate",
+                "implement",
+                "review",
+                "fix-while-narrowing",
+                "archive",
+                "handoff-record",
+                "record",
+            ),
+        )
+
+        # The prose's ordered numbered list is the decided sequence, exactly.
+        titles = _numbered_titles(section)
+        self.assertTrue(titles, "the poc/phase section must carry a numbered list")
+        self.assertEqual(
+            run_mode.stage_ids_for_titles(titles),
+            decided,
+            "the prose stage order must equal the decided stage order",
+        )
+        # Numbers are 1..n with no gap or duplicate.
+        self.assertEqual(
+            re.findall(r"(?m)^\s*(\d+)\.", section),
+            [str(index) for index in range(1, len(titles) + 1)],
+        )
+        for stage in decided:
+            with self.subTest(stage=stage):
+                self.assertIn(run_mode.STAGE_TITLES[stage], flat)
+
+        # The decided worker set is the prose's author/implement/review/archive
+        # worker set plus the read-only scout and the pass-through stages.
+        self.assertEqual(
+            set(run_mode.stage_owners_for_titles(titles)),
+            {
+                "scout",
+                "opsx-change-writer",
+                "opsx-implementer",
+                "opsx-review",
+                "opsx-archiver",
+                "orchestrator",
+            },
+        )
+        # Author is on a named plan only, and a standalone run never authors.
+        self.assertNotIn("author", run_mode.stages_for("phase", "standalone"))
+        self.assertFalse(
+            run_mode.select_mode(
+                plan_path="none", start_change="one-change"
+            ).authors_change
+        )
+
+    def test_the_release_auditor_is_the_only_decided_audit_dispatch(self) -> None:
+        """Exactly one auditor dispatch at release; none at poc or phase.
+
+        Both counts are asserted against the prose: the release section names
+        ``opsx-integration-auditor`` exactly once, and the ``poc``/``phase``
+        stage list names it zero times. A second auditor dispatch or an auditor
+        below release fails these counts while the name-only check would pass.
+        """
+
+        release_heading = "`release`: qualification plus independent audit"
+        self.assertIn("### `release`: qualification plus independent audit", self.text)
+        release_section = _section_text(self.text, release_heading)
+        release_flat = _flat(release_section)
+
+        # Exactly one auditor dispatch, and it is the fresh, release-only one.
+        self.assertEqual(
+            release_section.count("opsx-integration-auditor"),
+            1,
+            "the release section must specify exactly one auditor dispatch",
+        )
+        self.assertIn("fresh", release_flat)
+        release_entries = _bulleted_titles(release_section)
+        self.assertEqual(
+            release_entries,
+            [
+                run_mode.STAGE_TITLES["qualification"],
+                run_mode.STAGE_TITLES["integration-audit"],
+            ],
+            "the release section adds exactly qualification plus one audit",
+        )
+
+        # No auditor anywhere in the poc/phase stage set, and no numbered stage
+        # there resolves to the auditor's stage.
+        poc_section = _section_text(self.text, "`poc` and `phase`: one stage set")
+        self.assertEqual(poc_section.count("opsx-integration-auditor"), 0)
+        poc_titles = _numbered_titles(poc_section)
+        poc_ids = run_mode.stage_ids_for_titles(poc_titles)
+        self.assertNotIn("integration-audit", poc_ids)
+        self.assertNotIn(
+            "opsx-integration-auditor",
+            run_mode.stage_owners_for_titles(poc_titles),
+        )
+
+        for mode in run_mode.MODES:
+            with self.subTest(mode=mode):
+                self.assertEqual(
+                    run_mode.audit_dispatches("release", mode),
+                    ("opsx-integration-auditor",),
+                )
+                self.assertEqual(run_mode.audit_dispatches("poc", mode), ())
+                self.assertEqual(run_mode.audit_dispatches("phase", mode), ())
+
+        # No verification-only stage exists at poc or phase, in either artifact.
+        for stage in ("verification", "verification-only"):
+            with self.subTest(stage=stage):
+                self.assertNotIn(stage, run_mode.stages_for("phase"))
+        self.assertIn("There is no separate verification-only dispatch", self.flat)
+
+    def test_tier_precedence_and_source_match_between_surfaces(self) -> None:
+        """Node override, invocation, plan, then poc — with the source recorded."""
+
+        self.assertIn(
+            "Resolve it as the selected node's `**Acceptance:**` override, then "
+            "the explicit invocation value, then the plan frontmatter, then "
+            "`poc`",
+            self.flat,
+        )
+        self.assertIn("Record the resolved tier and its source", self.flat)
+
+        cases = (
+            (("phase", "release", "poc"), ("phase", "node")),
+            ((None, "release", "poc"), ("release", "invocation")),
+            ((None, None, "release"), ("release", "plan")),
+            ((None, None, None), ("poc", "default")),
+        )
+        self.assertEqual(run_mode.TIER_SOURCES, ("node", "invocation", "plan", "default"))
+        for arguments, expected in cases:
+            with self.subTest(arguments=arguments):
+                resolution = run_mode.resolve_tier(*arguments)
+                self.assertEqual((resolution.tier, resolution.source), expected)
+
+        # A node override applies to one node and never lowers a gate.
+        node = run_mode.tier_for_node(
+            "poc-child", "poc", "release", plan_tier="release", human_gated=True
+        )
+        self.assertEqual(node.tier, "poc")
+        self.assertEqual(node.mandatory_gates, run_mode.gates_for("release"))
+        self.assertTrue(node.human_gate_preserved)
 
 
 class AdvisorySizingObservationTests(unittest.TestCase):

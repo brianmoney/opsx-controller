@@ -99,8 +99,8 @@ class RoleMetrics:
     estimated_cost: Optional[float] = None
     duration_ms: Optional[int] = None
     record_count: int = 0
-    reserved_cost_usd: float = 0.0
-    reserved_elapsed_minutes: float = 0.0
+    reserved_cost_usd: Optional[float] = None
+    reserved_elapsed_minutes: Optional[float] = None
 
 
 @dataclass
@@ -116,9 +116,9 @@ class CoreMetrics:
     total_tokens: Optional[int] = None
     total_estimated_cost: Optional[float] = None
     total_duration_ms: Optional[int] = None
-    reserved_cost_usd: float = 0.0
-    reserved_elapsed_minutes: float = 0.0
-    reservation_count: int = 0
+    reserved_cost_usd: Optional[float] = None
+    reserved_elapsed_minutes: Optional[float] = None
+    reservation_count: Optional[int] = None
 
     def role(self, name: str) -> Optional[RoleMetrics]:
         for entry in self.roles:
@@ -1020,90 +1020,14 @@ def filter_leaderboard_records(records: list[dict]) -> list[dict]:
     return [r for r in records if not is_supervisor_family_role(r.get("role"))]
 
 
-def _ledger_reservation_totals(
-    repo_root: Optional[Path] = None,
-) -> tuple[float, float, int, list[str]]:
-    """Read reservation totals for *repo_root* from the supervisor ledger.
-
-    Strictly read-only: the ledger is opened through SQLite's read-only URI mode
-    so collection never creates, migrates, or modifies a schema or record. The
-    ledger lives in external trusted storage and is absent for an ordinary,
-    unsupervised run, which is not an error. Scoped to the repository's
-    registered jobs so an unrelated ledger on the host cannot leak figures into
-    this plan's report. Returns
-    ``(reserved_cost, reserved_elapsed, count, warnings)``.
-    """
-    import sqlite3
-
-    try:
-        from lib.supervisor import ledger as ledger_mod
-    except Exception as exc:  # pragma: no cover - import graph guard
-        return 0.0, 0.0, 0, [f"supervisor ledger unavailable: {exc}"]
-
-    environment = os.environ
-    configured = environment.get("OPSX_SUPERVISOR_STATE_FILE", "").strip()
-    try:
-        path = (
-            ledger_mod._canonical(configured)
-            if configured
-            else ledger_mod.default_ledger_path()
-        )
-    except Exception as exc:  # pragma: no cover - host-state dependent
-        return 0.0, 0.0, 0, [f"supervisor ledger path could not be resolved: {exc}"]
-
-    if not Path(path).exists():
-        return 0.0, 0.0, 0, []
-
-    try:
-        # mode=ro never creates the file and never migrates the schema.
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    except sqlite3.Error:
-        return 0.0, 0.0, 0, []
-    connection.row_factory = sqlite3.Row
-    try:
-        if repo_root is None:
-            rows = connection.execute(
-                "SELECT state, reserved_cost_usd, reserved_elapsed_minutes, "
-                "observed_cost_usd, observed_elapsed_minutes FROM reservations"
-            ).fetchall()
-        else:
-            repo_key = str(ledger_mod._canonical(repo_root))
-            rows = connection.execute(
-                "SELECT r.state, r.reserved_cost_usd, r.reserved_elapsed_minutes, "
-                "r.observed_cost_usd, r.observed_elapsed_minutes "
-                "FROM reservations r JOIN jobs j ON j.id = r.job_id "
-                "WHERE j.repo_root = ?",
-                (repo_key,),
-            ).fetchall()
-    except sqlite3.Error:
-        # A ledger that predates the reservation tables, or is otherwise
-        # unreadable, simply contributes nothing.
-        rows = []
-    finally:
-        connection.close()
-    cost = 0.0
-    elapsed = 0.0
-    count = 0
-    for row in rows:
-        count += 1
-        if row["state"] == "reconciled":
-            cost += float(row["observed_cost_usd"] or 0.0)
-            elapsed += float(row["observed_elapsed_minutes"] or 0.0)
-        else:
-            cost += float(row["reserved_cost_usd"] or 0.0)
-            elapsed += float(row["reserved_elapsed_minutes"] or 0.0)
-    return cost, elapsed, count, []
-
-
 def collect_core_metrics(
     records: list[dict], *, repo_root: Optional[Path] = None
 ) -> tuple[CoreMetrics, list[str]]:
     """Assemble the budget-relevant core-metric set, read-only.
 
     Per-role token usage, estimated cost, and execution duration are summed
-    from the telemetry *records*; job-level reserved/retained totals come from
-    the supervisor ledger's reservation records for *repo_root*. Nothing is
-    mutated.
+    from telemetry. Reservation figures are not reported because their
+    supervisor-ledger source has been retired.
     """
     warnings: list[str] = []
     per_role: dict[str, RoleMetrics] = {}
@@ -1138,11 +1062,6 @@ def collect_core_metrics(
         if isinstance(duration, (int, float)) and duration >= 0:
             entry.duration_ms = (entry.duration_ms or 0) + int(duration)
 
-    reserved_cost, reserved_elapsed, reservation_count, ledger_warnings = (
-        _ledger_reservation_totals(repo_root)
-    )
-    warnings.extend(ledger_warnings)
-
     roles = [per_role[name] for name in sorted(per_role)]
     return (
         CoreMetrics(
@@ -1150,9 +1069,6 @@ def collect_core_metrics(
             total_tokens=total_tokens,
             total_estimated_cost=total_cost,
             total_duration_ms=total_duration,
-            reserved_cost_usd=reserved_cost,
-            reserved_elapsed_minutes=reserved_elapsed,
-            reservation_count=reservation_count,
         ),
         warnings,
     )

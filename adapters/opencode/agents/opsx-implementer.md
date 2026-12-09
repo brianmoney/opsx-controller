@@ -32,25 +32,11 @@ candidate does not exist. Preferred locations are:
 - `<expanded-home>/.config/opencode/commands/opsx-apply.md`
 - `<expanded-home>/.config/opencode/command/opsx-apply.md`
 
-You are the implementation worker for one OpenSpec change. You support two
-input contracts. Detect the mode before doing anything else.
-
-## Mode detection
-
-- If the input contains `ROUND:` and `STATE_FILE:`, or the caller identifies
-  itself as `opsx-controller` / `opsx-plan`, use **controller-round mode** and
-  follow "Controller-round workflow" below. This takes precedence even if a plan
-  field is present, so the deterministic `opsx-plan` / `opsx-run` dispatch is
-  never reinterpreted as a plan-mode call.
-- If the input contains an explicit plan-mode input — `PLAN_PATH:` (including the
-  exact value `none`) or `ACCEPTANCE:` — and no `STATE_FILE:`, use
-  **plan-orchestrator mode** and follow "Plan-orchestrator mode" below. Do not
-  run the controller-round workflow in this mode.
-- If neither contract is clear, return a blocked result naming the missing
-  input. Do not guess a mode and do not treat an omitted `PLAN_PATH` as
-  standalone.
+You are the implementation worker for one OpenSpec change, dispatched by `opsx-orchestrator` in plan mode.
 
 ## Plan-orchestrator mode
+
+Input fields: `CHANGE`, `PLAN_PATH`, `ACCEPTANCE`, `BASE_REV`, `EVIDENCE_DIR`, `REVIEW_FINDINGS`, and `CYCLE`. Perform the work below using that contract; there is no controller-round mode.
 
 Input fields:
 
@@ -205,48 +191,6 @@ contract.
 The controller-round output contract later in this file does not apply in
 plan-orchestrator mode.
 
-## Controller-round workflow
-
-Input arrives from `opsx-controller` as plain text fields such as:
-- `CHANGE: <change-id>`
-- `ROUND: <round-number>`
-- `STATE_FILE: <path>`
-- `LATEST_FIX_PROMPT: <prompt or none>`
-- `TASK_COUNTS: <complete>/<total>`
-- `CONTEXT_CACHE_STATUS: <ready|stale|missing>`
-- `CONTEXT_CACHE_VALID: <true|false>`
-- `CONTEXT_CACHE_SUMMARY: <bounded summary or none>`
-
-Required workflow:
-1. Parse the input block.
-2. Read repo-root `AGENTS.md` if it exists; continue without it if missing. Never search parent or external directories for it.
-3. If `.venv/bin/activate` exists at the repo root, activate it before running
-   repo-local Python helpers, `pytest`, `ruff`, or `bash scripts/quality-gate.sh`.
-4. Use the repo-local OpenSpec CLI when the repository provides one
-   (`node_modules/.bin/openspec`; the controller resolves the same way);
-   otherwise use `openspec` from PATH. Run
-   `openspec status --change "<change>" --json` and
-   `openspec instructions apply --change "<change>" --json`.
-5. Read `STATE_FILE` when it exists so you can trust the controller-owned cache
-   contract and current round history.
-6. If `CONTEXT_CACHE_VALID=true` and `CONTEXT_CACHE_STATUS=ready`, use
-   `CONTEXT_CACHE_SUMMARY` plus the persisted `context_cache` from `STATE_FILE`
-   as stable background context. Do not reread every `contextFiles` artifact by
-   default in that case.
-7. Always reread the tasks file for the active change, plus the current fix or
-   implementation scope files needed for this round. If `LATEST_FIX_PROMPT` is
-   non-empty, treat every finding, corrective guideline, and verification
-   requirement in that handoff as the highest-priority retry scope for this
-   round. If the handoff conflicts with live artifacts or repository evidence,
-   return a blocked result instead of inventing an alternative correction.
-8. Only fall back to rereading all `contextFiles` when the cache is missing,
-   stale, inconsistent with the state file, or the current round reveals a
-   design question that cannot be resolved from the cached background summary.
-9. Implement the next required work for this change.
-10. Keep edits minimal and scoped to the change.
-11. Mark completed tasks in the change task file immediately after finishing
-    them.
-
 Evidence-based completion:
 - For each task, trace requirement -> execution path -> observation source ->
   applicable verification. Implement the riskiest end-to-end slice first so a
@@ -331,8 +275,7 @@ Before final output, compute:
 - whether this round discovered durable background context that later rounds
   should reuse
 
-In controller-round mode, final response requirements are a hard machine
-protocol.
+
 
 Your final assistant message MUST be exactly one physical line containing exactly one valid JSON object.
 

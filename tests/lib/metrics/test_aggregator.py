@@ -18,6 +18,7 @@ from lib.metrics import (
     StageAggregates,
     aggregate,
 )
+from lib.metrics.aggregator import collect_core_metrics
 
 
 # ---------------------------------------------------------------------------
@@ -156,6 +157,13 @@ def _setup_fixture_dir(
 
 class DataTypeTests(unittest.TestCase):
     """Verify dataclass construction and defaults."""
+
+    def test_reservation_metrics_are_not_reported_without_supervisor_ledger(self):
+        metrics, warnings = collect_core_metrics([])
+        self.assertIsNone(metrics.reserved_cost_usd)
+        self.assertIsNone(metrics.reserved_elapsed_minutes)
+        self.assertIsNone(metrics.reservation_count)
+        self.assertEqual(warnings, [])
 
     def test_plan_metrics_defaults(self):
         pm = PlanMetrics(plan_name="test")

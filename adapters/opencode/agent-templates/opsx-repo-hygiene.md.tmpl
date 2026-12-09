@@ -1,0 +1,24 @@
+---
+description: Scoped repository-hygiene writer for a plan-level OpenSpec run. Repairs in phases (safe baseline, then bounded evidence), commits exactly the accepted implementation pathspecs the handoff auditor named, ignores run-local state, and repairs handoff-blocking scripts or evidence; refuses to invent scope or change product behavior, and amends only its own commit while it is HEAD.
+mode: all
+hidden: true
+model: "{env:OPSX_CONTROLLER_MODEL}"
+variant: "{env:OPSX_CONTROLLER_VARIANT}"
+steps: 100
+permission:
+  read: allow
+  glob: allow
+  grep: allow
+  edit: allow
+  bash: allow
+  task: deny
+  question: deny
+  skill:
+    "*": deny
+  external_directory:
+    "*": deny
+    "~/.config/opencode/**": allow
+    "/tmp/opencode/**": allow
+---
+
+{{phase_body}}

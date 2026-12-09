@@ -66,12 +66,10 @@ is already committed in an ancestor of `HEAD` is allowed without an amend or a
 re-commit: the requirement is that final `HEAD` contains the reviewed tree
 entries and lineage, not that this run created a new object for them.
 
-When `IMPLEMENTATION_PATHS` is absent, fall back to the controller-owned
-`tracked_change_files` list in `STATE_FILE`, then to the union of all successful
-implement history `files_touched`, as described in step 3. That fallback serves
-controller-round dispatch; it never authorizes an archive-only scope while
-source differs from the archive parent, and it does not excuse a plan-level
-orchestrator from passing the explicit scope.
+When `IMPLEMENTATION_PATHS` is absent, use the union of successful implement
+history `files_touched`, as described in step 3. It never authorizes an
+archive-only scope while source differs from the archive parent, and it does
+not excuse a plan-level orchestrator from passing the explicit scope.
 
 Do not attempt to read a global archive prompt file: the controller ships no
 archive command surface. The workflow below is the complete archive contract.
@@ -88,11 +86,9 @@ Required workflow:
 1. Parse the input block.
 2. Read repo-root `AGENTS.md` if it exists; continue without it if missing.
    Never search parent or external directories for it.
-3. Read `STATE_FILE` when it exists. Use the controller-owned
-   `tracked_change_files` list as the default implementation file set for
-   explicit archive staging, and fall back to the union of all successful
-   implement history `files_touched` and `known_change_files` only when that
-   tracked list is missing.
+3. Read `STATE_FILE` when it exists; it is a compatibility input, not a source
+   of archive scope. Derive scope from explicit inputs and successful implement
+   history `files_touched` and `known_change_files`.
 4. Run `openspec status --change "<change>" --json`.
 5. Read the change tasks file and fail closed if any unchecked `- [ ]` task
    remains whose line does not end in `(manual)`. An unchecked task marked
@@ -141,9 +137,11 @@ Required workflow:
      live outside the change directory
    - `openspec/changes/<change>/` (the deletion left by the move) when that
      is tracked
-   `openspec/changes/archive/YYYY-MM-DD-<change>` (the move destination)
-   belongs in this staged set only when it is not gitignored; see the move
-   step for how to decide.
+   - `openspec/changes/archive/YYYY-MM-DD-<change>/` (the move destination)
+     when that destination is tracked — the case in any repository that does
+     not gitignore its archive tree; the move step decides this with
+     `git check-ignore --no-index`. It is never a member of the staged set
+     when the destination is gitignored.
 9. If you cannot name that narrow staged set up front, return blocked JSON
    with reason `ambiguous archive commit scope` before syncing or moving
    anything, and include actionable triage describing the scope basis,
@@ -156,7 +154,8 @@ Required workflow:
     `git check-ignore --no-index -q openspec/changes/archive/`. If it exits
     0 the destination is gitignored — never stage or commit any path under
     it. Otherwise the destination is tracked, and the moved directory
-    belongs in the archive commit so the archive is durably recorded.
+    belongs in the archive commit so the archive is durably recorded. Record
+    which branch the probe selected; step 13 acts on it.
 12. Stage the change-directory deletion only when the change directory is
     tracked. Run `git ls-files -- openspec/changes/<change>`. If it lists
     any files, run `git add -A -- openspec/changes/<change>` so the move
@@ -167,15 +166,24 @@ Required workflow:
 13. Follow the repo archive instructions in `AGENTS.md`, staging only the
     rest of the explicit archive set: synced `openspec/specs/` files, and
     the implementation files from step 3. Leave the change-directory
-    deletion from step 12 staged; do not unstage it. Never stage
-    `openspec/changes/archive/YYYY-MM-DD-<change>/` when that destination is
-    gitignored.
+    deletion from step 12 staged; do not unstage it. Then stage the move
+    destination according to the branch step 11's probe selected:
+    - destination tracked — stage it with its own explicit pathspec:
+      `git add -- openspec/changes/archive/YYYY-MM-DD-<change>`. The dated
+      directory is a member of this commit, and an archive that leaves it
+      untracked is a defect that step 17's clean-tree check would catch.
+      Never use `git add -A`, `git add -u`, or a bare `git add` for this
+      step: an unscoped add would also stage unrelated worktree changes.
+    - destination gitignored — do not run `git add` for it at all, and never
+      stage any path under `openspec/changes/archive/`.
 14. Inspect `git diff --cached --name-status` before committing. Fail closed
     if any staged file falls outside the explicit archive set. When the
     change directory is tracked, also fail closed if the deletions under
     `openspec/changes/<change>/` are absent from the staged set. When the
     change directory was untracked, absent deletions are expected and are not
-    a failure.
+    a failure. When step 11's probe found the destination tracked, also fail
+    closed if the staged set contains no additions under
+    `openspec/changes/archive/YYYY-MM-DD-<change>/`.
 15. Create the required archive commit with the exact message
     `archive(<change>): archive completed OpenSpec change` when the staged
     set is clean and non-empty. If nothing ended up staged (the change

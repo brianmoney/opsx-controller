@@ -1,5 +1,5 @@
 ---
-description: Author a phased OpenSpec implementation plan document that `opsx-plan compile` can convert into a runnable plan manifest
+description: Author a phased OpenSpec implementation plan document that the read-only validator accepts
 agent: build
 ---
 
@@ -69,10 +69,10 @@ Entry rules:
   (`poc`, `phase`, or `release`) to replace the plan default for that node only.
   A `poc` node inside a `phase` plan is valid; it never lowers a mandatory gate.
 - `split_authorizations` is model-level plan data read by
-  `opsx-orchestrator`. It adds no compiled-manifest key, `opsx-plan compile`
-  does not read it, and it must not be expressed as conditional prose or a
-  conditional DAG. When an entry is selected, the tracked plan contains only
-  the chosen nodes.
+  `opsx-orchestrator` and checked by the read-only structural validator. It adds
+  no compiled-manifest key, no compile step consumes it, and it must not be
+  expressed as conditional prose or a conditional DAG. When an entry is
+  selected, the tracked plan contains only the chosen nodes.
 
 Before writing, read:
 
@@ -82,10 +82,10 @@ Before writing, read:
 3. The installed plan-authoring reference:
    `.opencode/opsx-controller/plan-authoring.md` (project-first) or
    `~/.config/opencode/opsx-controller/plan-authoring.md` (global fallback).
-   This reference contains the full machine-read compile convention,
-   document structure, dependency rules, current OpenSpec facts, and
+   This reference contains the document structure, the validator-checked
+   structural rules, dependency rules, current OpenSpec facts, and
    plan-quality heuristics. Follow it exactly — a mis-stated dependency
-   line becomes a wrong edge in an unattended automation DAG.
+   line becomes a wrong edge in an unattended automation plan.
 4. If neither the project-level nor the global `plan-authoring.md` exists,
    stop and report that the shared plan-authoring guidance is unavailable;
    do not author from memory, do not reproduce a convention, and do not
@@ -95,20 +95,23 @@ Before writing, read:
 6. Existing change ids under `openspec/changes/` and
    `openspec/changes/archive/` so new slugs do not collide.
 
-Compile self-check:
+Validator self-check:
 
-- If `opsx-plan` is available on PATH, run
-  `opsx-plan compile <doc> -o /tmp/opsx-plan-selfcheck.toml --force` and
-  verify the compile succeeds and produces the expected changes; fix any
-  missing dependencies or malformed entries and rerun until clean.
-- If the compiler is not available, state that in the final response so the
-  operator runs it manually.
+- Run `scripts/opsx-validate <doc>` from the repository checkout, or
+  `opsx-validate <doc>` when the entry point is on `PATH`.
+- A clean run prints no diagnostic and exits zero. Fix the section, slug,
+  dependency, phase, gate, acceptance, or split defect every diagnostic names,
+  then re-run until it exits zero.
+- Never invoke a `~/.local/bin/opsx-plan` executable for this check. The
+  self-check needs no compiler, no manifest, no model, and no run state.
+- If neither entry point resolves, report in the final response that the plan
+  was authored but not validated, and name the entry point you could not find.
 
 Self-verification before the final response:
 
-1. Re-scan every `**Depends on:**` paragraph against the compile convention
-   in the plan-authoring reference. Confirm no unintended backticked slug
-   or `Phase N` reference appears in any of them.
+1. Re-scan every `**Depends on:**` paragraph against the structural rules in
+   the plan-authoring reference. Confirm no unintended backticked slug or
+   `Phase N` reference appears in any of them.
 2. Verify each change's advisory sizing observation is recorded (named surfaces,
    pages/endpoints/routes, acceptance scenarios, tasks, and expected production
    diff) and that each change's acceptance scenarios and tasks cover only its
@@ -124,15 +127,19 @@ Self-verification before the final response:
    authoring defect — fix the entry or drop the gate before reporting the plan
    as complete, and never leave an unknown slug for the orchestrator to fail on
    at preflight.
-5. Verify every `split_authorizations` entry: each parent and child slug must
-   match an exact `### Change:` heading or a declared dependency, no child collides
-   with an active or archived change, every parent obligation appears exactly
-   once in a child's `obligation_map`, the dependency remap preserves every
-   predecessor and successor, and `aggregate_exit` proves the parent's original
-   success parameters. A defective entry is an authoring defect; fix it or drop
-   the authorization.
-6. Report whether the compile self-check ran and succeeded or why it was
-   unavailable.
+5. Verify every `split_authorizations` entry: each parent must be an exact
+   `### Change:` heading, each child an exact kebab-case slug that collides with
+   no active or archived change and with no other entry's child, and every
+   mapped obligation identifier must be text the parent change already carries
+   in its `**Scope:**` or `**Success parameters:**` paragraph so it appears
+   verbatim in exactly one child's `obligation_map`. Confirm every parent
+   predecessor survives on at least one child and `aggregate_exit` proves the
+   parent's original success parameters. The validator proves that mapped
+   partition; whether the map is complete against the parent's prose is your
+   judgment, so do not treat a validator pass as authority on its own. A
+   defective entry is an authoring defect; fix it or drop the authorization.
+6. Report whether the validator self-check ran and exited zero, or why the
+   entry point was unresolvable.
 
 Final response requirements:
 
@@ -144,10 +151,11 @@ Final response requirements:
 - Report: the output path, the declared `acceptance` tier, any per-node
   `**Acceptance:**` overrides, phase and change counts, proposed capabilities,
   the declared `human_gates` (or that the plan declares none), the declared
-  `split_authorizations` (or that the plan declares none), the compile
+  `split_authorizations` (or that the plan declares none), the validator
   self-check result (or that it was unavailable), and the suggested manual
   `pause_before` gates from the document's `## Suggested Manual Gates` section.
-- If compile self-checking was unavailable, explicitly say the markdown was
-  authored but not compiled.
-- Remind the operator to review the compiled DAG with
-  `opsx-plan run <plan> --dry-run` before any unattended run.
+- If the validator self-check could not run, explicitly say the markdown was
+  authored but not validated, and name the entry point that did not resolve.
+- State that no compile step and no plan dry run is required: the Markdown
+  document is the direct input to the model-level orchestrator, and its
+  structure was already checked by the read-only validator.

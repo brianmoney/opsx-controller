@@ -1,8 +1,9 @@
 # Plan-Authoring Reference
 
-The single client-neutral reference for authoring compilable, loop-sized
-OpenSpec implementation plans that `opsx-plan compile` can convert into a
-runnable TOML manifest.
+The single client-neutral reference for authoring loop-sized OpenSpec
+implementation plans. The authored Markdown document is the direct input to the
+model-level `opsx-orchestrator`; no compile step, compiled manifest, or TOML
+artifact belongs to authoring.
 
 Intended audience: models in plain chat, operators editing markdown directly,
 and adapter-specific plan-authoring surfaces that defer to this document.
@@ -28,9 +29,9 @@ existing ids, and the document structure mirrors the repository:
 
 ## Document Structure
 
-A compilable plan document has this shape. The compiler (`opsx-plan compile`)
-reads headings and paragraph semantics — deviations produce wrong DAG edges or
-fail compilation.
+A plan document has this shape. The read-only structural validator reads
+headings and paragraph semantics — deviations are reported as diagnostics naming
+the offending section, slug, edge, gate, or split field.
 
 ### Frontmatter
 
@@ -86,13 +87,19 @@ archive it, and reports the resume instruction. A later change whose dependency
 is a gated change is not started either. Changes that are not listed are
 orchestrator-owned and are driven to completion without per-change questions.
 
-`human_gates` is distinct from `pause_before`, and neither substitutes for the
-other:
+`pause_before` is a retired compiled-manifest concept with no successor;
+`human_gates` is the native human boundary:
 
 | Field | Declared in | Read by | Gates |
 |-------|-------------|---------|-------|
 | `human_gates` | plan frontmatter | the model-level `opsx-orchestrator` run | a run-level stop before the change |
-| `pause_before` | compiled TOML manifest | the `opsx-plan` / `opsx-run` controller | an approval step in the compiled DAG |
+| `pause_before` | retired compiled TOML manifest | none | no successor; native human gates use `human_gates` |
+
+The validator checks that every `human_gates` entry resolves to a `### Change:`
+heading in the same document and that no entry repeats; an unknown slug is
+reported as a diagnostic naming the gate. Every entry must be an exact kebab-case
+slug: an entry that is not a slug is reported too, never dropped from the list —
+silently skipping it would erase a gate the author declared.
 
 An absent or empty `human_gates` field means no human gates: every planned
 change is treated as orchestrator-owned. A value that names a slug with no
@@ -113,11 +120,9 @@ opt-in and precise when used, never required for an ordinary cohesive change or
 plan. An entry is the preauthorized authority for replacing a planned change
 with a different set of nodes; where it holds no entry for the parent, a split
 is permitted only where the plan's own split rules or text permit one, under the
-same materializer. It is not a conditional-DAG format, it adds no
-compiled-manifest key, and `opsx-plan compile` does not read it. When an entry
-is selected, the tracked plan is revised to contain only the chosen nodes; the
-parent and every unchosen node are absent, so the deterministic compiler still
-receives an ordinary unconditional plan.
+same materializer. It is not a conditional-DAG format and it adds no
+compiled-manifest key. When an entry is selected, the tracked plan is revised to
+contain only the chosen nodes; the parent and every unchosen node are absent.
 
 Each entry has this shape:
 
@@ -138,19 +143,56 @@ split_authorizations:
 
 The entry is valid only when all of these hold:
 
-- the parent is an exact `### Change:` heading in this plan;
+- the parent is an exact `### Change:` heading in this plan, and declares exactly
+  one entry;
 - each child is a unique kebab-case, verb-led slug that is not an existing
-  active or archived change and is not already a planned node;
+  active or archived change, is not already a planned node, and is not reused
+  across entries;
 - every child stays in the parent's phase and inherits the parent's effective
   acceptance tier;
-- every parent obligation (requirement, finding, success parameter, or
-  deferral) appears in exactly one child's `obligation_map`, and no child
-  obligation is outside the parent's set;
-- the dependency map preserves every real edge: a parent predecessor remains a
-  prerequisite of each child that needs it, no child depends on the parent, and
-  every existing successor depends on all children;
+- `child_dependencies` and `obligation_map` are keyed by exactly that entry's
+  children;
+- **soundness** — every obligation identifier in `obligation_map` must be text
+  the parent change already carries, appearing verbatim in the parent's own
+  `**Scope:**` or `**Success parameters:**` paragraph; an identifier that
+  appears nowhere in the parent's own text is rejected as
+  `SPLIT_OBLIGATION_UNKNOWN`, so no mapped obligation can sit outside the
+  parent's set;
+- **partition** — every parent obligation (requirement, finding, success
+  parameter, or deferral) is named in exactly one child's `obligation_map`, no
+  identifier is assigned to two children, and no child's list is empty;
+- **completeness** — every obligation the parent's prose expresses is captured
+  somewhere in the map. This remains a requirement of the authorization, judged
+  by the orchestrator and the materializer; it is **not** a validator proof (see
+  below);
+- the dependency map preserves every real edge: every parent predecessor in the
+  parent's `**Depends on:**` paragraph remains a prerequisite of at least one
+  child, no child depends on the parent, and every existing successor depends on
+  all children;
 - `aggregate_exit` proves the parent's original success parameters after the last
-  child archives.
+  child archives, and is non-empty after trimming. A quoted value is literal
+  content: `"# proof"` is a value, while an unquoted `#`-only line is a comment
+  and counts as empty.
+
+#### What the validator proves, and what stays a judgment
+
+The two obligation rules that name soundness and partition are the provable
+half. **The validator proves soundness and partition**, together with the rest of
+the entry's document-checkable exactness — one entry per parent, exact and unique
+children, keyed maps, no child depending on the parent, every dependency
+resolving, no predecessor silently dropped, an acyclic child graph, no obligation
+outside the parent's set, no duplicated identifier, no empty child list, and a
+non-empty aggregate exit.
+
+**The validator does not prove completeness**, and no surface may claim it does:
+that no obligation in the parent's prose was left unmapped. The document marks no
+obligation spans, so classifying prose as a requirement, finding, success
+parameter, or deferral is a judgment. **Completeness of the obligation map is a
+review judgment, not a validator proof.** Whether each individual child needs each
+predecessor, and how successors are rewired after the replacement, are the same
+kind of judgment. A validator pass is therefore necessary and not sufficient for
+split authority: `opsx-orchestrator` makes the completeness judgment when it
+selects an entry, and `opsx-split-materializer` makes it when it materializes one.
 
 A split authorization SHALL NOT list a parent or child that is in
 `human_gates`, change `acceptance`, add or remove a phase or approval gate,
@@ -169,21 +211,27 @@ conditional prose authorizes nothing.
 
 1. **`# <Title>`** — matches the frontmatter title.
 2. **`## Purpose`** — why the plan exists and what it addresses.
-3. **`## Capability Ownership`** — required whenever new capability
-   directories are proposed. List each proposed capability and its rationale.
-4. **`## Phase N: <Name>`** — one per phase. `N` is an integer, 0-based or
-   1-based, used consistently throughout the document.
+3. **`## Capability Ownership`** — **required in every implementation plan**,
+   including a plan that proposes no new capability. List each proposed
+   capability and its rationale, plus the disposition owner for every materially
+   affected live capability. The capability disposition table inside it is
+   optional, and an empty section is valid. The validator treats this as the
+   documented capability section in both shapes.
+4. **`## Phase N: <Name>`** — one per phase, each containing at least one
+   `### Change:` block. `N` is an integer, 0-based or 1-based, used consistently
+   throughout the document.
 5. **`### Change: \`<slug>\``** — one per change inside its phase. The slug
-   is a unique kebab-case OpenSpec change id, verb-led (e.g. `add-`,
-   `enforce-`, `extract-`, `replace-`).
+   is an exact, unique, backticked, kebab-case OpenSpec change id, verb-led
+   (e.g. `add-`, `enforce-`, `extract-`, `replace-`).
 
 ### Change Body Fields (in order)
 
-Each change body contains these six fields in this exact order:
+Each change body contains these six fields in this exact order, each exactly
+once:
 
 - **`**Purpose:**`** — one sentence on what the change achieves.
-- **`**Depends on:**`** — the dependency paragraph (see Machine-Read
-  Convention below). Begins with `None.` when the change has no dependencies.
+- **`**Depends on:**`** — the dependency paragraph (see the structural rules
+  below). Begins with `None.` when the change has no dependencies.
   This paragraph extends to the first blank line.
 - **`**Capability:**`** or **`**Capabilities:**`** — existing capability
   names or proposed capability names. A proposed capability uses the form
@@ -195,8 +243,8 @@ Each change body contains these six fields in this exact order:
 
 An optional **`**Acceptance:**`** field MAY follow the capability field to
 override the plan's default tier for this node only (`poc`, `phase`, or
-`release`). Omit it to inherit the plan frontmatter. The override never lowers a
-mandatory gate or the controller's safety floor.
+`release`); at most one is allowed. Omit it to inherit the plan frontmatter. The
+override never lowers a mandatory gate or the controller's safety floor.
 
 ### Closing Sections
 
@@ -207,11 +255,14 @@ After the last phase:
 - **`## Overall Completion Criteria`** — the cross-change conditions that
   mark the plan as done.
 - **`## Explicit Non-Goals`** — work the plan deliberately excludes.
-- **`## Suggested Manual Gates`** — changes where an operator should add
-  `pause_before = true` to the compiled manifest. The compiler records but
-  does not invent these gates; list them here so the operator knows where to
-  apply them. This section feeds the compiled-manifest gate only; a
-  model-level run's stop list is the `human_gates` frontmatter field.
+- **`## Suggested Manual Gates`** — the changes an operator should review before
+  they start, listed in prose so the operator knows where judgment is needed. A
+  model-level run's stop list is the `human_gates` frontmatter field; this
+  section is the readable companion, not a second gate mechanism.
+
+Every section in the required set above must be present and must not repeat. The
+validator reports a missing section as `SECTION_MISSING` and a repeated one as
+`SECTION_DUPLICATE`, naming the section.
 
 ## Manual Tasks in tasks.md
 
@@ -223,7 +274,7 @@ implement may leave it unchecked, review does not flag it, and archive still
 succeeds — recording it as an operator checklist to complete after the change
 is archived.
 
-For a change that will run unattended under `opsx-plan`, keep side-effecting
+For a change that will run unattended under the model-level orchestrator, keep side-effecting
 live-runtime verification out of `tasks.md` entirely. Express operator
 follow-up as prose in the proposal or design, or cover it with automated
 tests. If a manual step must stay a task, mark the task line `(manual)`.
@@ -233,69 +284,62 @@ An unmarked manual task in an unattended run is therefore an authoring
 defect: it traps the run in a failure loop that only the `(manual)` marker
 (or moving the step out of `tasks.md`) resolves.
 
-## Machine-Read Compile Convention
+## Validator-Checked Structural Rules
 
-These eleven rules are interpreted by `opsx-plan compile`. Follow them
-exactly — a mis-stated dependency line becomes a wrong edge in an unattended
-automation DAG.
+These rules are checked by the read-only structural validator
+(`scripts/opsx-validate <doc>` from a repository checkout, or `opsx-validate
+<doc>` once installed on `PATH`). Follow them exactly — a mis-stated dependency
+line becomes a wrong edge in an unattended automation plan. The validator reads
+the document once, prints one diagnostic per failure as
+`<plan-path>:<line>: <CODE>: <message>`, exits `0` when there is no diagnostic,
+`1` when at least one was printed, and `2` for a usage or I/O error. It writes no
+file, keeps no state, and spawns no process.
 
 1. **Exact-slug dependency.** A dependency on specific changes is written as
-   backticked exact slugs in the `**Depends on:**` paragraph. Every
-   backticked slug present there becomes a DAG edge.
+   backticked exact kebab-case slugs in the `**Depends on:**` paragraph. Every
+   backticked slug present there must resolve to a `### Change:` heading in the
+   same document; a slug that resolves to nothing is reported.
 
 2. **Phase-level dependency.** A dependency on an entire phase is written as
-   the words `Phase N`. It compiles to edges on all changes of that phase,
-   or all preceding changes when `Phase N` is the change's own phase.
+   the words `Phase N`. It must resolve to a `## Phase N:` section the document
+   declares.
 
 3. **No dependencies.** Begin the `**Depends on:**` paragraph with `None.`
-   when the change has no mechanical dependencies.
+   when the change has no dependencies.
 
-4. **Mention without dependency.** Mentioning another change without
-   depending on it requires the paragraph to begin with `None.` or to
-   contain independence wording — `independent`, `in parallel`, or
-   `may proceed`. Otherwise the mention compiles into a false edge.
-
-5. **Paragraph boundary.** The `**Depends on:**` paragraph extends to the
+4. **Paragraph boundary.** The `**Depends on:**` paragraph extends to the
    first blank line. Never place a backticked change slug or a `Phase N`
-   reference inside it unless it is a true dependency.
+   reference inside it unless it is a true dependency. Only exact backticked
+   slugs and `Phase N` references create edges; the validator never interprets
+   prose.
 
-6. **Deferred change.** A deferred change includes the word `deferred`
-   in its `**Depends on:**` paragraph. It compiles to `enabled = false`.
+5. **Acyclic graph.** The dependency graph the document declares, over exact
+   slugs and `Phase N` edges together, must contain no cycle, including a change
+   that depends on itself. The diagnostic names the cycle's slugs.
 
-7. **Non-mechanical dependency.** Any dependency wording outside rules 1-6
-   compiles to no edges. Use this only when the dependency is genuinely
-   non-mechanical (e.g. "completion of any active change touching the same
-   requirements") and the operator must decide.
+6. **Proposed capability marking.** A new capability is marked with
+   `` `name` (proposed; see Capability Ownership). `` This is authoring
+   metadata: it records ownership and does not create a gate by itself. Declare
+   operator gates with the `human_gates` frontmatter field.
 
-8. **Proposed capability gate.** A new capability is marked with
-   `` `name` (proposed; see Capability Ownership). `` The first change per
-   proposed capability compiles to a `pause_before` approval gate.
+7. **Unique slugs.** Slugs are exact, unique, backticked kebab-case OpenSpec
+   change ids, verb-led (e.g. `add-`, `enforce-`, `extract-`, `replace-`), and
+   collide with no existing or archived change id. A duplicate slug in the
+   document is reported.
 
-   A gated change is human-only by default: its gate can only be released by
-   a human operator. When the gate should instead be releasable by the
-   supervised job's policy-bound authority, state that explicitly in prose
-   on the change; the compiler emits `pause_before_human_only = false` for
-   it. `pause_before_human_only = true` is only valid on a change that also
-   sets `pause_before = true` — the combination without a gate is a
-   plan-load error.
+8. **Manual gates are human-specified.** A gate needing human judgment is
+   declared in `human_gates` in the frontmatter and explained in the
+   `## Suggested Manual Gates` section. The validator checks that every
+   `human_gates` entry resolves to a `### Change:` heading and that no entry
+   repeats; it does not and cannot infer a gate from prose.
 
-9. **Unique slugs.** Slugs are unique kebab-case OpenSpec change ids,
-   verb-led (e.g. `add-`, `enforce-`, `extract-`, `replace-`), and collide
-   with no existing or archived change id.
+9. **No `# REVIEW` markers.** Review-fix cycles are managed by the
+   orchestrator's implement/review/archive loop, not by inline markers in the
+   plan document.
 
-10. **Manual gates are human-specified.** Phase exit gates needing human
-    judgment cannot be inferred by the compiler. State them in prose and
-    list them in the `## Suggested Manual Gates` section, naming the change
-    ids where the operator should add `pause_before = true`.
+## Three Dependency Forms
 
-11. **No `# REVIEW` markers.** The compiler does not support or emit
-    `# REVIEW` markers. Review-fix cycles are managed by the orchestrator's
-    implement/review/archive loop, not by inline markers in source or
-    compiled output.
-
-## Four Dependency Forms
-
-These are the four dependency forms the compiler recognises, shown in a
+These are the three dependency forms the document supports, shown in a
 reference example:
 
 ```markdown
@@ -303,7 +347,8 @@ reference example:
 
 **Purpose:** Make runtime writes crash-safe.
 
-**Depends on:** None. This may be developed in parallel with Phase 1.
+**Depends on:** None. This may be developed in parallel with the locking-contract
+change.
 
 **Capability:** `runtime-state` (proposed; see Capability Ownership).
 
@@ -323,23 +368,18 @@ reference example:
 hardened executor contract.
 
 **Capability:** `gmail-intake-pipeline`.
-
-### Change: `add-migration-registry`
-
-**Purpose:** Upgrade older runtime records after schema evolution.
-
-**Depends on:** Phase 1. Implementation is deferred until the first schema
-version bump is proposed.
-
-**Capability:** `runtime-state` (proposed; see Capability Ownership).
 ```
 
-| Form | How it is written | Compiler behaviour |
-|------|-------------------|--------------------|
-| Specific change | Backticked slug in `**Depends on:**` | DAG edge to that change |
-| Entire phase | Words `Phase N` in `**Depends on:**` | Edges to all changes of that phase |
-| No dependency | `None.` or independence wording (`independent`, `in parallel`, `may proceed`) | No edges |
-| Deferred change | Word `deferred` in `**Depends on:**` | `enabled = false` |
+| Form | How it is written | What the document declares |
+|------|-------------------|----------------------------|
+| Specific change | Backticked exact slug in `**Depends on:**` | An edge to that change |
+| Entire phase | Words `Phase N` in `**Depends on:**` | An edge to the changes of that phase |
+| No dependency | `None.` | No edge |
+
+A `deferred` marker is not a supported form: a change that is not part of the
+runnable set is simply not declared as a node in the plan. To record that a
+change is planned later, say so in the `## Recommended Sequence` or in that
+change's own scope; do not encode it as dependency prose.
 
 ## Command Namespaces
 
@@ -366,14 +406,14 @@ implementation, archiving completed work.
 
 opsx-controller provides plan-level orchestration commands:
 
-- **`opsx-plan`** — compile, run, report on multi-change plans. The CLI
-  entrypoint, installed to `~/.local/bin/opsx-plan`.
-- **`opsx-run`** — manual single-change controller loop (OpenCode only: the
-  `run-one` path is pinned to the OpenCode adapter and has no `--adapter` flag;
-  Claude Code and dsh run a single change through a one-change plan manifest
-  instead). Codex CLI plan-run is unsupported — the adapter defines no stage
-  invokes.
-- **`opsx-watch-plan`** — live stage-log follower.
+- **`opsx-validate`** — the read-only structural validator for plan documents.
+  From a repository checkout it is `scripts/opsx-validate <plan>`; after an
+  installer deploys it, it is `opsx-validate <plan>` on `PATH`. It reads one
+  document, prints diagnostics, and exits.
+The deterministic `opsx-plan`/`opsx-run` runtime, compiler/manifests, and
+`opsx-watch-plan` are retired. The native OpenCode `opsx-orchestrator` is the
+sole execution authority; markdown plans need no compile or supervisor step.
+
 
 ### Rule
 
@@ -385,12 +425,8 @@ A single change that is not part of a named plan is driven on the approved
 model-level path by a configured `opsx-orchestrator` invocation with
 `START_CHANGE: <change-id>` — or `CHANGE: <change-id>` with no `PLAN` — which
 resolves one already-authored change by slug and drives it with no compiled
-manifest and no mandatory split. Do not require `opsx-plan compile` for that
-mode and do not present `opsx-run` as the answer for standalone model-level
-work: `opsx-run` is the deterministic single-change controller entrypoint, not
-the model-level standalone route. `/opsx-ship` is a separate legacy conductor
-contract, not the approved standalone path and not a required retry loop for
-this mode.
+manifest and no mandatory split. No compile step is required; this is the native standalone route. Per-change
+propose, apply, archive, and verify remain upstream OpenSpec work.
 
 ## Current OpenSpec Facts
 
@@ -614,7 +650,7 @@ DAG and serialize work that could proceed in parallel.
 
 ### Gates on Judgment, Not Difficulty
 
-Use `pause_before = true` for changes that require human judgment before
+Declare a change in `human_gates` when it requires human judgment before
 proceeding:
 
 - The first change establishing a new capability, storage contract, or
@@ -627,12 +663,10 @@ proceeding:
 Do not gate merely because a change is large or touches many files. That is
 what the reviewer is for.
 
-By default a gate is human-only (`pause_before_human_only` absent): only a
-human operator can release it. To delegate gate release to the supervised
-job's policy-bound authority, set `pause_before_human_only = false` on the
-change (which requires `pause_before = true`). Setting
-`pause_before_human_only = true` without `pause_before = true` is invalid and
-fails at plan load.
+`human_gates` is the plan-level stop list the model-level `opsx-orchestrator`
+reads directly. A gated change is operator-only: the orchestrator stops before
+it, does not author, implement, review, or archive it, and reports the resume
+instruction. Nothing else in authoring encodes a gate.
 
 ### Runnable-Horizon Rule
 
@@ -659,45 +693,43 @@ wrong.
 
 Before reporting the plan document as complete:
 
-1. **Dependency scan.** Re-read every `**Depends on:**` paragraph against
-   the eleven compile rules. Confirm no unintended backticked slug or
-   `Phase N` reference appears in any of them.
+1. **Dependency scan.** Re-read every `**Depends on:**` paragraph against the
+   structural rules above. Confirm no unintended backticked slug or `Phase N`
+   reference appears in any of them.
 
 2. **Split-authorization scan.** When `split_authorizations` is present,
    confirm every parent and child slug is exact and collision-free, every
-   parent obligation appears exactly once in a child's `obligation_map`, the
-   dependency remap preserves every predecessor and successor, and
-   `aggregate_exit` proves the parent's original success parameters. Confirm the
-   field is not treated as conditional prose or as a manifest key.
+   mapped obligation identifier appears verbatim in the parent's `**Scope:**` or
+   `**Success parameters:**` paragraph and in exactly one child's
+   `obligation_map`, every parent predecessor survives on at least one child,
+   and `aggregate_exit` proves the parent's original success parameters. Confirm
+   the field is not treated as conditional prose or as a manifest key. A passing
+   validator run proves that partition, not the map's completeness — that stays
+   your judgment and the materializer's.
 
-3. **Compile self-check.** When `opsx-plan` is available on PATH:
+3. **Validator self-check.** Run the read-only structural validator over the
+   authored document, using the entry point that resolves first:
+
    ```bash
-   opsx-plan compile <doc> -o /tmp/opsx-plan-selfcheck.toml --force
+   opsx-validate <doc>              # once the entry point is installed on PATH
+   scripts/opsx-validate <doc>      # from a repository checkout
    ```
-   Verify the compile succeeds and produces the expected changes. Fix any
-   missing dependencies or malformed structure and re-run until clean.
 
-   On Claude Code, use `--adapter claude-code`. If the controller model is
-   not configured for the adapter, compile self-checking is unavailable —
-   report that honestly.
+   A valid document prints no diagnostic and exits `0`. Fix the section, slug,
+   dependency, phase, gate, acceptance, or split defect every diagnostic names
+   and re-run until it exits `0`. No compiler, manifest, model, or run state is
+   involved, and the check never writes a file.
 
-4. **Manual compile.** When the compiler is not available, state that the
-   markdown was authored but not compiled, and tell the operator to run
-   the compile step manually before any unattended run.
-
-## TOML Manifest Authoring
-
-This document covers the markdown half. The TOML half — turning a plan
-document into a runnable `plan.toml` manifest, including the `[plan]` and
-`[[changes]]` key tables, dependency semantics, gate placement, and
-verification — is covered by the **`opsx-plan-manifest`** skill, which is
-shipped with the controller. Invoke it or read its `SKILL.md` for the
-complete manifest-authoring workflow.
+4. **Honest unavailable report.** When neither entry point resolves, do not
+   claim the document was validated. State that the Markdown plan was authored
+   but not validated, and name the entry point that did not resolve. Exit `2`
+   means the check could not run at all — report it as an environment problem,
+   never as an authoring defect.
 
 ## Plan-Quality Rules
 
-These are the heuristics every plan author should apply, independent of
-compile enforcement:
+These are the heuristics every plan author should apply, independent of the
+validator:
 
 - **Decompose.** One concern per change. Small, independently verifiable,
   independently revertable.

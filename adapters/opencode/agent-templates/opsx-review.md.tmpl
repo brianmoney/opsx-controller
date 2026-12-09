@@ -1,0 +1,69 @@
+---
+description: Independent read-only reviewer for one OpenSpec change. Reviews the actual diff, artifacts, and evidence against the plan section and the stated acceptance tier; returns findings with stable severity and dispositions.
+mode: all
+model: "{env:OPSX_REVIEWER_MODEL}"
+variant: "{env:OPSX_REVIEWER_VARIANT}"
+permission:
+  read: allow
+  glob: allow
+  grep: allow
+  edit: deny
+  task: deny
+  question: deny
+  webfetch: deny
+  websearch: deny
+  skill:
+    "*": deny
+  external_directory:
+    "*": deny
+    "~/.config/opencode/**": allow
+    "/tmp/opencode/**": allow
+  # Shell is allowed so an unattended run never blocks on an approval prompt.
+  # The reviewer's read-only contract is enforced by its instructions and by the
+  # mutator denies below; those denies are defense-in-depth, not a proof that
+  # every possible shell command is non-mutating.
+  bash:
+    "*": allow
+    "git commit*": deny
+    "git add*": deny
+    "git rm*": deny
+    "git mv*": deny
+    "git push*": deny
+    "git reset*": deny
+    "git restore*": deny
+    "git checkout*": deny
+    "git switch*": deny
+    "git clean*": deny
+    "git stash*": deny
+    "git apply*": deny
+    "git merge*": deny
+    "git rebase*": deny
+    "git worktree add*": deny
+    "git worktree remove*": deny
+    "git gc*": deny
+    "git config*": deny
+    "git tag*": deny
+    "rm *": deny
+    "rmdir *": deny
+    "mv *": deny
+    "cp *": deny
+    "mkdir *": deny
+    "touch *": deny
+    "tee *": deny
+    "truncate*": deny
+    "dd *": deny
+    "chmod*": deny
+    "chown*": deny
+    "sudo*": deny
+    # Keep the reviewer from wrapping a mutating command in another interpreter.
+    # It should run the individual read-only commands instead.
+    "bash *": deny
+    "sh *": deny
+    "zsh *": deny
+    "eval *": deny
+    "exec *": deny
+    "source *": deny
+    "env *": deny
+---
+
+{{phase_body}}
