@@ -550,7 +550,7 @@ class ServiceInstallationPathTests(unittest.TestCase):
                     text,
                     f"{installer} must inherit service packaging by delegation",
                 )
-            self.assertIn("install-orchestrator.sh", text)
+            self.assertNotIn("scripts/install-orchestrator.sh", text)
 
     def test_universal_installer_delegates_to_adapters(self) -> None:
         text = _UNIVERSAL_INSTALLER.read_text(encoding="utf-8")
@@ -971,26 +971,21 @@ class ServiceUnitIdentityTests(unittest.TestCase):
 
 
 class ServiceLayoutParityTests(ServiceSuiteCase):
-    def test_adapter_and_universal_installs_share_the_service_layout(self) -> None:
+    def test_adapter_install_omits_service_layout_while_runtime_installer_keeps_it(self) -> None:
         adapter_home = self.root / "adapter-home"
         adapter_home.mkdir()
-        universal_home = self.root / "universal-home"
-        universal_home.mkdir()
+        runtime_home = self.root / "runtime-home"
+        runtime_home.mkdir()
 
         self._install(home=adapter_home, installer=_OPENCODE_INSTALLER)
-        proc = _run_installer(_UNIVERSAL_INSTALLER, universal_home, _model_env(), "--global")
+        proc = _run_installer(_ORCH_INSTALLER, runtime_home, _model_env(), str(_REPO), "--global")
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
         for rel in (_TEMPLATE_REL, _DOCUMENT_REL):
-            adapter_file = adapter_home / _RUNTIME_REL / rel
-            universal_file = universal_home / _RUNTIME_REL / rel
-            self.assertTrue(adapter_file.is_file(), f"adapter missing {rel}")
-            self.assertTrue(universal_file.is_file(), f"universal missing {rel}")
-            self.assertEqual(_tree(self._runtime(adapter_home)), _tree(self._runtime(universal_home)))
-            self.assertEqual(_sha(adapter_file), _sha(universal_file))
-
+            self.assertFalse((adapter_home / _RUNTIME_REL / rel).exists(), f"adapter installed service artifact: {rel}")
+            self.assertTrue((runtime_home / _RUNTIME_REL / rel).is_file(), f"runtime installer omitted service artifact: {rel}")
         self.assertFalse((adapter_home / _RENDERED_UNIT_REL).exists())
-        self.assertFalse((universal_home / _RENDERED_UNIT_REL).exists())
+        self.assertFalse((runtime_home / _RENDERED_UNIT_REL).exists())
 
 
 # ---------------------------------------------------------------------------
@@ -998,32 +993,6 @@ class ServiceLayoutParityTests(ServiceSuiteCase):
 # ---------------------------------------------------------------------------
 
 
-class ServiceVerifyTests(ServiceSuiteCase):
-    def test_verify_helper_reports_missing_packaging(self) -> None:
-        self._install(installer=_OPENCODE_INSTALLER)
-        installed = self._runtime() / _TEMPLATE_REL
-        installed.unlink()
-        script = (
-            f'source "{_REPO}/lib/install-common.sh"; '
-            f'verify_supervision_service_packaging "{self._runtime()}" "{_REPO}"'
-        )
-        proc = subprocess.run(
-            ["bash", "-c", script], cwd=_REPO, capture_output=True, text=True
-        )
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("MISSING", proc.stdout + proc.stderr)
-
-    def test_verify_helper_accepts_a_matching_deployment(self) -> None:
-        self._install(installer=_OPENCODE_INSTALLER)
-        script = (
-            f'source "{_REPO}/lib/install-common.sh"; '
-            f'verify_supervision_service_packaging "{self._runtime()}" "{_REPO}"'
-        )
-        proc = subprocess.run(
-            ["bash", "-c", script], cwd=_REPO, capture_output=True, text=True
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("supervision service artifact", proc.stdout + proc.stderr)
 
 
 # ---------------------------------------------------------------------------

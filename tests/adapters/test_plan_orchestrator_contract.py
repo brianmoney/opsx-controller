@@ -73,7 +73,8 @@ class PlanOrchestratorContractTests(unittest.TestCase):
         self.assertIn("bash: deny", text)
         self.assertIn("task: allow", text)
         self.assertIn("question: allow", text)
-        self.assertIn('"opsx-supervision": allow', text)
+        self.assertIn('skill:\n    "*": deny', text)
+        self.assertNotIn('"opsx-supervision": allow', text)
         self.assertNotIn("bash: allow", text)
         self.assertNotIn("edit: allow", text)
 

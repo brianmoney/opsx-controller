@@ -153,79 +153,6 @@ class AgentContractTestCase(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class InstalledAgentSurfaceTests(unittest.TestCase):
-    """The concrete agents, skill, and shim are real installed artifacts."""
-
-    def setUp(self) -> None:
-        self.home = tempfile.TemporaryDirectory()
-        self.addCleanup(self.home.cleanup)
-        self.env = {**os.environ, **_model_env(), "HOME": self.home.name}
-        subprocess.run(
-            ["bash", str(OPENCODE_INSTALLER), "--global"],
-            cwd=REPO_ROOT,
-            env=self.env,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-
-    def _agents(self) -> Path:
-        return Path(self.home.name) / ".config" / "opencode" / "agents"
-
-    def test_each_supervised_role_has_a_concrete_installed_agent(self) -> None:
-        for role, filename in SUPERVISED_AGENT_FILES.items():
-            path = self._agents() / filename
-            self.assertTrue(path.is_file(), f"missing installed agent for {role}")
-            text = path.read_text(encoding="utf-8")
-            self.assertNotIn("{env:", text, f"unsubstituted placeholder in {filename}")
-            self.assertIn("task: deny", text, f"{role} must not dispatch Task agents")
-            self.assertIn("edit: deny" if role != "fixer" else "edit: allow", text)
-
-    def test_supervision_skill_is_installed(self) -> None:
-        skill = (
-            Path(self.home.name) / ".config" / "opencode" / "skills"
-            / "opsx-supervision" / "SKILL.md"
-        )
-        self.assertTrue(skill.is_file(), "supervision skill must be installed")
-        text = skill.read_text(encoding="utf-8")
-        self.assertIn("opsx-supervise", text)
-
-    def test_primary_agent_surface_is_bounded_to_evidence_and_service_tool(self) -> None:
-        text = (self._agents() / "opsx-supervisor.md").read_text(encoding="utf-8")
-        # Arbitrary Bash and Task dispatch are denied; only the tracked shim
-        # pattern is allowed (broad rule first — last match wins).
-        self.assertIn('"*": deny', text)
-        self.assertIn('"opsx-supervise *": allow', text)
-        self.assertIn("task: deny", text)
-        self.assertGreater(
-            text.index('"*": deny'), -1
-        )
-        self.assertLess(
-            text.index('"*": deny'),
-            text.index('"opsx-supervise *": allow'),
-            "the broad deny must precede the narrow allow (last match wins)",
-        )
-
-    def test_role_capability_allowlist_matches_the_primary_surface(self) -> None:
-        caps = contracts_mod.role_capabilities("supervisor")
-        self.assertIn("read", caps)
-        self.assertIn(contracts_mod.PRIMARY_SERVICE_TOOL_CAPABILITY, caps)
-        for forbidden in ("bash", "edit", "task", "skill:opsx-controller"):
-            self.assertNotIn(forbidden, caps)
-
-    def test_service_tool_is_a_real_executable(self) -> None:
-        shim = Path(self.home.name) / ".local" / "bin" / "opsx-supervise"
-        self.assertTrue(shim.is_file())
-        self.assertTrue(os.access(str(shim), os.X_OK))
-        proc = subprocess.run(
-            [str(shim), "list-verbs"],
-            env=self.env,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        verbs = set(proc.stdout.split())
-        self.assertEqual(verbs, set(service_tool_mod.SERVICE_VERBS))
 
 
 # ---------------------------------------------------------------------------
@@ -1750,7 +1677,7 @@ class GitConfigPreflightTests(_WorkerExecMainMixin, unittest.TestCase):
 
 
 class InstalledWorkerExecSurfaceTests(unittest.TestCase):
-    """The worker shell wrapper is a real installed artifact."""
+    """Retired worker execution artifacts are not installed."""
 
     def setUp(self) -> None:
         self.home = tempfile.TemporaryDirectory()
@@ -1765,27 +1692,15 @@ class InstalledWorkerExecSurfaceTests(unittest.TestCase):
             text=True,
         )
 
-    def test_worker_exec_shim_is_installed_executable_and_refuses_a_bypass(self) -> None:
+    def test_worker_exec_shim_is_not_installed(self) -> None:
         shim = Path(self.home.name) / ".local" / "bin" / "opsx-worker-exec"
-        self.assertTrue(shim.is_file(), "worker exec shim must be installed")
-        self.assertTrue(os.access(str(shim), os.X_OK))
-        proc = subprocess.run(
-            [str(shim), "opencode", "run"],
-            env={**self.env, "OPSX_SUPERVISOR_JOB_ID": "1"},
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(proc.returncode, 3, proc.stderr)
-        self.assertIn("ShellBypassError", proc.stdout + proc.stderr)
+        self.assertFalse(shim.exists(), "retired worker exec shim must not be installed")
 
-    def test_each_supervised_worker_shell_allows_only_the_tracked_wrapper(self) -> None:
+    def test_retired_supervised_worker_agents_are_not_installed(self) -> None:
         agents = Path(self.home.name) / ".config" / "opencode" / "agents"
         for name in ("opsx-fixer", "opsx-verifier", "opsx-acceptance-reviewer"):
             with self.subTest(agent=name):
-                text = (agents / f"{name}.md").read_text(encoding="utf-8")
-                self.assertIn('"*": deny', text)
-                self.assertIn('"opsx-worker-exec *": allow', text)
-                self.assertNotIn("\n  bash: allow\n", text)
+                self.assertFalse((agents / f"{name}.md").exists())
 
 
 class VerifierIndependenceTests(unittest.TestCase):

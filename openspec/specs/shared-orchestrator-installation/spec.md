@@ -7,213 +7,6 @@ installer.
 
 ## Requirements
 
-### Requirement: Every global adapter install deploys the shared orchestrator
-
-Each global adapter installer SHALL deploy the client-neutral `opsx-plan`,
-`opsx-run`, and `opsx-watch-plan` executables to `~/.local/bin` and the
-required `metrics`, `pricing`, `models`, `orchestrator`, and `supervisor`
-runtime packages to `~/.local/lib/opsx-controller/lib`.
-
-The `orchestrator` runtime package carries the orchestrator implementation
-modules that the `opsx-plan` entrypoint imports at startup. The entrypoint is
-not self-contained: an installation that omits this package is incomplete and
-SHALL be treated as stale.
-
-The `supervisor` runtime package carries the durable supervision ledger
-modules. It SHALL be deployed on every global install even though no
-subcommand imports it yet, so that intermediate installs performed while
-supervision changes land always carry the complete runtime.
-
-Each global adapter installer SHALL additionally deploy the canonical sample
-plan pair to `~/.local/lib/opsx-controller/samples`, so that compile prompts
-carry a worked example regardless of which repository the orchestrator is
-invoked against.
-
-Each global adapter installer SHALL additionally deploy the client-neutral
-plan-authoring reference to `~/.local/lib/opsx-controller/plan-authoring.md`.
-
-Each global adapter installer SHALL additionally deploy the supervision service
-packaging: the versioned systemd user unit template for the supervision service
-host and the provisioning document that describes the manual account, store,
-and activation steps. These artifacts SHALL be deployed into the installed
-runtime tree, SHALL be replaced on a repeated install, and SHALL be deployed
-disabled — the installer SHALL NOT enable, start, or activate the service and
-SHALL NOT create or modify operating-system accounts.
-
-The universal installer SHALL deploy the shared orchestrator and the
-supervision service packaging through the same mechanism as the adapter
-installers, producing an installed layout identical to an adapter-only install.
-
-The installed executable paths, runtime layout, sample paths, reference path,
-and service-packaging paths SHALL be identical regardless of whether OpenCode,
-Claude Code, Codex CLI, dsh, or the universal installer performed the
-installation.
-
-#### Scenario: Claude global install provides the executables
-
-- **WHEN** an operator runs `bash adapters/claude-code/install.sh --global`
-- **THEN** `~/.local/bin/opsx-plan`, `~/.local/bin/opsx-run`,
-  `~/.local/bin/opsx-watch-plan`, and their runtime libraries are installed
-
-#### Scenario: Codex global install provides the executables
-
-- **WHEN** an operator runs `bash adapters/codex-cli/install.sh --global`
-- **THEN** `~/.local/bin/opsx-plan`, `~/.local/bin/opsx-run`,
-  `~/.local/bin/opsx-watch-plan`, and their runtime libraries are installed
-
-#### Scenario: dsh global install provides the executables
-
-- **WHEN** an operator runs `bash adapters/dsh/install.sh --global`
-- **THEN** `~/.local/bin/opsx-plan`, `~/.local/bin/opsx-run`,
-  `~/.local/bin/opsx-watch-plan`, and their runtime libraries are installed
-
-#### Scenario: Universal global install provides the executables
-
-- **WHEN** an operator runs `bash install.sh --global`
-- **THEN** `~/.local/bin/opsx-plan`, `~/.local/bin/opsx-run`,
-  `~/.local/bin/opsx-watch-plan`, and their runtime libraries are installed
-
-#### Scenario: Global install provides the orchestrator runtime package
-
-- **WHEN** an operator runs any adapter's global installer or the universal installer
-- **THEN** `~/.local/lib/opsx-controller/lib/orchestrator` is installed
-  alongside the `metrics`, `pricing`, `models`, and `supervisor` packages
-- **AND** the installed `opsx-plan` runs its subcommands without importing
-  anything from the repository checkout
-
-#### Scenario: Global install provides the supervisor runtime package
-
-- **WHEN** an operator runs any adapter's global installer or the universal
-  installer
-- **THEN** `~/.local/lib/opsx-controller/lib/supervisor` is installed
-  alongside the other runtime packages, and its modules import without
-  referencing the repository checkout
-
-#### Scenario: Global install provides the canonical sample pair
-
-- **WHEN** an operator runs any adapter's global installer
-- **THEN** the canonical sample plan markdown and its compiled TOML are
-  installed under `~/.local/lib/opsx-controller/samples`
-
-#### Scenario: Global install provides the plan-authoring reference
-
-- **WHEN** an operator runs any adapter's global installer
-- **THEN** `~/.local/lib/opsx-controller/plan-authoring.md` contains the
-  current repository reference document
-
-#### Scenario: Global install provides the disabled supervision service artifacts
-
-- **WHEN** an operator runs any adapter's global installer or the universal
-  installer
-- **THEN** the supervision unit template and provisioning document are installed
-  in the runtime tree, the service is neither enabled nor started, and no
-  operating-system account is created or modified
-
-#### Scenario: Installed watcher follows stage logs
-
-- **WHEN** an operator runs the installed `opsx-watch-plan` from a repository
-  with `.opsx-plan/logs/`
-- **THEN** it follows the newest stage log and switches to a newer stage log
-  when one is created
-
-### Requirement: Shared installation remains idempotent and diagnosable
-
-The shared runtime installation SHALL replace its managed runtime libraries,
-sample plan pair, and executables on repeated global installs. `opsx-plan doctor` SHALL continue
-to detect an installed executable whose content differs from the repository
-copy, independent of which adapter installer last deployed it.
-
-Because the orchestrator implementation is split between the entrypoint and the
-installed `orchestrator` runtime package, `opsx-plan doctor` SHALL also report
-the installation as stale when an installed module differs from its repository
-counterpart, or when the package is absent entirely. Matching the entrypoint
-alone SHALL NOT be sufficient to report the installation as current.
-
-#### Scenario: A non-OpenCode install is detected as stale
-
-- **WHEN** an executable installed through the Claude Code or Codex CLI installer differs from the repository `opsx-plan.py`
-- **THEN** `opsx-plan doctor` reports the installed copy as stale and instructs the operator to rerun an installer
-
-#### Scenario: A stale runtime module is detected
-
-- **WHEN** the installed entrypoint matches the repository `opsx-plan.py` but
-  an installed orchestrator module differs from its repository counterpart
-- **THEN** `opsx-plan doctor` reports the installation as stale and instructs
-  the operator to rerun an installer
-
-#### Scenario: A missing orchestrator package is detected
-
-- **WHEN** `~/.local/lib/opsx-controller/lib` contains the `metrics`,
-  `pricing`, and `models` packages but no `orchestrator` package
-- **THEN** `opsx-plan doctor` reports the installation as stale
-
-#### Scenario: Repeated install refreshes the sample pair
-
-- **WHEN** an operator reruns a global installer after the canonical sample pair has changed in the repository
-- **THEN** the installed sample pair is replaced with the current repository version
-
-#### Scenario: Repeated install refreshes the orchestrator package
-
-- **WHEN** an operator reruns a global installer after an orchestrator module
-  has changed in the repository
-- **THEN** the installed `orchestrator` package is replaced with the current
-  repository version, and modules deleted from the repository do not persist
-  in the installed copy
-
-### Requirement: The installed supervisor package includes the model-policy module
-
-Every global adapter installer and the universal installer SHALL deploy the `lib/supervisor` package including its model-policy module (`model_policy.py`), so the installed runtime can validate and decode supervised model policy without importing from the repository checkout. The deployed `lib/supervisor` package SHALL remain standard-library only and SHALL NOT import `lib.models` or any other runtime package. An installation whose deployed `lib/supervisor` package omits the model-policy module SHALL be treated as stale, consistent with the existing runtime-package staleness rule.
-
-`opsx-plan doctor` SHALL diagnose the supervised model configuration alongside the existing installation checks: it SHALL report each supervised role's resolution state and the effective allowlist's presence and coverage. An unresolved supervised role or an absent allowlist SHALL NOT make an installation stale or fail the doctor check for an operator who configures no supervised roles.
-
-The installation staleness probe SHALL also compare the deployed
-`lib/supervisor` package, including `model_policy.py`, with the repository
-package. A missing or differing supervisor module SHALL make the installation
-stale and SHALL direct the operator to rerun an installer.
-
-#### Scenario: A global install deploys the model-policy module
-
-- **WHEN** an operator runs any adapter's global installer or the universal installer into a temporary installation sandbox
-- **THEN** the deployed `lib/supervisor` package includes `model_policy.py`, and it imports without referencing the repository checkout
-
-#### Scenario: The installed model-policy module preserves the package boundary
-
-- **WHEN** the installed `model_policy.py` is imported with only the installed runtime on `sys.path`
-- **THEN** it imports and validates policy payloads using only the standard library and the `lib.supervisor` package
-
-#### Scenario: A stale supervisor module is detected
-
-- **WHEN** the installed `lib/supervisor/model_policy.py` is missing or differs from the repository copy
-- **THEN** `opsx-plan doctor` reports the installation as stale and directs the operator to rerun an installer
-
-#### Scenario: Doctor reports the supervised model configuration
-
-- **WHEN** an operator runs `opsx-plan doctor` with supervised roles and an allowlist configured
-- **THEN** doctor reports each supervised role's resolution state and the effective allowlist's presence and coverage alongside the existing checks
-
-#### Scenario: Doctor stays green without supervised roles
-
-- **WHEN** an operator runs `opsx-plan doctor` with no supervised roles and no allowlist configured
-- **THEN** the installation is reported exactly as before, with the supervised roles shown as unconfigured rather than as an error
-
-### Requirement: Global installs deploy the disabled autopilot service packaging
-
-Every global adapter installer and the universal installer SHALL deploy the autopilot packaging into the installed runtime tree: the versioned systemd user unit template `opsx-autopilot.service.in`, its plan-binding drop-in template `opsx-autopilot.service.d/plan.conf.in`, and the autopilot runbook document.
-
-These artifacts SHALL be installed as data only. The installer SHALL NOT write a unit into any service-manager directory, SHALL NOT enable, start, or activate the unit, and SHALL NOT alter the plan repository; the unit stays inert until an operator renders the templates and enables it.
-
-The unit template SHALL specify `Restart=on-failure` with a bounded start limit of five starts per 600 seconds.
-
-#### Scenario: Global install provides the disabled autopilot unit artifacts
-
-- **WHEN** an operator runs any adapter's global installer or the universal installer
-- **THEN** the autopilot unit template and its plan drop-in template are installed in the runtime tree, and the unit is neither enabled nor started
-
-#### Scenario: Global install provides the autopilot runbook
-
-- **WHEN** an operator runs any adapter's global installer or the universal installer
-- **THEN** `~/.local/lib/opsx-controller/docs/opsx-autopilot-runbook.md` contains the current repository runbook
-
 ### Requirement: Installations resolve model configuration without the deterministic runner
 
 Every global adapter installer, every project adapter installer, and the universal installer SHALL resolve and validate the four required model roles for the adapter being installed through the non-runner model-configuration entry point, through the controller source tree, before writing any installed artifact.
@@ -266,3 +59,267 @@ An existing configuration that resolves all four required roles SHALL install th
 
 - **WHEN** an operator runs an install whose resolved reviewer variant is `xhigh` or another label outside a documented advisory set
 - **THEN** the install completes, the rendered artifact carries that label verbatim, and any finding about it is reported without changing the exit status
+
+### Requirement: Each shared-payload adapter install deploys exactly the declared retained inventory
+
+Each global and project install by the OpenCode, Claude Code, or Codex CLI
+adapter, and each universal installer run, SHALL deploy exactly the retained
+shared payload and nothing else from the OPSX retained inventory:
+
+- The read-only validator module `plan_validator.py` installed as
+  `~/.local/lib/opsx-controller/plan_validator.py` at global scope and
+  `.opsx-controller/lib/plan_validator.py` at project scope.
+- The validator entry point `opsx-validate` installed as an executable
+  `~/.local/bin/opsx-validate` at global scope and
+  `.opsx-controller/bin/opsx-validate` at project scope.
+- The client-neutral plan-authoring reference installed as `plan-authoring.md`
+  in that client's controller support directory, at global and project scope.
+- The resolved model configuration described by the model-configuration
+  requirement below.
+
+These two validator placements SHALL satisfy the lookup contract
+`scripts/opsx-validate` already implements — `<own dir>/`,
+`<own dir>/../lib/opsx-controller/`, then `<own dir>/../lib/` — so the installed
+entry point resolves the installed module with no source checkout and no code
+change.
+
+The `dsh` adapter is the one exception, and `dsh-adapter` owns the other half of
+this rule: its install is authoring-only, deploying the support README and the
+`plan-authoring.md` reference and nothing executable — no worker shim, no role
+agent file. A dsh install therefore deploys neither the `plan_validator.py`
+module nor the `opsx-validate` entry point, and installs no executable at all.
+The two requirements do not overlap: this one binds the three adapters that
+install the shared payload plus the universal installer, and `dsh-adapter` binds
+the authoring-only adapter.
+
+An install SHALL NOT deploy the `opsx-plan`, `opsx-run`, or `opsx-watch-plan`
+executables, the `metrics`, `pricing`, `models`, `orchestrator`, or `supervisor`
+packages, the canonical sample pair, the supervision or autopilot service
+packaging, or the plan-authoring reference under the shared runtime root.
+
+Installed shared payload paths and content SHALL be identical regardless of
+whether the OpenCode, Claude Code, or Codex CLI adapter, or the universal
+installer, performed the installation.
+
+#### Scenario: Each shared-payload global install deploys the validator pair
+
+- **WHEN** an operator runs the OpenCode, Claude Code, or Codex CLI adapter's
+  global installer, or the universal installer
+- **THEN** `~/.local/lib/opsx-controller/plan_validator.py` is present and
+  `~/.local/bin/opsx-validate` is present and executable
+
+#### Scenario: Each shared-payload project install deploys the validator pair
+
+- **WHEN** an operator runs the OpenCode, Claude Code, or Codex CLI adapter's
+  project installer, or the universal installer with `--project <path>`
+- **THEN** `<path>/.opsx-controller/lib/plan_validator.py` and the executable
+  `<path>/.opsx-controller/bin/opsx-validate` are present
+
+#### Scenario: The dsh install deploys no validator
+
+- **WHEN** an operator runs `bash adapters/dsh/install.sh --global` or
+  `bash adapters/dsh/install.sh --project <path>`
+- **THEN** the dsh support directory holds the support README and the
+  `plan-authoring.md` reference and nothing else, and that install creates
+  neither the `plan_validator.py` module nor the `opsx-validate` entry point at
+  either scope
+
+#### Scenario: The installed entry point validates outside a checkout
+
+- **WHEN** the installed `opsx-validate` runs from a working directory outside
+  the repository checkout
+- **THEN** it resolves the installed validator module, produces a validation
+  verdict, and reports no unresolved module
+
+#### Scenario: A global install deploys no deterministic runtime
+
+- **WHEN** an operator runs the OpenCode, Claude Code, or Codex CLI adapter's
+  global installer, the dsh installer, or the universal installer
+- **THEN** no `opsx-plan`, `opsx-run`, or `opsx-watch-plan` executable exists in
+  `~/.local/bin`, no runtime package exists under
+  `~/.local/lib/opsx-controller/lib`, and no sample pair, systemd unit template,
+  or runbook exists under `~/.local/lib/opsx-controller`
+
+### Requirement: Shared payload installation is idempotent and verifiable
+
+The shared payload installation SHALL replace its managed artifacts on repeated
+installs, at global and project scope, with no accumulating duplicate, no
+installed file whose content lags the repository, and no dependent state between
+runs.
+
+The installers SHALL diagnose an installed tree through a verification mode that
+performs no write. Verification SHALL report a missing retained artifact and a
+retained copy-only artifact whose content differs from the repository source, and
+SHALL exit non-zero when either is found. For an install made by one of the
+shared-payload adapters, verification SHALL identify the validator module path,
+the entry point path and its executable bit, and the plan-authoring reference path
+and its installation status, and SHALL run the installed entry point from outside
+the checkout as its smoke check; the authoring-only dsh adapter verifies its own
+two documents and no validator.
+
+#### Scenario: Repeated install refreshes the payload
+
+- **WHEN** an operator reruns an installer after a retained artifact has changed
+  in the repository
+- **THEN** the installed copy matches the current repository version
+
+#### Scenario: Verification names a missing retained artifact
+
+- **WHEN** an operator runs the verification mode against a tree in which a
+  retained artifact is absent
+- **THEN** the missing path is reported and the exit status is non-zero
+
+#### Scenario: Verification names a diverged retained copy
+
+- **WHEN** an installed copy-only retained artifact differs from its repository
+  source
+- **THEN** the differing path is reported and the exit status is non-zero
+
+#### Scenario: Verification writes nothing
+
+- **WHEN** an operator runs the verification mode against an installed tree
+- **THEN** every file and directory in the tree is unchanged, including no
+  seeded model configuration file and no `.gitignore` update
+
+### Requirement: Retired installed copies are removed only by attribution
+
+An install SHALL remove a file at a declared retired install path only when it
+attributes that file to OPSX under exactly one of two tiers, evaluated in order:
+
+1. **Re-rendered source comparison.** The repository source for that path still
+   exists, and a fresh render of that source under the current model environment is
+   byte-identical to the installed file. The render SHALL apply the same line-wise
+   `{env:OPSX_<ROLE>_MODEL}` and `{env:OPSX_<ROLE>_VARIANT}` substitution the
+   install applies, so the compared form is the installed form.
+2. **Generated marker.** Tier 1 did not attribute the file, and the file carries
+   the phase-agent generator's marker comment —
+   `# Generated by scripts/generate-phase-agents.py from <source>; do not edit by
+   hand.` in a Markdown body or a Codex `.toml` header, or that comment in its
+   `<!-- … -->` HTML form in a dsh role file.
+
+Tier 1 SHALL compare rendered bytes rather than raw source bytes, because an
+installed generated agent is a rendered file: the four supervised agents and the
+controller-round `opsx-reviewer` are installed after placeholder substitution and
+carry no generator marker, so a raw byte comparison never matches them and the
+marker tier never sees them.
+
+The attribution render SHALL resolve the model and variant of every role the
+rendered source references, including the four supervised roles whose built-in
+`OPSX_VARIANT_DEFAULT_*` values the install path no longer carries, so a supervised
+agent installed by a previous version still compares byte-for-byte. This table is
+attribution-only; the install path resolves the retained roles alone.
+
+The installer SHALL NOT carry a per-path table of content checks for source-absent
+retired paths, and SHALL NOT attribute a file by path alone: a file that matches no
+tier is reported by path and left on disk. That covers a locally modified legacy
+copy, a foreign file at a retired path, and a rendered copy whose model or variant
+environment has changed since the install.
+
+A directory SHALL be removed only when every regular file in it is attributed under
+tier 1 or 2 and it holds no other file; a directory holding any unattributed file
+SHALL be reported by path and left in place.
+
+An install SHALL NOT delete a user configuration, history, plan, telemetry, session,
+upstream tooling, or non-OPSX file, and SHALL NOT delete outside the OPSX-owned
+install roots. The installer reports only the paths it visits in its declared
+inventory; a name adjacent to a declared path is outside the paths the installer
+visits, so it is neither removed nor reported.
+
+Verification SHALL exit non-zero for a retired artifact that is present and
+attributable, because that is the removal the install failed to perform.
+Verification SHALL report an unattributed file at a retired path without treating
+it as a failure, since the requirement forbids the installer from removing it.
+
+**Recorded exception — the inherited legacy exact-path cleanup.** The
+unconditional exact-path cleanup for the retired ship assets and the superseded
+command surfaces SHALL remain exactly as the earlier changes that introduced it
+left it, and this change SHALL NOT tighten or loosen it:
+
+```sh
+for legacy in opsx-author.md opsx-archive-no-prompt.md opsx-verify-auto.md opsx-review.md opsx-drive.md opsx-ship.md; do
+  rm -f "$dest_dir/$legacy"
+done
+rm -f "$dest_dir/opsx-controller.md"
+rm -f "$dest_dir/opsx-ship.md"
+rm -rf "$dest_root/opsx-drive"
+rm -rf "$dest_root/opsx-ship"
+rm -rf "$plugin_dir/skills/opsx-drive"
+rm -rf "$plugin_dir/skills/opsx-ship"
+```
+
+These paths are removed unconditionally, before attribution is consulted, because
+`retire-opsx-ship-conductor` and `remove-legacy-command-surfaces` deleted their
+sources: no re-render exists to compare and no marker line exists to match. They
+are therefore an inherited exception to the attribution requirement above rather
+than a third tier of it. An install SHALL NOT add a condition, content check, or wrapper
+around these lines, and SHALL NOT introduce a new installer line naming
+`opsx-ship`. Tightening them would require amending the archived changes' pinned
+tests — the installer test that writes arbitrary stale content at the ship agent and
+command paths and asserts their removal, and the retired-ship-surface suite — which
+is a separate decision outside this change. This is the one place the
+"never delete a file the installer cannot attribute to OPSX" floor is met by
+inherited precedent instead of new content checking, and it is recorded as such.
+
+Verification SHALL report a present file at a declared legacy exact path as a
+retired artifact that is present and attributable, and exit non-zero for it,
+because the install removes that path unconditionally.
+
+#### Scenario: An attributable legacy copy is removed
+
+- **WHEN** an operator runs an installer on a machine whose
+  `~/.local/bin/opsx-plan` matches a fresh render of the repository copy byte for
+  byte
+- **THEN** the installer removes it and reports the removal by path
+
+#### Scenario: A rendered retired agent is removed by re-render
+
+- **WHEN** `~/.config/opencode/agents/opsx-supervisor.md` exists from a previous
+  install, installed with its model placeholders substituted, and a fresh render of
+  `adapters/opencode/agents/opsx-supervisor.md` under the current model environment
+  is byte-identical to it
+- **THEN** the installer removes it and reports the removal by path, even though the
+  file carries no generator marker
+
+#### Scenario: A generated marker attributes a drifted source-absent path
+
+- **WHEN** a retired path's installed file carries the phase-agent generator's
+  marker comment and either its source is gone or its bytes differ from the
+  current render of that source
+- **THEN** the installer removes it and reports the removal by path
+
+#### Scenario: A locally modified legacy copy is reported and kept
+
+- **WHEN** a file at a retired path differs from a fresh render of its source and
+  carries no generated marker
+- **THEN** the installer reports that path as unattributed, leaves the file on disk,
+  and completes the install of the retained payload
+- **AND** `--verify` reports it without exiting non-zero for it
+
+#### Scenario: A directory holding an unattributed file is reported and kept
+
+- **WHEN** a retired skill directory contains a file that matches neither tier
+- **THEN** the installer reports the directory by path and removes nothing
+- **AND WHEN** every regular file in that directory is attributed, the installer
+  removes the directory with its contents and reports the removal by path
+
+#### Scenario: The inherited legacy exact paths are removed unconditionally
+
+- **WHEN** `~/.config/opencode/agents/opsx-ship.md` and
+  `~/.config/opencode/commands/opsx-ship.md` exist with arbitrary content, the
+  repository ships no source for either, and neither carries a generated marker
+- **THEN** the installer removes both through the exact-path cleanup inherited from
+  the earlier retirement changes, with no attribution check applied
+
+#### Scenario: A near-miss name is not visited
+
+- **WHEN** an operator's own file sits at a name that merely resembles a retired
+  path — for example `~/.config/opencode/agents/opsx-ship-backup.md`
+- **THEN** the installer neither removes nor reports it, because it visits only its
+  declared inventory and the declared legacy exact paths
+
+#### Scenario: An operator file beside a retired path survives
+
+- **WHEN** an operator's own file sits in a client configuration directory the
+  installer maintains
+- **THEN** the install leaves it untouched and the removal report names no
+  non-OPSX path

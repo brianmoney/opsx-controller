@@ -15,7 +15,6 @@ permission:
   question: allow
   skill:
     "*": deny
-    "opsx-supervision": allow
   external_directory:
     "*": deny
     "~/.config/opencode/**": allow

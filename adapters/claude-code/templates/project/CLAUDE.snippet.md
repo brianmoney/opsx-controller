@@ -17,16 +17,14 @@ These operate on individual OpenSpec change artifacts.
 
 ### opsx-controller (plan-level)
 
-The controller provides plan-level orchestration:
+The native Claude Code workflow provides plan authoring:
 
-- `opsx-plan` — compile, run, and report on multi-change implementation plans.
-  The CLI entrypoint is installed at `~/.local/bin/opsx-plan`.
-- `opsx-run` — manual single-change implement-review-archive loop for Claude
-  Code. Supports exactly one change per run.
+- `opsx-plan` — author and validate a phased implementation plan with the
+  authoring skill and `opsx-plan-author` agent. It is not an installed runtime
+  CLI.
 
-Durable controller state lives under `.claude/opsx-controller/<change-id>.json`.
-The controller uses the fixed agents `opsx-implementer`, `opsx-reviewer`, and
-`opsx-archiver`.
+Per-change proposal, apply, and archive operations remain upstream OpenSpec
+workflows; this adapter does not install controller-round execution agents.
 After editing `.claude/agents/`, restart Claude Code so the updated workflow
 is loaded.
 

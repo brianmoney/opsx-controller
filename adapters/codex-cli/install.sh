@@ -1,264 +1,57 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
-  printf '%s\n' \
-    'This script must be run with bash, not sourced.' \
-    'Usage: bash install.sh --global' >&2
-  return 1 2>/dev/null || exit 1
-fi
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../../lib/install-common.sh
-source "$SCRIPT_DIR/../../lib/install-common.sh"
-
-usage() {
-  printf '%s\n' \
-    'Usage:' \
-    '  bash install.sh --global' \
-    '  bash install.sh --project <path>' \
-    '  bash install.sh --plugin' \
-    '  bash install.sh --global --verify' \
-    '  bash install.sh --project <path> --verify'
-}
-
-ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
-VERIFY=false
-
-# Parse optional flags
-for arg in "$@"; do
-  case "$arg" in
-    --verify)
-      VERIFY=true
-      ;;
-  esac
-done
-
-install_skills() {
-  local dest_root="$1"
-  mkdir -p "$dest_root"
-  # Remove stale opsx-drive skill directory from previous installations
-  rm -rf "$dest_root/opsx-drive"
-  # Remove the retired per-change conductor skill from previous installations
-  rm -rf "$dest_root/opsx-ship"
-  local skill_dir skill_name
-  for skill_dir in "$SCRIPT_DIR/skills"/*; do
-    [[ -d "$skill_dir" ]] || continue
-    skill_name="$(basename "$skill_dir")"
-    mkdir -p "$dest_root/$skill_name"
-    cp -R "$skill_dir"/. "$dest_root/$skill_name/"
-  done
-  for skill_dir in "$ROOT_DIR/skills"/*; do
-    [[ -d "$skill_dir" ]] || continue
-    skill_name="$(basename "$skill_dir")"
-    mkdir -p "$dest_root/$skill_name"
-    cp -R "$skill_dir"/. "$dest_root/$skill_name/"
-  done
-}
-
-install_agents() {
-  local src_dir="$1"
-  local dest_dir="$2"
-  mkdir -p "$dest_dir"
-  local file
-  for file in "$src_dir/agents/"*.toml; do
-    [[ -e "$file" ]] || continue
-    install_agent "$file" "$dest_dir/$(basename "$file")"
-  done
-}
-
-install_support_readme() {
-  local src_dir="$1"
-  local dest_dir="$2"
-  mkdir -p "$dest_dir"
-  install -m 0644 \
-    "$src_dir/support/opsx-controller-state-README.md" \
-    "$dest_dir/README.md"
-}
-
-install_plan_authoring_reference() {
-  local dest_dir="$1"
-  mkdir -p "$dest_dir"
-  install -m 0644 \
-    "$ROOT_DIR/core/plan-authoring.md" \
-    "$dest_dir/plan-authoring.md"
-}
-
-verify_plan_authoring_reference() {
-  local support_dir="$1"
-  local ref="$support_dir/plan-authoring.md"
-  if [[ -f "$ref" ]]; then
-    if cmp -s "$ROOT_DIR/core/plan-authoring.md" "$ref"; then
-      printf '%s\n' "Verify: plan-authoring reference deployed and matches source at $ref"
-      return 0
-    else
-      printf '%s\n' "Verify: plan-authoring reference at $ref differs from $ROOT_DIR/core/plan-authoring.md" >&2
-      return 1
-    fi
-  else
-    printf '%s\n' "Verify: plan-authoring reference MISSING from $ref" >&2
-    return 1
-  fi
-}
-
-ensure_project_gitignore() {
-  local gitignore_path="$1/.codex/.gitignore"
-  local ignore_line='opsx-controller/*.json'
-
-  mkdir -p "$1/.codex"
-  if [[ -f "$gitignore_path" ]]; then
-    if ! grep -Fxq "$ignore_line" "$gitignore_path"; then
-      printf '\n%s\n' "$ignore_line" >> "$gitignore_path"
-    fi
-  else
-    printf '%s\n' "$ignore_line" > "$gitignore_path"
-  fi
-}
-
-do_verify() {
-  if ! $VERIFY; then
-    return 0
-  fi
-  if verify_command_available codex; then
-    printf '%s\n' "codex CLI detected. Restart Codex CLI to reload skills and agents."
-  else
-    print_verify_notice codex
-  fi
-}
-
-install_global() {
-  load_model_env codex-cli
-
-  local skills_root="$HOME/.agents"
-  local agents_root="$HOME/.codex"
-  install_skills "$skills_root/skills"
-  install_agents "$SCRIPT_DIR" "$agents_root/agents"
-  install_support_readme "$SCRIPT_DIR" "$agents_root/opsx-controller"
-  install_plan_authoring_reference "$agents_root/opsx-controller"
-  bash "$ROOT_DIR/scripts/install-orchestrator.sh" "$ROOT_DIR" --global
-
-  printf '%s\n' \
-    "Installed skills to $skills_root/skills" \
-    "Installed agents to $agents_root/agents/" \
-    "Installed support files to $agents_root/opsx-controller/" \
-    "Installed plan-authoring reference to $agents_root/opsx-controller/plan-authoring.md"
-  do_verify
-  verify_plan_authoring_reference "$agents_root/opsx-controller"
-  verify_supervision_service_packaging "$HOME/.local/lib/opsx-controller" "$ROOT_DIR"
-}
-
-install_project() {
-  local project_dir="$1"
-  if [[ ! -d "$project_dir" ]]; then
-    printf 'Project directory does not exist: %s\n' "$project_dir" >&2
-    exit 1
-  fi
-
-  load_model_env codex-cli
-
-  local skills_root="$project_dir/.agents"
-  local agents_root="$project_dir/.codex"
-  install_skills "$skills_root/skills"
-  install_agents "$SCRIPT_DIR" "$agents_root/agents"
-  install_support_readme "$SCRIPT_DIR" "$agents_root/opsx-controller"
-  install_plan_authoring_reference "$agents_root/opsx-controller"
-  ensure_project_gitignore "$project_dir"
-  bash "$ROOT_DIR/scripts/install-orchestrator.sh" "$ROOT_DIR" --project "$project_dir"
-
-  printf '%s\n' \
-    "Installed skills to $skills_root/skills" \
-    "Installed agents to $agents_root/agents/" \
-    "Installed support files to $agents_root/opsx-controller/" \
-    "Installed plan-authoring reference to $agents_root/opsx-controller/plan-authoring.md" \
-    "Installed opsx-plan runtime libraries to $project_dir/.opsx-controller/lib" \
-    "Installed opsx-plan to $project_dir/.opsx-controller/bin/opsx-plan" \
-    "Installed opsx-run to $project_dir/.opsx-controller/bin/opsx-run" \
-    "Installed opsx-watch-plan to $project_dir/.opsx-controller/bin/opsx-watch-plan" \
-    "Updated $project_dir/.codex/.gitignore"
-  do_verify
-  verify_plan_authoring_reference "$agents_root/opsx-controller"
-  verify_supervision_service_packaging "$project_dir/.opsx-controller" "$ROOT_DIR"
-}
-
-install_plugin() {
-  local plugin_dir="$SCRIPT_DIR/plugin"
-  # Remove stale opsx-drive before regenerating the bundle
+if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then echo 'This script must be run with bash, not sourced.' >&2; return 1 2>/dev/null || exit 1; fi
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; source "$SCRIPT_DIR/../../lib/install-common.sh"; ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+usage(){ printf '%s\n' 'Usage: bash adapters/codex-cli/install.sh (--global|--project PATH|--plugin) [--dry-run|--verify]'; }
+mode= project= dry=false verify=false
+while (($#)); do case "$1" in --global) mode=global;; --project) mode=project; shift; project="${1:-}";; --plugin) mode=plugin;; --dry-run) dry=true;; --verify) verify=true;; -h|--help) usage; exit 0;; *) usage >&2; exit 1;; esac; shift; done
+[[ -n "$mode" ]] || { usage >&2; exit 1; }; [[ "$mode" != project || -d "$project" ]] || { echo "Project directory does not exist: $project" >&2; exit 1; }
+if [[ "$mode" == global ]]; then root="$HOME/.codex"; skills="$HOME/.agents/skills"; val="$HOME/.local/lib/opsx-controller"; else root="$project/.codex"; skills="$project/.agents/skills"; val="$project/.opsx-controller"; fi
+support="$root/opsx-controller"; agents="$root/agents"; retired_agents=(opsx-implementer opsx-reviewer opsx-archiver); retired_skills=(opsx-plan-manifest opsx-plan-ops opsx-supervision)
+if [[ "$mode" == plugin ]]; then
+ plugin="$SCRIPT_DIR/plugin"
+ if [[ "$dry" == true ]]; then echo "Would regenerate Codex plugin bundle at $plugin"; exit 0; fi
+ # Inherited exact-path cleanup; intentionally unconditional.
+ plugin_dir="$SCRIPT_DIR/plugin"
   rm -rf "$plugin_dir/skills/opsx-drive"
-  # Remove the retired per-change conductor bundle copy before regenerating
   rm -rf "$plugin_dir/skills/opsx-ship"
-  mkdir -p "$plugin_dir/agents"
-  mkdir -p "$plugin_dir/skills"
-  mkdir -p "$plugin_dir/.codex-plugin"
-
-  local file
-  for file in "$SCRIPT_DIR/agents/"*.toml; do
-    [[ -e "$file" ]] || continue
-    install -m 0644 "$file" "$plugin_dir/agents/$(basename "$file")"
-  done
-
-  # Install skills from the adapter
-  local skill_dir skill_name
-  rm -rf "$plugin_dir/skills"/*
-  for skill_dir in "$SCRIPT_DIR/skills"/*; do
-    [[ -d "$skill_dir" ]] || continue
-    skill_name="$(basename "$skill_dir")"
-    mkdir -p "$plugin_dir/skills/$skill_name"
-    cp -R "$skill_dir"/. "$plugin_dir/skills/$skill_name/"
-  done
-  for skill_dir in "$ROOT_DIR/skills"/*; do
-    [[ -d "$skill_dir" ]] || continue
-    skill_name="$(basename "$skill_dir")"
-    mkdir -p "$plugin_dir/skills/$skill_name"
-    cp -R "$skill_dir"/. "$plugin_dir/skills/$skill_name/"
-  done
-
-  mkdir -p "$plugin_dir/opsx-controller"
-  install -m 0644 \
-    "$ROOT_DIR/core/plan-authoring.md" \
-    "$plugin_dir/opsx-controller/plan-authoring.md"
-
-  printf '%s\n' \
-    "Plugin bundle created at $plugin_dir" \
-    "  $plugin_dir/.codex-plugin/plugin.json" \
-    "  $plugin_dir/agents/" \
-    "  $plugin_dir/skills/" \
-    "  $plugin_dir/opsx-controller/plan-authoring.md"
-}
-
-if [[ $# -eq 0 ]]; then
-  usage
-  exit 1
+ mkdir -p "$plugin/skills" "$plugin/opsx-controller" "$plugin/.codex-plugin"
+ rm -rf "$plugin/skills"/*
+ for n in opsx-plan opsx-controller; do src="$SCRIPT_DIR/skills/$n"; [[ -d "$src" ]] || src="$ROOT_DIR/skills/$n"; mkdir -p "$plugin/skills/$n"; cp -R "$src"/. "$plugin/skills/$n/"; done
+ install -m 0644 "$ROOT_DIR/core/plan-authoring.md" "$plugin/opsx-controller/plan-authoring.md"
+ exit 0
 fi
-
-case "$1" in
-  --global)
-    if [[ $# -lt 1 || $# -gt 2 ]]; then
-      usage
-      exit 1
-    fi
-    install_global
-    ;;
-  --project)
-    if [[ $# -lt 2 || $# -gt 3 ]]; then
-      usage
-      exit 1
-    fi
-    install_project "$2"
-    ;;
-  --plugin)
-    if [[ $# -ne 1 ]]; then
-      usage
-      exit 1
-    fi
-    install_plugin
-    ;;
-  -h|--help)
-    usage
-    ;;
-  *)
-    usage
-    exit 1
-    ;;
-esac
-
-printf '%s\n' 'Restart Codex CLI after install so it reloads skills and agents.'
+if [[ "$verify" == true ]]; then
+ failed=0
+ for n in opsx-plan opsx-controller; do [[ -f "$skills/$n/SKILL.md" ]] || { echo "Verify: MISSING $skills/$n/SKILL.md" >&2; failed=1; }; done
+ for f in README.md plan-authoring.md; do [[ -f "$support/$f" ]] || { echo "Verify: MISSING $support/$f" >&2; failed=1; }; done
+ cmp -s "$ROOT_DIR/core/plan-authoring.md" "$support/plan-authoring.md" || failed=1
+ verify_shared_validator "$mode" "$val" || failed=1
+  for n in "${retired_agents[@]}"; do if [[ -e "$agents/$n.toml" ]]; then if opsx_is_attributed codex-cli "$root" "agents/$n.toml"; then echo "Verify: retired artifact present $agents/$n.toml" >&2; failed=1; else echo "Verify: unattributable, kept $agents/$n.toml"; fi; fi; done
+  for n in "${retired_skills[@]}"; do if [[ -e "$skills/$n" ]]; then if opsx_is_attributed codex-cli "${skills%/skills}" "skills/$n"; then echo "Verify: retired artifact present $skills/$n" >&2; failed=1; else echo "Verify: unattributable, kept $skills/$n"; fi; fi; done
+ opsx_verify_retired_inventory codex-cli "$mode" "${project:-}" || failed=1
+ exit "$failed"
+fi
+ if [[ "$dry" == true ]]; then
+  for p in "$skills/opsx-plan/SKILL.md" "$skills/opsx-controller/SKILL.md" "$support/README.md" "$support/plan-authoring.md"; do [[ -e "$p" ]] && echo "Retained present: $p" || echo "Retained absent: $p"; done
+  opsx_preview_inventory codex-cli "$mode" "$project"
+  for n in "${retired_agents[@]}"; do p="$agents/$n.toml"; [[ ! -e "$p" ]] || { if opsx_is_attributed codex-cli "$root" "agents/$n.toml"; then echo "Would remove: $p"; else echo "Would report and keep: $p"; fi; }; done
+  for n in "${retired_skills[@]}"; do p="$skills/$n"; [[ ! -e "$p" ]] || { if opsx_is_attributed codex-cli "${skills%/skills}" "skills/$n"; then echo "Would remove: $p"; else echo "Would report and keep: $p"; fi; }; done
+  exit 0
+ fi
+opsx_retired_inventory codex-cli "$mode" "$project"
+load_model_env codex-cli
+# Inherited exact-path cleanup; intentionally unconditional.
+dest_root="$skills"
+  rm -rf "$dest_root/opsx-drive"
+  rm -rf "$dest_root/opsx-ship"
+mkdir -p "$skills" "$support" "$agents"
+for n in "${retired_agents[@]}"; do opsx_remove_attributed codex-cli "$root" "agents/$n.toml"; done
+for n in "${retired_skills[@]}"; do opsx_remove_attributed codex-cli "${skills%/skills}" "skills/$n"; done
+install_support_readme(){ local src_dir="$1" dest_dir="$2"; mkdir -p "$dest_dir"; install -m 0644 "$src_dir/support/opsx-controller-state-README.md" "$dest_dir/README.md"; }
+install_support_readme "$SCRIPT_DIR" "$support"
+install -m 0644 "$ROOT_DIR/core/plan-authoring.md" "$support/plan-authoring.md"
+for n in opsx-plan opsx-controller; do src="$SCRIPT_DIR/skills/$n"; [[ -d "$src" ]] || src="$ROOT_DIR/skills/$n"; mkdir -p "$skills/$n"; cp -R "$src"/. "$skills/$n/"; done
+install_shared_validator "$mode" "$val"
+if [[ "$mode" == project ]]; then ensure_project_gitignore(){ sure_gitignore "$project/.codex/.gitignore" 'opsx-controller/*.json'; }; ensure_project_gitignore; fi
+echo "Installed Codex inventory under $root"

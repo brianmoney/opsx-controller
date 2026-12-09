@@ -92,7 +92,7 @@ contradictory.
 | `reviewer-corrective-handoff` | amend | changes 5, 7 | 5: source locations and body references for the native reviewer. 7: controller persistence of `last_review.fix_prompt` / `latest_fix_prompt` retired; native `fix_prompt` semantics preserved. |
 | `shared-orchestrator-installation` | amend | changes 3, 6, 7 | 3: model resolution without `opsx-plan models`. 6: retained inventory including the validator. 7: autopilot unit and executable packaging removed. |
 | `task-completeness-gates` | amend | change 7 | `Supervised repair verdicts never self-certify completion` and `Supervised completion reports pending manual tasks as an operator checklist` retired with their supervisor references; native manual-marker, advancement, reviewer, archiver, and implementer rules preserved. |
-| `universal-installer` | amend | changes 6, 7 | 6: explicit retained inventory and removal-by-attribution. 7: `opsx-plan` / `opsx-run` / watcher and supervision packaging removed. |
+| `universal-installer` | amend | changes 6, 7 | 6: explicit retained inventory and removal-by-attribution, with the inherited exact-path legacy cleanup recorded as a content-blind exception carried forward. 7: `opsx-plan` / `opsx-run` / watcher and supervision packaging removed. |
 
 Notes:
 
@@ -511,7 +511,9 @@ both test suites pass.
 ### Change: `replace-legacy-installation-with-native-inventory`
 
 **Purpose:** Install only supported OPSX artifacts from an explicit inventory and
-remove obsolete OPSX-owned installed copies at global and project scope.
+remove obsolete OPSX-owned installed copies at global and project scope under
+this change's two-tier attribution rule, with the inherited exact-path cleanup
+lines recorded as an exception in Scope and Success parameters.
 
 **Depends on:** `extract-runtime-independent-model-configuration`,
 `retire-opsx-ship-conductor`, `consolidate-native-agent-instruction-sources`.
@@ -570,10 +572,11 @@ README and `core/plan-authoring.md` as the installed `plan-authoring.md`
 reference (global `~/.config/opsx-controller/dsh/plan-authoring.md`, project
 `.opsx-controller/dsh/plan-authoring.md`), and nothing executable — no worker
 shim, no role agent files. Amend `dsh-adapter` (authoring-only installed
-artifacts), `shared-orchestrator-installation` and `universal-installer` (explicit
-retained inventory and removal by attribution), `codex-cli-adapter` (installed
-skill set and authoring-only surfaces), and `phase-agent-generation` (installed
-agent artifacts).
+artifacts), `shared-orchestrator-installation` and `universal-installer`
+(explicit retained inventory and removal by attribution, with the inherited
+exact-path legacy cleanup recorded as a content-blind exception carried
+forward), `codex-cli-adapter` (installed skill set and authoring-only
+surfaces), and `phase-agent-generation` (installed agent artifacts).
 
 Because this change installs the entry point, it also repoints the
 `opsx-orchestrator` split requirement and the `opsx-split-materializer`
@@ -601,12 +604,23 @@ Add a preview mode and a verification mode that assert both presence of the
 retained inventory and absence of the retired inventory at global and project
 scope. Detect legacy copies by known path, content, and generated marker; report
 ambiguous or locally modified copies instead of deleting them, and never delete a
-file the installer cannot attribute to OPSX.
+file the installer cannot attribute to OPSX. That floor is this change's own rule
+and governs the retired paths whose cleanup this change introduces. It does not
+reach four inherited exact-path cleanup lines — the ship, `opsx-drive`,
+superseded-command, and nested `opsx-controller.md` assets — which remain exactly
+as `retire-opsx-ship-conductor` and `remove-legacy-command-surfaces` left them
+and are not content-gated here: they delete at their exact paths without content
+attribution, so a user file placed at one of those paths is deleted. That is a
+pre-existing, content-blind, carried-forward risk that this change records rather
+than repairs; closing it would require amending those archived changes' pinned
+tests and is out of scope.
 
 Update project snippets and state READMEs to describe the native state, and
 preserve user files, upstream tooling, sessions, historical records, and non-OPSX
-configuration. Verify both a fresh install and an upgrade from the current legacy
-installation.
+configuration outside the declared retired-path inventory — except at the
+inherited exact paths named in the previous paragraph, where the archived cleanup
+removes a colliding file without content attribution. Verify both a fresh install
+and an upgrade from the current legacy installation.
 
 Sizing observation (advisory): two surfaces (install inventory and verification),
 no pages or endpoints, about seven acceptance scenarios, roughly eleven tasks,
@@ -614,27 +628,38 @@ and roughly 700 expected production changed lines.
 
 **Out of scope:** Deleting runtime source (that is the gated retirement change);
 deleting user configuration, history, plans, or telemetry; adding a new adapter;
-cleaning non-OPSX files or directories.
+going looking for or cleaning non-OPSX files or directories beyond the declared
+retired-path inventory; the inherited exact paths recorded above are carried
+forward rather than repaired, so a non-OPSX file colliding with one of them is
+removed by the recorded exception instead of preserved.
 
-**Success parameters:** Fresh and upgrade installs at both scopes contain every
-artifact in the declared inventory — the eight native agents, the two skills, the
-authoring command, the `plan_validator.py` module, the `opsx-validate` entry
-point, model configuration, and the support documents — and none of the retired
-artifacts listed above; `--verify` exits non-zero when a retained artifact is
-missing or a retired artifact is present, and zero when both hold;
-`plan_validator.py` is present at its installed module path and `opsx-validate` is
-executable and runs a validation outside a repository checkout; a
-locally-modified or foreign file in a retired path is reported and left on disk;
-the effective OpenCode configuration exposes exactly the eight native agents,
-with no `opsx-status`, ship, supervised, controller-round reviewer, or
-usage-emitter entry, and the installed orchestrator's skill allow-list grants no
-retired skill; the Claude and Codex installs contain no execution agent copy, and
-the dsh install contains only the support README and the `plan-authoring.md`
-reference; authorized split revalidation runs from the installed `opsx-validate`
-entry point outside a repository checkout. The delta specs
-for `shared-orchestrator-installation`, `universal-installer`,
-`codex-cli-adapter`, `dsh-adapter`, and `phase-agent-generation` validate under
-`openspec validate --all --strict`; both test suites pass.
+**Success parameters:** Fresh and upgrade installs at both scopes contain
+every artifact in the declared inventory — the eight native agents, the two
+skills, the authoring command, the `plan_validator.py` module, the
+`opsx-validate` entry point, model configuration, and the support documents —
+and none of the retired artifacts listed above; `--verify` exits non-zero when
+a retained artifact is missing or a retired artifact is present, and zero when
+both hold; `plan_validator.py` is present at its installed module path and
+`opsx-validate` is executable and runs a validation outside a repository
+checkout; a locally-modified or foreign file at a retired path whose cleanup
+this change introduces is reported and left on disk — the inherited exact-path
+`rm -f` / `rm -rf` lines for the ship, `opsx-drive`, superseded-command, and
+nested `opsx-controller` assets remain exactly as `retire-opsx-ship-conductor`
+and `remove-legacy-command-surfaces` left them, are not content-gated here,
+and are recorded as a pre-existing content-blind risk carried forward, so a
+user file placed exactly at one of those paths is still deleted (see the
+change's design and carry-forward note); reopening an archived change in order
+to content-gate those lines is out of scope; the effective OpenCode
+configuration exposes exactly the eight native agents, with no `opsx-status`,
+ship, supervised, controller-round reviewer, or usage-emitter entry, and the
+installed orchestrator's skill allow-list grants no retired skill; the Claude
+and Codex installs contain no execution agent copy, and the dsh install
+contains only the support README and the `plan-authoring.md` reference;
+authorized split revalidation runs from the installed `opsx-validate` entry
+point outside a repository checkout. The delta specs for
+`shared-orchestrator-installation`, `universal-installer`,
+`codex-cli-adapter`, `dsh-adapter`, and `phase-agent-generation` validate
+under `openspec validate --all --strict`; both test suites pass.
 
 ## Phase 3: Retire the Legacy Runtime
 
@@ -1031,7 +1056,10 @@ All sixteen hold together; a partial set is not completion.
     evidence of a live requirement.
 15. **Installed state matches the source.** Global and project installs, fresh
     and upgraded, contain every supported artifact and no retired OPSX artifact;
-    modified or foreign files are reported rather than deleted.
+    modified or foreign files at a retired path whose cleanup this change
+    introduces are reported rather than deleted, and the inherited exact-path
+    cleanup recorded in the installation change's Scope remains as the archived
+    changes left it.
 16. **History preserved.** Archived changes stay immutable, and the baseline
     manifest recorded at the run's start (path, size, sha256, mtime) proves no
     pre-existing entry under `.opsx-plan/`, `.opsx-run/`, `openspec/changes/archive/`,

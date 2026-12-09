@@ -7,26 +7,16 @@ convention: `.opsx-controller/dsh/plan-authoring.md` (project-first) or
 
 ### Upstream OpenSpec (per-change)
 
-Upstream OpenSpec provides per-change operations that the controller invokes
-through each adapter's client-specific commands. The dsh adapter has **no
-slash commands**: dsh has no agent-selection flag, so roles are carried by the
-installed `opsx-dsh-worker` shim instead of client-side command or agent
-registration. Run per-change operations with the upstream OpenSpec CLI
-directly, or drive the full loop through a plan manifest.
+Upstream OpenSpec provides per-change operations. The dsh adapter installs no
+worker shim or execution roles, so run per-change operations with the upstream
+OpenSpec CLI directly.
 
 ### opsx-controller (plan-level)
 
-The controller provides plan-level orchestration:
+The dsh adapter provides plan-authoring guidance only:
 
-- `opsx-plan` — compile, run, and report on multi-change implementation plans.
-  The CLI entrypoint is installed at `~/.local/bin/opsx-plan`.
-- `opsx-run` — manual single-change implement-review-archive loop. **Not
-  supported on the dsh adapter** (dsh has no default stage invokes and no
-  `--adapter` flag on `run-one`); run dsh changes via a plan manifest with
-  `adapter = "dsh"` and `opsx-plan run`.
+- Follow the shared `plan-authoring.md` reference to write a plan. The dsh
+  adapter does not install a plan runtime or dispatch workers.
 
-Durable controller state lives at `.opsx-controller/<change-id>.json` (dsh has
-no protected project config dir). The controller dispatches the fixed worker
-shim `opsx-dsh-worker` with `--role implementer`, `--role reviewer`, or
-`--role archiver`. dsh reads this `AGENTS.md` from the working directory
-natively and merges it with the stable startup file in `DSH_HOME`.
+dsh reads this `AGENTS.md` from the working directory natively and merges it
+with the stable startup file in `DSH_HOME`.

@@ -17,16 +17,14 @@ These operate on individual OpenSpec change artifacts.
 
 ### opsx-controller (plan-level)
 
-The controller provides plan-level orchestration:
+The native OpenCode workflow provides plan authoring and model-level
+orchestration:
 
-- `opsx-plan` — compile, run, and report on multi-change implementation plans.
-  The CLI entrypoint is installed at `~/.local/bin/opsx-plan`.
-- `opsx-run` — manual single-change implement-review-archive loop. Supports
-  exactly one change per run.
+- `opsx-plan` — author and validate a phased implementation plan using the
+  installed authoring command/skill; it is not a deterministic runtime CLI.
 
-Durable controller state lives under `.opencode/opsx-controller/<change-id>.json`.
-The controller uses the fixed agents `opsx-implementer`, `opsx-reviewer`, and
-`opsx-archiver`.
+The installed native agents include `opsx-implementer`, `opsx-review`, and
+`opsx-archiver`; plan-level execution is driven by the native orchestrator.
 After editing `opencode.json` or files under `.opencode/`, restart OpenCode so
 the updated workflow is loaded.
 

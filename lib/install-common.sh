@@ -57,50 +57,10 @@ load_model_env() {
 }
 
 # ---------------------------------------------------------------------------
-# File installation helpers
+# Shared install inventory and validator helpers
 # ---------------------------------------------------------------------------
 
-install_files() {
-  local src_dir="$1"
-  local dest_dir="$2"
-  mkdir -p "$dest_dir"
-  local file
-  for file in "$src_dir"/*; do
-    [[ -e "$file" ]] || continue
-    install -m 0644 "$file" "$dest_dir/$(basename "$file")"
-  done
-}
-
-install_support_readme() {
-  local src="$1"
-  local dest_dir="$2"
-  mkdir -p "$dest_dir"
-  install -m 0644 "$src" "$dest_dir/README.md"
-}
-
-# ---------------------------------------------------------------------------
-# Agent installation with model substitution (OpenCode specific)
-# ---------------------------------------------------------------------------
-
-install_agents_with_models() {
-  local src_dir="$1"
-  local dest_dir="$2"
-  mkdir -p "$dest_dir"
-  local file
-  for file in "$src_dir"/*.md; do
-    [[ -e "$file" ]] || continue
-    install_agent "$file" "$dest_dir/$(basename "$file")"
-  done
-}
-
-# Role names as they appear in OPSX_<ROLE>_MODEL. The four required roles plus
-# the optional supervised roles that carry installed OpenCode agents; the
-# optional roles are unresolved on an unsupervised machine, so substitution
-# must tolerate their absence (`${var:-}`) rather than tripping `set -u`.
-OPSX_MODEL_ROLES=(
-  CONTROLLER IMPLEMENTER REVIEWER ARCHIVER
-  SUPERVISOR ACCEPTANCE_REVIEWER FIXER VERIFIER
-)
+OPSX_MODEL_ROLES=(CONTROLLER IMPLEMENTER REVIEWER ARCHIVER)
 
 # Built-in reasoning-variant defaults per role, used when no
 # OPSX_<ROLE>_VARIANT is resolved from models.toml or the environment.
@@ -109,21 +69,11 @@ OPSX_VARIANT_DEFAULT_CONTROLLER=high
 OPSX_VARIANT_DEFAULT_IMPLEMENTER=high
 OPSX_VARIANT_DEFAULT_REVIEWER=xhigh
 OPSX_VARIANT_DEFAULT_ARCHIVER=high
-# Supervised roles fall back to the same `high` default the other OpenCode
-# roles use; only the reviewer keeps its historical `xhigh` default.
-OPSX_VARIANT_DEFAULT_SUPERVISOR=high
-OPSX_VARIANT_DEFAULT_ACCEPTANCE_REVIEWER=high
-OPSX_VARIANT_DEFAULT_FIXER=high
-OPSX_VARIANT_DEFAULT_VERIFIER=high
-
 # Line-based {env:OPSX_<ROLE>_MODEL} / {env:OPSX_<ROLE>_VARIANT}
 # substitution. Works for any text agent format (OpenCode's .md frontmatter,
 # Codex's .toml) since it only ever rewrites matching placeholder tokens on
 # each line. An unset variant resolves to the role's built-in default so the
-# installed file always carries a concrete value. An unset *model* for an
-# optional role substitutes the empty string here, which is why callers skip
-# an optional-role artifact whose model is unconfigured before rendering it
-# (see the OpenCode adapter's supervised-agent handling).
+# installed file always carries a concrete value.
 install_agent() {
   local src="$1"
   local dest="$2"
@@ -143,152 +93,209 @@ install_agent() {
     printf '%s\n' "$line"
   done <"$src" >"$tmp"
 
+  if grep -Fq '{env:' "$tmp"; then
+    printf 'Unresolved model placeholder while rendering %s\n' "$src" >&2
+    rm -f "$tmp"
+    return 1
+  fi
   install -m 0644 "$tmp" "$dest"
   rm -f "$tmp"
 }
 
-# ---------------------------------------------------------------------------
-# Supervised agent / skill rendering and verification helpers
-# ---------------------------------------------------------------------------
-#
-# The supervised agents are optional-role artifacts: an unsupervised machine
-# has no OPSX_<SUPERVISED_ROLE>_MODEL resolved, so the adapter renders them
-# only when every role they need is configured and reports the rest as
-# unconfigured instead of installing an artifact with an empty model. The
-# rendering is the same line-wise substitution `install_agent` performs, so
-# re-rendering from source with the current environment is a valid
-# comparison for installer verification.
+OPSX_ATTRIBUTION_ROLES=(CONTROLLER IMPLEMENTER REVIEWER ARCHIVER SUPERVISOR ACCEPTANCE_REVIEWER FIXER VERIFIER)
+OPSX_ATTRIBUTION_VARIANT_DEFAULT_SUPERVISOR=high
+OPSX_ATTRIBUTION_VARIANT_DEFAULT_ACCEPTANCE_REVIEWER=high
+OPSX_ATTRIBUTION_VARIANT_DEFAULT_FIXER=high
+OPSX_ATTRIBUTION_VARIANT_DEFAULT_VERIFIER=high
 
-# Role env-var suffixes (OPSX_<SUFFIX>_MODEL) that gate a supervised agent
-# artifact. The agent file name is `opsx-<kebab-role>.md`.
-OPSX_SUPERVISED_AGENT_ROLES=(
-  SUPERVISOR ACCEPTANCE_REVIEWER FIXER VERIFIER
+# Exact inventories are intentionally data-only; adapters select their surface.
+OPSX_RETAINED_GLOBAL=(".local/lib/opsx-controller/plan_validator.py" ".local/bin/opsx-validate")
+OPSX_RETAINED_PROJECT=(".opsx-controller/lib/plan_validator.py" ".opsx-controller/bin/opsx-validate")
+OPSX_RETAINED_DSH_GLOBAL=(".config/opsx-controller/dsh/README.md" ".config/opsx-controller/dsh/plan-authoring.md")
+OPSX_RETAINED_DSH_PROJECT=(".opsx-controller/dsh/README.md" ".opsx-controller/dsh/plan-authoring.md")
+# Literal installed-path => source mappings for retired executables.
+declare -A OPSX_RETIRED_SOURCE_GLOBAL=(
+  [".local/bin/opsx-plan"]="orchestrator/opsx-plan.py"
+  [".local/bin/opsx-run"]="orchestrator/opsx-plan.py"
+  [".local/bin/opsx-watch-plan"]="scripts/opsx-watch-plan"
+  [".local/bin/opsx-supervise"]="adapters/opencode/bin/opsx-supervise"
+  [".local/bin/opsx-worker-exec"]="adapters/opencode/bin/opsx-worker-exec"
+  [".local/bin/opsx-dsh-worker"]="adapters/dsh/bin/opsx-dsh-worker"
 )
+declare -A OPSX_RETIRED_SOURCE_PROJECT=(
+  [".opsx-controller/bin/opsx-plan"]="orchestrator/opsx-plan.py"
+  [".opsx-controller/bin/opsx-run"]="orchestrator/opsx-plan.py"
+  [".opsx-controller/bin/opsx-watch-plan"]="scripts/opsx-watch-plan"
+  [".opsx-controller/bin/opsx-supervise"]="adapters/opencode/bin/opsx-supervise"
+  [".opsx-controller/bin/opsx-worker-exec"]="adapters/opencode/bin/opsx-worker-exec"
+  [".opsx-controller/bin/opsx-dsh-worker"]="adapters/dsh/bin/opsx-dsh-worker"
+)
+declare -A OPSX_RETIRED_DIRECTORY_GLOBAL=(
+  [".local/lib/opsx-controller/lib/orchestrator"]="lib/orchestrator"
+  [".local/lib/opsx-controller/lib/supervisor"]="lib/supervisor"
+  [".local/lib/opsx-controller/lib/metrics"]="lib/metrics"
+  [".local/lib/opsx-controller/lib/pricing"]="lib/pricing"
+  [".local/lib/opsx-controller/lib/models"]="lib/models"
+  [".local/lib/opsx-controller/docs"]="docs"
+  [".local/lib/opsx-controller/systemd"]="systemd"
+)
+declare -A OPSX_RETIRED_DIRECTORY_PROJECT=(
+  [".opsx-controller/lib/orchestrator"]="lib/orchestrator"
+  [".opsx-controller/lib/supervisor"]="lib/supervisor"
+  [".opsx-controller/lib/metrics"]="lib/metrics"
+  [".opsx-controller/lib/pricing"]="lib/pricing"
+  [".opsx-controller/lib/models"]="lib/models"
+  [".opsx-controller/docs"]="docs"
+  [".opsx-controller/systemd"]="systemd"
+)
+OPSX_RETIRED_SOURCE_GLOBAL[".local/lib/opsx-controller/plan-authoring.md"]="core/plan-authoring.md"
+OPSX_RETIRED_SOURCE_PROJECT[".opsx-controller/plan-authoring.md"]="core/plan-authoring.md"
+OPSX_RETIRED_DIRECTORY_GLOBAL[".local/lib/opsx-controller/samples"]="orchestrator/samples"
+OPSX_RETIRED_DIRECTORY_PROJECT[".opsx-controller/samples"]="orchestrator/samples"
 
-# Map an agent basename (e.g. opsx-acceptance-reviewer) to its role suffix
-# (e.g. ACCEPTANCE_REVIEWER). Prints nothing for an unsupervised agent.
-opsx_supervised_role_for_agent() {
-  local agent="$1"
-  local role kebab
-  for role in "${OPSX_SUPERVISED_AGENT_ROLES[@]}"; do
-    kebab="$(printf '%s' "$role" | tr '[:upper:]_' '[:lower:]-')"
-    if [[ "$agent" == "opsx-${kebab}" ]]; then
-      printf '%s' "$role"
-      return 0
-    fi
+opsx_retired_source() {
+  local surface="$1" suffix="$2" mapped="" key tail scope
+  for scope in GLOBAL PROJECT; do
+    local -n exact="OPSX_RETIRED_SOURCE_${scope}" dirs="OPSX_RETIRED_DIRECTORY_${scope}"
+    mapped="${exact[$suffix]:-}"
+    if [[ -n "$mapped" && -f "$OPSX_CONTROLLER_ROOT/$mapped" ]]; then printf '%s' "$OPSX_CONTROLLER_ROOT/$mapped"; return 0; fi
+    for key in "${!dirs[@]}"; do
+      if [[ "$suffix" == "$key" || "$suffix" == "$key/"* ]]; then
+        tail="${suffix#"$key"}"; tail="${tail#/}"
+        mapped="${dirs[$key]}${tail:+/$tail}"
+        if [[ -f "$OPSX_CONTROLLER_ROOT/$mapped" ]]; then printf '%s' "$OPSX_CONTROLLER_ROOT/$mapped"; return 0; fi
+      fi
+    done
+  done
+  for key in "$OPSX_CONTROLLER_ROOT/adapters/$surface/$suffix" "$OPSX_CONTROLLER_ROOT/$suffix"; do
+    if [[ -f "$key" ]]; then printf '%s' "$key"; return 0; fi
   done
   return 1
 }
+OPSX_RETIRED_GLOBAL=(".local/bin/opsx-plan" ".local/bin/opsx-run" ".local/bin/opsx-watch-plan" ".local/bin/opsx-supervise" ".local/bin/opsx-worker-exec" ".local/bin/opsx-dsh-worker" ".local/lib/opsx-controller/plan-authoring.md" ".local/lib/opsx-controller/lib/orchestrator" ".local/lib/opsx-controller/lib/supervisor" ".local/lib/opsx-controller/lib/metrics" ".local/lib/opsx-controller/lib/pricing" ".local/lib/opsx-controller/lib/models" ".local/lib/opsx-controller/docs" ".local/lib/opsx-controller/systemd" ".local/lib/opsx-controller/samples")
+OPSX_RETIRED_PROJECT=(".opsx-controller/bin/opsx-plan" ".opsx-controller/bin/opsx-run" ".opsx-controller/bin/opsx-watch-plan" ".opsx-controller/bin/opsx-supervise" ".opsx-controller/bin/opsx-worker-exec" ".opsx-controller/bin/opsx-dsh-worker" ".opsx-controller/plan-authoring.md" ".opsx-controller/lib/orchestrator" ".opsx-controller/lib/supervisor" ".opsx-controller/lib/metrics" ".opsx-controller/lib/pricing" ".opsx-controller/lib/models" ".opsx-controller/docs" ".opsx-controller/systemd" ".opsx-controller/samples")
 
-# Install the supervised agents from *src_dir* into *dest_dir*, skipping any
-# whose role model is unresolved and reporting each skipped file by name.
-# Legacy (unsupervised) agents are always installed. Returns 0 either way:
-# an unconfigured supervised role is a reported state, not a failure.
-install_supervised_agents() {
-  local src_dir="$1"
-  local dest_dir="$2"
-  mkdir -p "$dest_dir"
-  local file agent role var
-  for file in "$src_dir"/*.md; do
-    [[ -e "$file" ]] || continue
-    agent="$(basename "$file" .md)"
-    if role="$(opsx_supervised_role_for_agent "$agent")"; then
-      var="OPSX_${role}_MODEL"
-      if [[ -z "${!var:-}" ]]; then
-        printf '%s\n' \
-          "Supervised agent $agent is unconfigured ($var is unset); not installed" >&2
-        continue
+opsx_render_attribution() {
+  local src="$1" out="$2" line role var variant_var default_var variant_value
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    for role in "${OPSX_ATTRIBUTION_ROLES[@]}"; do
+      var="OPSX_${role}_MODEL"; line="${line//\{env:${var}\}/${!var:-}}"
+      variant_var="OPSX_${role}_VARIANT"
+      default_var="OPSX_VARIANT_DEFAULT_${role}"
+      variant_value="${!variant_var:-${!default_var:-}}"
+      if [[ -z "$variant_value" ]]; then
+        case "$role" in SUPERVISOR|ACCEPTANCE_REVIEWER|FIXER|VERIFIER) variant_value="${!variant_var:-high}";; esac
       fi
+      line="${line//\{env:${variant_var}\}/${variant_value}}"
+    done
+    printf '%s\n' "$line"
+  done <"$src" >"$out"
+}
+
+opsx_file_is_attributed() {
+  local surface="$1" root="$2" rel="$3" file="$4" src tmp
+  src="$(opsx_retired_source "$surface" "$rel" || true)"
+  if [[ -f "$src" ]]; then
+    tmp="$(mktemp)"; opsx_render_attribution "$src" "$tmp"
+    if cmp -s "$tmp" "$file"; then rm -f "$tmp"; return 0; fi
+    rm -f "$tmp"
+  fi
+  grep -Eq '# Generated by scripts/generate-phase-agents.py from .*; do not edit by hand\.|<!-- Generated by scripts/generate-phase-agents.py from .*; do not edit by hand\. -->' "$file"
+}
+
+# Shared directory decision for removal and verification. Directories are
+# ordinary tree structure; only regular files are attributed. Any other node
+# type, or any failed traversal/read, makes the whole tree unsafe to remove.
+opsx_directory_is_wholly_attributed() {
+  local surface root suffix path entry rel
+  surface="$1"; root="$2"; suffix="$3"; path="$root/$suffix"
+  [[ ! -L "$path" ]] || return 1
+  local entries
+  entries="$(mktemp)" || return 1
+  if ! find "$path" -mindepth 1 -print0 >"$entries" 2>/dev/null; then rm -f "$entries"; return 1; fi
+  while IFS= read -r -d '' entry; do
+    if [[ -L "$entry" ]]; then rm -f "$entries"; return 1; fi
+    if [[ -d "$entry" ]]; then continue; fi
+    if [[ -f "$entry" ]]; then
+      rel="${entry#"$root"/}"
+      if ! opsx_file_is_attributed "$surface" "$root" "$rel" "$entry"; then rm -f "$entries"; return 1; fi
+      continue
     fi
-    install_agent "$file" "$dest_dir/$agent.md"
+    rm -f "$entries"; return 1
+  done <"$entries"
+  rm -f "$entries"
+}
+
+opsx_remove_attributed() {
+  local surface="$1" root="$2" suffix="$3" path src tmp file all_attributed rel candidate
+  path="$root/$suffix"
+  rel="$suffix"
+  [[ -e "$path" ]] || return 0
+  if [[ -L "$path" ]]; then printf 'Unattributed; keeping: %s\n' "$path"; return 0; fi
+  if [[ -d "$path" ]]; then
+    if opsx_directory_is_wholly_attributed "$surface" "$root" "$suffix"; then rm -rf "$path"; printf 'Removed attributed: %s\n' "$path"; else printf 'Unattributed; keeping: %s\n' "$path"; fi
+    return 0
+  fi
+  if [[ -f "$path" ]] && opsx_file_is_attributed "$surface" "$root" "$suffix" "$path"; then
+    rm -f "$path"; printf 'Removed attributed: %s\n' "$path"; return 0
+  fi
+  printf 'Unattributed; keeping: %s\n' "$path"
+}
+
+opsx_is_attributed() {
+  local surface root suffix path file
+  surface="$1"; root="$2"; suffix="$3"; path="$root/$suffix"
+  [[ -e "$path" ]] || return 1
+  [[ ! -L "$path" ]] || return 1
+  if [[ -d "$path" ]]; then
+    opsx_directory_is_wholly_attributed "$surface" "$root" "$suffix"
+    return $?
+  fi
+  opsx_file_is_attributed "$surface" "$root" "$suffix" "$path"
+}
+
+opsx_retired_inventory() {
+  local surface="$1" scope="$2" root="$3" entry
+  local -n inventory="OPSX_RETIRED_${scope^^}"
+  for entry in "${inventory[@]}"; do
+    if [[ "$scope" == global ]]; then opsx_remove_attributed "$surface" "$HOME" "$entry"; else opsx_remove_attributed "$surface" "$root" "$entry"; fi
   done
 }
 
-# Verify the installed supervised agents against a re-render of the
-# repository source with the currently resolved environment, byte-compare the
-# installed supervision skill and worker shell wrapper with `cmp -s`, and
-# report every missing or differing file by name. Returns non-zero when any is
-# found. On a machine with no supervised roles configured the agents are
-# reported as unconfigured rather than as failures.
-verify_supervised_agents_and_skill() {
-  local agents_dir="$1"
-  local skills_dir="$2"
-  local repo_root="$3"
-  local failed=0
-  local file agent role var installed tmp cmp_ok
-  local bin_dir="${4:-}"
-
-  for file in "$repo_root"/adapters/opencode/agents/opsx-*.md; do
-    [[ -e "$file" ]] || continue
-    agent="$(basename "$file" .md)"
-    if ! role="$(opsx_supervised_role_for_agent "$agent")"; then
-      continue
-    fi
-    var="OPSX_${role}_MODEL"
-    if [[ -z "${!var:-}" ]]; then
-      printf '%s\n' \
-        "Verify: supervised agent $agent is unconfigured ($var is unset); skipped"
-      continue
-    fi
-    installed="$agents_dir/$agent.md"
-    if [[ ! -f "$installed" ]]; then
-      printf '%s\n' \
-        "Verify: supervised agent $agent is MISSING from $installed" >&2
-      failed=1
-      continue
-    fi
-    tmp="$(mktemp)"
-    install_agent "$file" "$tmp"
-    cmp_ok=0
-    cmp -s "$tmp" "$installed" || cmp_ok=1
-    rm -f "$tmp"
-    if (( cmp_ok == 0 )); then
-      printf '%s\n' \
-        "Verify: supervised agent $agent deployed and matches source at $installed"
-    else
-      printf '%s\n' \
-        "Verify: supervised agent $agent at $installed differs from $file (re-run the installer)" >&2
-      failed=1
+opsx_verify_retired_inventory() {
+  local surface="$1" scope="$2" root="$3" entry path failed=0 base
+  local retained_name="OPSX_RETAINED_${scope^^}"
+  if [[ "$surface" == dsh ]]; then retained_name="OPSX_RETAINED_DSH_${scope^^}"; fi
+  local -n retired="OPSX_RETIRED_${scope^^}" retained="$retained_name"
+  for entry in "${retired[@]}"; do
+    if [[ "$scope" == global ]]; then path="$HOME/$entry"; else path="$root/$entry"; fi
+    if [[ -e "$path" ]]; then
+      if [[ "$scope" == global ]]; then base="$HOME"; else base="$root"; fi
+      if opsx_is_attributed "$surface" "$base" "$entry"; then printf 'Verify: retired artifact present %s\n' "$path" >&2; failed=1; else printf 'Verify: unattributable, kept %s\n' "$path"; fi
     fi
   done
-
-  local skill_source="$repo_root/skills/opsx-supervision"
-  local skill_installed="$skills_dir/opsx-supervision"
-  if [[ ! -d "$skill_installed" ]]; then
-    printf '%s\n' \
-      "Verify: supervision skill is MISSING from $skill_installed" >&2
-    failed=1
-  elif [[ -f "$skill_source/SKILL.md" ]] \
-    && cmp -s "$skill_source/SKILL.md" "$skill_installed/SKILL.md"; then
-    printf '%s\n' \
-      "Verify: supervision skill deployed and matches source at $skill_installed"
-  else
-    printf '%s\n' \
-      "Verify: supervision skill at $skill_installed differs from $skill_source (re-run the installer)" >&2
-    failed=1
-  fi
-
-  if [[ -n "$bin_dir" ]]; then
-    local shim source
-    for shim in opsx-supervise opsx-worker-exec; do
-      source="$repo_root/adapters/opencode/bin/$shim"
-      installed="$bin_dir/$shim"
-      if [[ ! -f "$installed" ]]; then
-        printf '%s\n' \
-          "Verify: supervised service tool $shim is MISSING from $installed" >&2
-        failed=1
-      elif cmp -s "$source" "$installed"; then
-        printf '%s\n' \
-          "Verify: supervised service tool $shim deployed and matches source at $installed"
-      else
-        printf '%s\n' \
-          "Verify: supervised service tool $shim at $installed differs from $source (re-run the installer)" >&2
-        failed=1
-      fi
-    done
-  fi
-
+  for entry in "${retained[@]}"; do
+    if [[ "$scope" == global ]]; then path="$HOME/$entry"; else path="$root/$entry"; fi
+    [[ -e "$path" ]] || { printf 'Verify: retained artifact missing %s\n' "$path" >&2; failed=1; }
+  done
   return "$failed"
+}
+
+opsx_preview_inventory() {
+  local surface="$1" scope="$2" root="$3" entry path base retained_name
+  retained_name="OPSX_RETAINED_${scope^^}"
+  [[ "$surface" != dsh ]] || retained_name="OPSX_RETAINED_DSH_${scope^^}"
+  local -n retained="$retained_name" retired="OPSX_RETIRED_${scope^^}"
+  base="$HOME"; [[ "$scope" != project ]] || base="$root"
+  for entry in "${retained[@]}"; do
+    path="$base/$entry"
+    if [[ -e "$path" ]]; then printf 'Retained present: %s\n' "$path"; else printf 'Retained absent: %s\n' "$path"; fi
+  done
+  for entry in "${retired[@]}"; do
+    path="$base/$entry"
+    [[ -e "$path" ]] || continue
+    if opsx_is_attributed "$surface" "$base" "$entry"; then printf 'Would remove: %s\n' "$path"; else printf 'Would report and keep: %s\n' "$path"; fi
+  done
 }
 
 # ---------------------------------------------------------------------------
@@ -321,38 +328,37 @@ verify_command_available() {
   return 1
 }
 
-# Verify the supervision service packaging (the versioned systemd user unit
-# template and its provisioning document) that scripts/install-orchestrator.sh
-# deploys into the installed runtime tree. *runtime_dir* is the installed
-# runtime root (e.g. ~/.local/lib/opsx-controller or
-# <project>/.opsx-controller) and *repo_root* is the repository checkout. Every
-# missing or differing artifact is reported and makes the helper return
-# non-zero. This is read-only: the service is never enabled, started, or
-# provisioned by verification.
-verify_supervision_service_packaging() {
-  local runtime_dir="$1"
-  local repo_root="$2"
-  local failed=0
-  local rel src installed
-  for rel in \
-    "systemd/opsx-supervise.service.in" \
-    "docs/opsx-supervision-service.md"; do
-    src="$repo_root/$rel"
-    installed="$runtime_dir/$rel"
-    if [[ ! -f "$installed" ]]; then
-      printf '%s\n' \
-        "Verify: supervision service artifact MISSING from $installed" >&2
-      failed=1
-    elif cmp -s "$src" "$installed"; then
-      printf '%s\n' \
-        "Verify: supervision service artifact deployed and matches source at $installed"
-    else
-      printf '%s\n' \
-        "Verify: supervision service artifact at $installed differs from $src (re-run the installer)" >&2
-      failed=1
+install_shared_validator() {
+  local scope="$1" path="$2" module entry
+  module="$path/lib/plan_validator.py"; entry="$path/bin/opsx-validate"
+  if [[ "$scope" == global ]]; then
+    mkdir -p "$(dirname "$HOME/.local/lib/opsx-controller/plan_validator.py")" "$(dirname "$HOME/.local/bin/opsx-validate")"
+    install -m 0644 "$OPSX_CONTROLLER_ROOT/scripts/plan_validator.py" "$HOME/.local/lib/opsx-controller/plan_validator.py"
+    install -m 0755 "$OPSX_CONTROLLER_ROOT/scripts/opsx-validate" "$HOME/.local/bin/opsx-validate"
+    return
+  fi
+  mkdir -p "$path/lib" "$path/bin"
+  install -m 0644 "$OPSX_CONTROLLER_ROOT/scripts/plan_validator.py" "$module"
+  install -m 0755 "$OPSX_CONTROLLER_ROOT/scripts/opsx-validate" "$entry"
+  sure_gitignore "$(dirname "$path")/.opsx-controller/.gitignore" 'lib/'
+  sure_gitignore "$(dirname "$path")/.opsx-controller/.gitignore" 'bin/'
+}
+
+verify_shared_validator() {
+  local scope="$1" path="$2" module entry failed=0 smoke
+  if [[ "$scope" == global ]]; then module="$HOME/.local/lib/opsx-controller/plan_validator.py"; entry="$HOME/.local/bin/opsx-validate"
+  else module="$path/lib/plan_validator.py"; entry="$path/bin/opsx-validate"; fi
+  [[ -f "$module" ]] || { echo "Verify: MISSING $module" >&2; failed=1; }
+  [[ -x "$entry" ]] || { echo "Verify: missing/non-executable $entry" >&2; failed=1; }
+  if [[ -f "$module" ]] && ! cmp -s "$OPSX_CONTROLLER_ROOT/scripts/plan_validator.py" "$module"; then
+    echo "Verify: validator module differs from source $module" >&2; failed=1
+  fi
+  if [[ $failed -eq 0 ]]; then
+    if ! (cd /tmp && "$entry" "$OPSX_CONTROLLER_ROOT/openspec/plans/agent-first-architecture-overhaul-plan.md"); then
+      echo "Verify: validator smoke run failed: $entry" >&2; failed=1
     fi
-  done
-  return "$failed"
+  fi
+  [[ $failed -eq 0 ]]
 }
 
 print_verify_notice() {
