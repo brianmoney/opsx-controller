@@ -13,8 +13,11 @@ This skill documents the native plan-level route and upstream per-change workflo
 
 ## What To Read
 
-Use `opsx-orchestrator` for plan-level conduction from a markdown plan or an
-already-authored change. Plans follow `core/plan-authoring.md`. Per-change
+Use `opsx-orchestrator` as the sole execution authority. Its two native modes
+are a named Markdown plan conducted change by change, or an already-authored
+standalone change selected with `START_CHANGE: <slug>` (or `CHANGE` with no
+`PLAN`). `PLAN` plus `START_CHANGE` fails closed. Plans follow
+`core/plan-authoring.md`. Per-change
 propose, apply, archive, and verify work uses upstream OpenSpec commands and
 skills. Use `opsx-validate` for read-only plan validation.
 
@@ -34,3 +37,7 @@ This package is a guide and reference bundle. Use the appropriate adapter
 installer from the source repository. Client integrations should map the same
 native orchestrator and upstream OpenSpec workflow to their client-native
 commands, skills, or agents.
+
+OpenCode executes; Claude Code and Codex CLI are authoring only; DSH is
+authoring only and unsupported for execution. See `docs/adapters.md` for the
+adapter boundary, model configuration, and installer cleanup details.

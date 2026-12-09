@@ -6,6 +6,16 @@
 
 Plans are authored in markdown using `core/plan-authoring.md`; standalone already-authored changes use the orchestrator's `START_CHANGE: <slug>` (or `CHANGE` without `PLAN`) invocation. Human gates and exact split authority remain in force. A split requires exact authorization or permission from plan rules and an authorized materializer. The native OpenCode roles are orchestrator, change-writer, review, integration-auditor, repo-hygiene, split-materializer, implementer, and archiver.
 
+Model configuration uses `~/.config/opsx-controller/models.toml` and
+`<repo>/.opsx-plan/models.toml` (repository-local only inside Git). Precedence
+is adapter-specific repository, adapter-specific user, defaults repository,
+defaults user, then ambient `OPSX_<ROLE>_MODEL` / `OPSX_<ROLE>_VARIANT`; a file
+value outranks the environment and a first-run seeded file is thereafter
+authoritative. The installer resolves configuration from the checkout. See
+`README.md` for the full ladder and `docs/adapters.md` for installer details.
+Worker-level token/cost attribution may be unavailable and is reported
+`not reported`, never estimated.
+
 `opsx-split-materializer` is the authorized split writer; `opsx-run` is retired.
 Exact split authority is recorded in `split_authorizations` or grounded in explicit plan split rules.
 Split authority is not implicit in general autonomy, a reviewer verdict, or a passing audit.

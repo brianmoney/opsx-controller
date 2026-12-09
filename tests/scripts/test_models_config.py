@@ -1235,11 +1235,10 @@ class SampleConfigurationTests(unittest.TestCase):
         text = self.SAMPLE.read_text(encoding="utf-8")
         for marker in ("escalation", "supervisor", "allowlist"):
             self.assertNotIn(marker, text, "the sample must not document %r" % marker)
-        self.assertNotIn(
-            "opsx-plan",
-            text,
-            "the sample must not instruct a deterministic-runner command",
-        )
+        # The supported opsx-plan authoring command is no longer a retired
+        # deterministic-runner surface; the configuration sample stays neutral.
+        self.assertNotIn("opsx-plan compile", text)
+        self.assertNotIn("opsx-plan run", text)
 
     def test_copying_the_sample_resolves_for_every_adapter(self) -> None:
         with tempfile.TemporaryDirectory() as root:

@@ -1,32 +1,69 @@
 # Adapter Reference
 
-The sole execution authority is the native OpenCode `opsx-orchestrator`, which
-conducts markdown plans at the model level. The deterministic `opsx-plan` and
-`opsx-run` runtime, TOML compiler/manifests, autopilot/watcher, supervised
-runtime, controller-round distribution, and DSH dispatch shim are retired. No
-compile or supervisor step is required. Other retained adapter/plugin surfaces
-support authoring and configuration; they are not independent dispatch engines.
+The OpenCode `opsx-orchestrator` is the sole execution authority. It conducts
+plans and already-authored changes; upstream OpenSpec owns per-change propose,
+apply, archive, and verify. See [plan authoring](../core/plan-authoring.md).
 
-Plan authoring is described in [core/plan-authoring.md](../core/plan-authoring.md).
-An already-authored standalone change can be selected by `START_CHANGE:<slug>`
-(or `CHANGE:<slug>` without `PLAN`). Per-change propose/apply/archive/verify
-remain upstream OpenSpec operations.
-`opsx-run` is retired; `opsx-split-materializer` is the authorized split writer
-when an exact authorization or plan permission exists.
-An exact `split_authorizations` entry defines authorized children and their
-obligation mapping.
+## Adapter support
+
+| Adapter | Support and installed surfaces | Execution |
+|---|---|---|
+| OpenCode | Supported execution adapter: eight native agents, `opsx-plan` authoring command, `opsx-controller` skill, shared validator pair. | Executes through `opsx-orchestrator`. |
+| Claude Code | **Authoring only**: `opsx-plan-author`, `opsx-plan` and `opsx-controller` skills, and support docs. | Does not dispatch plan execution. |
+| Codex CLI | **Authoring only**: plugin/skill bundle and support docs. | Does not dispatch plan execution. |
+| DSH | Authoring documentation only: global `~/.config/opsx-controller/dsh/{README.md,plan-authoring.md}`, project `.opsx-controller/dsh/`. | Unsupported; no executable and no validator. |
 
 ## Native agent generation
 
-Eight native OpenCode roles are generated from eight canonical bodies in
-`core/phase-agents/`, eight templates, and eight committed outputs. The roles
-are orchestrator, change-writer, review, integration-auditor, repo-hygiene,
-split-materializer, implementer, and archiver. Edit canonical bodies/templates
-and use `python3 scripts/generate-phase-agents.py`; `--check` detects drift.
+Eight native OpenCode roles are generated from canonical bodies in
+`core/phase-agents/`, templates, and committed outputs. Edit the canonical
+bodies/templates and use `python3 scripts/generate-phase-agents.py`; `--check`
+detects drift.
 
 ## Install
 
-Use the supported adapter installer for the authoring/configuration payload you
-need. The global installer entrypoint is `bash install.sh --global --verify`.
-No shared deterministic runtime, watcher, supervisor service, or DSH worker
-shim is deployed.
+The retained global inventory is `~/.local/bin/opsx-validate` and
+`~/.local/lib/opsx-controller/plan_validator.py`; project scope retains
+`.opsx-controller/{bin/opsx-validate,lib/plan_validator.py}`. OpenCode also
+retains its eight agents, `opsx-controller` skill, `opsx-plan` command, and
+support files. DSH retains only its documentation pair listed above.
+
+Retired artifacts are removed only when attributable, using two tiers in order:
+byte-for-byte comparison against re-rendered source, then the generated marker
+from `scripts/generate-phase-agents.py`. For a retired directory, every regular
+file must be attributed; otherwise the tree is kept. Diagnostics include
+`Removed attributed:`, `Unattributed; keeping:`, `Verify: unattributable, kept`,
+`Verify: retired artifact present`, and `Verify: retained artifact missing`.
+`--verify` reports and keeps a source-absent legacy artifact and exits zero; an
+attributable retired artifact present or a missing retained artifact exits
+non-zero.
+
+Inherited exception (no content check): OpenCode unconditionally deletes
+`commands/{opsx-author,opsx-archive-no-prompt,opsx-verify-auto,opsx-review,opsx-drive,opsx-ship}.md`
+and `agents/{opsx-controller,opsx-ship}.md`; Claude Code and Codex CLI
+unconditionally delete `skills/opsx-{drive,ship}` (also in the Codex plugin
+bundle). A colliding user file at these exact paths is deleted.
+
+### Upgrading from an older install
+
+A pre-retirement `opsx-plan` with no repository source is reported
+`unattributable, kept`; `--verify` exits zero and **no gate flags this dead
+command**, so it can remain on `PATH`. Remove it manually; use the relevant
+scope's paths:
+
+```sh
+rm -f ~/.local/bin/opsx-plan ~/.local/bin/opsx-run ~/.local/bin/opsx-watch-plan \
+  ~/.local/bin/opsx-supervise ~/.local/bin/opsx-worker-exec ~/.local/bin/opsx-dsh-worker
+rm -rf ~/.local/lib/opsx-controller/lib/orchestrator ~/.local/lib/opsx-controller/lib/supervisor
+rm -rf .opsx-controller/bin/opsx-plan .opsx-controller/lib/orchestrator .opsx-controller/lib/supervisor
+```
+
+After manual removal, `--verify` still exits zero. The legacy
+`lib/models/__pycache__` residue is likewise kept because it is unattributable;
+remove it manually if present.
+
+## Model configuration and observability
+
+See [README model configuration](../README.md#model-configuration) for the
+configuration precedence and seeding rule. Worker-level token/cost attribution
+may be unavailable and is reported `not reported`, never estimated.

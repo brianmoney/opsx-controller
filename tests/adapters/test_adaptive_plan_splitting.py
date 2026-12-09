@@ -534,12 +534,13 @@ class RepositoryDocumentationTests(unittest.TestCase):
         self.assertIn("Split authority is not implicit", flat)
 
     def test_readme_and_adapter_docs_describe_the_split_path(self) -> None:
+        # These operator references link to the plan authoring contract rather
+        # than duplicating split authorization mechanics.
         for path in (_README, _ADAPTERS_DOC):
             with self.subTest(path=path.name):
-                text = _text(path)
-                flat = _flat(text)
-                self.assertIn("opsx-split-materializer", text)
-                self.assertIn("split_authorizations", flat)
+                self.assertIn("core/plan-authoring.md", _text(path))
+        self.assertIn("opsx-split-materializer", _text(_AGENTS))
+        self.assertIn("split_authorizations", _flat(_text(_AGENTS)))
 
 
 class SplitEligibilityTransitionTests(unittest.TestCase):
