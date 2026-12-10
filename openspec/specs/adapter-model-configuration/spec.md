@@ -6,23 +6,14 @@ Define how adapters support per-adapter, per-role model configuration and resolu
 
 ### Requirement: Model resolution follows a defined precedence order
 
-Resolution of a `(adapter, role)` pair SHALL apply the following sources in order, highest precedence first:
+Resolution for an `(adapter, role)` pair SHALL apply these sources in order,
+highest precedence first: `[adapters.<adapter>].<role>` in the repository-local
+configuration file, and then in the user-global configuration file;
+`[defaults].<role>` in the repository-local file, and then in the user-global
+file; the ambient `OPSX_<ROLE>_MODEL` environment variable; unresolved.
 
-1. `[adapters.<adapter>].<role>` in the repository-local configuration file
-2. `[adapters.<adapter>].<role>` in the user-global configuration file
-3. `[defaults].<role>` in the repository-local configuration file, then in the user-global configuration file
-4. the ambient `OPSX_<ROLE>_MODEL` environment variable
-5. unresolved
-
-A configuration file value SHALL take precedence over the ambient environment variable for the same role.
-
-The reasoning-variant key `<role>_variant` SHALL be resolved through the same ladder in the same order, using the ambient `OPSX_<ROLE>_VARIANT` variable as its final source, so a variant configured in a file outranks an exported variant for the same role.
-
-A value that is empty or whitespace-only after trimming SHALL be treated as absent, in both a configuration file and the ambient environment.
-
-When a role resolves to no value from any source, the role SHALL be reported as unresolved rather than defaulted to an arbitrary model.
-
-Resolution SHALL record the source of each resolved value so that it can be reported to the operator.
+A configuration file value SHALL take precedence over the ambient environment
+variable for the same role.
 
 #### Scenario: Configuration file overrides an exported environment variable
 
@@ -79,19 +70,12 @@ When a configuration file exists but cannot be parsed as TOML, resolution SHALL 
 
 ### Requirement: Resolved identifiers are validated against adapter identifier syntax
 
-The system SHALL validate resolved model identifiers against the identifier syntax the target adapter accepts, for each of the four required roles.
-
-A resolved identifier containing `/` SHALL be reported as invalid for the `claude-code` adapter, because the Claude Code CLI rejects provider-prefixed identifiers.
-
-A resolved identifier not containing `/` SHALL be reported as invalid for the `opencode` adapter, because OpenCode requires the `provider/model` form.
-
-A resolved reasoning-variant label SHALL be treated as a pass-through value: it SHALL be exported by the entry point and baked into the installed artifact verbatim, SHALL NOT be rejected, and SHALL NOT by itself make a role unresolved or change the exit status. A label outside the documented known variant label set SHALL be reported as an advisory finding naming the role and the label.
-
-The documented known variant label set SHALL be advisory only and SHALL NOT act as an admission filter, because variant vocabularies are provider- and model-specific and the OpenCode reviewer default already installed by this repository is `xhigh`, which the advisory set does not list. A label outside that set, including `xhigh`, SHALL resolve, SHALL be exported, and SHALL install without an error exit.
-
-Validation SHALL report every violating role rather than stopping at the first.
-
-A reported violation SHALL NOT by itself make the role unresolved and SHALL NOT by itself abort an installation. Aborting remains reserved for an unresolved required role or a configuration file that cannot be read or parsed, so a configuration that installs today SHALL NOT stop installing because of a reported identifier or variant finding.
+Validation SHALL check each of the four required roles' resolved identifiers against the
+identifier syntax the target adapter accepts. A resolved identifier containing `/` SHALL be
+reported as invalid for the `claude-code` adapter, whose CLI rejects provider-prefixed
+identifiers. A resolved identifier without `/` SHALL be reported as invalid for the
+`opencode` adapter, which requires the `provider/model` form. Validation SHALL report every
+violating role rather than stopping at the first.
 
 #### Scenario: Provider-prefixed identifier is rejected for Claude Code
 
@@ -135,13 +119,12 @@ A reported violation SHALL NOT by itself make the role unresolved and SHALL NOT 
 
 ### Requirement: Resolved models are activated for the whole orchestrator process
 
-When the orchestrator constructs a plan configuration, it SHALL resolve every role against that configuration's adapter and SHALL export the resolved values as the corresponding `OPSX_<ROLE>_MODEL` environment variables for the remainder of the process.
-
-The four required roles SHALL always be exported. An optional role SHALL be exported when it resolves and SHALL be left unset when it does not, so that an unset optional role remains distinguishable from one configured to an empty value.
-
-Activation SHALL occur for every path that constructs a plan configuration, including plan-manifest loading and single-change execution.
-
-The exported values SHALL remain in effect for the whole process rather than being scoped to individual subprocess invocations, so that consumers running after a stage completes observe the same values the stage was dispatched with. A value that the orchestrator deliberately re-sets between stage dispatches SHALL be exempt from this, provided it is re-set deterministically before each dispatch that reads it.
+The orchestrator SHALL activate models on every path that constructs a plan configuration,
+including plan-manifest loading and single-change execution, resolving every role against
+the configuration's adapter and exporting each resolved value as its `OPSX_<ROLE>_MODEL`
+environment variable for the remainder of the process. The four required roles SHALL always
+be exported; an optional role SHALL be exported when it resolves, unset otherwise, so
+unset stays distinguishable from configured-empty.
 
 #### Scenario: Stage dispatch receives the adapter-specific model
 
@@ -186,19 +169,14 @@ An unresolved optional role SHALL NOT by itself block a run. When a configuratio
 
 ### Requirement: Adapter installers resolve models through the resolver
 
-Adapter installers that bake a model value into installed artifacts SHALL obtain that value from the non-runner model-configuration entry point for the adapter being installed, rather than reading `OPSX_*_MODEL` environment variables directly and rather than invoking the deterministic `opsx-plan` runtime.
+Adapter installers that bake a model value into installed artifacts SHALL take it from the
+non-runner model-configuration entry point for that adapter, not from `OPSX_*_MODEL`
+environment variables read directly and not by invoking the deterministic `opsx-plan`
+runtime.
 
-Installers SHALL reach that entry point through the controller source tree rather than requiring any executable to be installed on `PATH`, so that installing one adapter does not depend on another adapter having been installed first.
-
-Installers SHALL resolve and validate models before the first install write, so that a configuration failure leaves no partially installed adapter payload behind.
-
-When no configuration file exists and the ambient environment supplies all four required `OPSX_<ROLE>_MODEL` values, the entry point SHALL seed the user-global configuration file with exactly the four required roles and their resolved variants, and installation SHALL proceed. This is the only circumstance in which an installer causes a configuration file to be written.
-
-When a required role is unresolved — because no configuration file exists and the environment is incomplete, or because an existing configuration file does not define it — the installer SHALL exit non-zero with guidance naming the unresolved role and the configuration file to edit, SHALL leave the existing configuration file byte-identical, and SHALL NOT install artifacts carrying an empty model value.
-
-When a present configuration file cannot be read or cannot be parsed as TOML, the installer SHALL likewise exit non-zero with a diagnostic naming that file, and SHALL leave the configuration file and the install destination byte-identical.
-
-A fail-closed install SHALL leave the entire install destination tree unchanged — every file it would have written, not only the agent artifacts — and SHALL create no artifact that did not already exist there.
+Installers SHALL reach that entry point through the controller source tree rather than
+requiring an executable on `PATH`, so that installing one adapter does not depend on
+another having been installed first.
 
 #### Scenario: Installer bakes the adapter-specific model
 
@@ -237,17 +215,12 @@ A fail-closed install SHALL leave the entire install destination tree unchanged 
 
 ### Requirement: Model configuration resolves without the deterministic runner
 
-The system SHALL provide a model-configuration entry point, distinct in name from the deterministic `opsx-plan` runtime, that resolves and validates the four required roles for one adapter with no plan, no manifest, and no deterministic-runtime dependency.
-
-The entry point SHALL accept exactly one adapter selector and no other option, and SHALL take its resolution from the retained model-configuration package rather than from a second implementation of the precedence ladder. It SHALL depend only on the standard library and that retained package, and SHALL NOT import, invoke, or embed the deterministic runtime.
-
-On success the entry point SHALL emit shell-evaluable `export` statements for the four required roles and for every resolved variant, and SHALL emit an export for a resolved unsupported role only so that an existing supervised installation keeps rendering identically.
-
-The entry point SHALL NOT read a plan document, dispatch anything, spawn a subprocess, open a network connection, or keep state between runs.
-
-It SHALL fail with the configuration-failure status only for an unresolved required role, an incomplete environment with no configuration file, or a present configuration file that it cannot read or parse. Identifier-syntax findings and variant labels outside the advisory documented set SHALL be reported and SHALL NOT change its exit status.
-
-When it seeds, it SHALL create exactly one file — the user-global configuration path — and SHALL write nothing inside the controller source tree.
+A model-configuration entry point SHALL be provided, distinct in name from the `opsx-plan`
+runtime, resolving and validating one adapter's four required roles with no plan, no
+manifest, and no deterministic-runtime dependency. It SHALL accept one adapter selector and
+no other option, resolve through the retained model-configuration package, not a second
+ladder implementation, depend only on the standard library and that package, and SHALL NOT
+import, invoke, or embed the runtime.
 
 #### Scenario: A complete environment with no file seeds and resolves
 
@@ -306,36 +279,13 @@ When it seeds, it SHALL create exactly one file — the user-global configuratio
 
 ### Requirement: Model selection is stored per adapter and per role for the native roles
 
-The system SHALL store model selection in a TOML configuration file keyed by
-adapter and by role, where the required roles are the four native roles
-`controller`, `implementer`, `reviewer`, and `archiver`.
-
-The file SHALL support an `[adapters.<adapter>]` table per adapter carrying zero
-or more role keys, and a `[defaults]` table carrying role keys that apply to every
-adapter that does not override them.
-
-The escalation and supervised role keys — `implementer_escalation`, `supervisor`,
-`supervised_author`, `acceptance_reviewer`, `fixer`, and `verifier` — SHALL NOT be
-part of the supported configuration surface: they SHALL NOT be required, SHALL NOT
-be seeded by the installer-facing entry point, SHALL NOT be validated by it, and
-SHALL NOT be presented as supported in the sample configuration file.
-
-A configuration file that defines any of those keys, or an `[allowlist]` table,
-SHALL remain readable: resolution SHALL return a value for such a key through the
-same tables and key names as a required role, SHALL NOT reject the file for
-defining it, and SHALL NOT raise for one that is unset. A configuration that
-defines none of them SHALL resolve and dispatch exactly as before.
-
-Optional and retired roles SHALL use the retained resolution machinery
-generically and only generically: a resolved optional role SHALL be exported as
-its `OPSX_<ROLE>_MODEL` variable and an unresolved one SHALL be left explicitly
-unset, so an existing configuration keeps rendering identically. No requirement
-SHALL oblige an operator surface to list such a role, and no dispatch SHALL
-consume one.
-
-The primary configuration location SHALL be `~/.config/opsx-controller/models.toml`.
-A repository-local `<repo>/.opsx-plan/models.toml` SHALL be honored as a
-machine-local override when present.
+Model selection SHALL be stored in a TOML configuration file keyed by adapter and role,
+with `controller`, `implementer`, `reviewer`, and `archiver` as the four required native
+roles. `[adapters.<adapter>]` tables SHALL carry zero or more role keys, and the
+`[defaults]` table SHALL carry role keys for any adapter lacking an override. The primary
+location SHALL be `~/.config/opsx-controller/models.toml`;
+`<repo>/.opsx-plan/models.toml` SHALL be honored as a machine-local override when
+present.
 
 #### Scenario: Distinct adapters resolve distinct identifiers for the same role
 
@@ -385,3 +335,227 @@ machine-local override when present.
   the entry point runs for `opencode`
 - **THEN** `OPSX_ACCEPTANCE_REVIEWER_MODEL` is exported with that value, and no
   requirement treats the role as supported, required, or validated
+
+### Requirement: Absent values are unresolved and the resolved source is recorded
+
+A value that is empty or whitespace-only after trimming SHALL be treated as absent,
+in both a configuration file and the ambient environment. A role that resolves to no
+value from any source SHALL be reported as unresolved rather than defaulted to an
+arbitrary model. Resolution SHALL record the source of each resolved value so that it
+can be reported to the operator.
+
+#### Scenario: The resolved source is recorded
+
+- **WHEN** the `reviewer` role resolves from `[defaults]` in the user-global
+  configuration file and no higher-precedence source supplies it
+- **THEN** resolution reports the user-global configuration file as the source of that
+  value
+
+### Requirement: Reasoning-variant resolution follows the same precedence ladder
+
+The reasoning-variant key `<role>_variant` SHALL be resolved through the same ladder
+in the same order, using the ambient `OPSX_<ROLE>_VARIANT` variable as its final
+source, so a variant configured in a file outranks an exported variant for the same
+role.
+
+#### Scenario: A file variant outranks an exported variant
+
+- **WHEN** `[adapters.opencode].archiver_variant` is set in the repository-local file
+  and `OPSX_ARCHIVER_VARIANT` is also exported
+- **THEN** resolution returns the repository-local file's variant label and reports
+  that file as the variant source
+
+### Requirement: A reported violation does not abort an installation
+
+A reported violation SHALL NOT by itself make the role unresolved and SHALL NOT by
+itself abort an installation. Aborting remains reserved for an unresolved required role
+or a configuration file that cannot be read or parsed, so a configuration that installs
+today SHALL NOT stop installing because of a reported identifier or variant finding.
+
+#### Scenario: Only an unresolved role or an unreadable file aborts an install
+
+- **WHEN** an installer resolves all four required roles and every configuration file
+  is readable and parseable
+- **THEN** no reported identifier or variant finding aborts that installation
+
+### Requirement: Reasoning-variant labels are pass-through values
+
+A resolved reasoning-variant label SHALL be treated as a pass-through value: it SHALL
+be exported by the entry point and baked into the installed artifact verbatim, SHALL
+NOT be rejected, and SHALL NOT by itself make a role unresolved or change the exit
+status.
+
+#### Scenario: A variant label reaches the artifact as written
+
+- **WHEN** the `implementer` role resolves the variant label `high` and an installer
+  renders that adapter's agent artifacts
+- **THEN** the installed artifact carries `high` verbatim and no unresolved role or
+  error exit results from the label
+
+### Requirement: The known variant label set is advisory, not an admission filter
+
+The documented known variant label set SHALL be advisory only and SHALL NOT act as an
+admission filter, because variant vocabularies are provider- and model-specific and
+the OpenCode reviewer default already installed by this repository is `xhigh`, which
+the set does not list. A label outside that set, including `xhigh`, SHALL resolve,
+SHALL be exported, and SHALL install without an error exit, and a label outside it
+SHALL be reported as an advisory finding naming the role and the label.
+
+#### Scenario: The installed xhigh default is exported without an error exit
+
+- **WHEN** the entry point runs for `opencode` with the installed `reviewer` variant
+  `xhigh` and the advisory set does not list that label
+- **THEN** the export set carries `xhigh`, the advisory finding names the role and the
+  label, and the exit status is unchanged
+
+### Requirement: Exported model values persist for the whole process
+
+The exported values SHALL remain in effect for the whole process rather than being
+scoped to individual subprocess invocations, so consumers running after a stage
+completes observe the same values the stage was dispatched with. A value that the
+orchestrator deliberately re-sets between stage dispatches SHALL be exempt from this,
+provided it is re-set deterministically before each dispatch that reads it.
+
+#### Scenario: A deliberately re-set value is exempt from process-lifetime scope
+
+- **WHEN** the orchestrator deliberately re-sets one exported model value between
+  stage dispatches
+- **THEN** that value is re-established deterministically before each dispatch that
+  reads it, while every other exported value keeps the value it was dispatched with
+
+### Requirement: Installers resolve models before the first install write
+
+Installers SHALL resolve and validate models before the first install write, so that a
+configuration failure leaves no partially installed adapter payload behind.
+
+#### Scenario: A configuration failure leaves nothing partially installed
+
+- **WHEN** an adapter installer resolves models and a required role does not resolve
+- **THEN** it stops before its first install write and no partially installed payload is
+  left behind
+
+### Requirement: An installer seeds the configuration file only on a first run
+
+When no configuration file exists and the ambient environment supplies all four
+required `OPSX_<ROLE>_MODEL` values, the entry point SHALL seed the user-global
+configuration file with exactly the four required roles and their resolved variants,
+and installation SHALL proceed. This is the only circumstance in which an installer
+causes a configuration file to be written.
+
+#### Scenario: An existing configuration file is not seeded or rewritten
+
+- **WHEN** an installer runs with an existing configuration file that defines all four
+  required roles
+- **THEN** no configuration file is created or rewritten and installation proceeds
+  from the existing file
+
+### Requirement: An unresolved required role fails the install closed
+
+When a required role is unresolved — because no configuration file exists and the
+environment is incomplete, or because an existing configuration file does not define it —
+the installer SHALL exit non-zero with guidance naming the unresolved role and the
+configuration file to edit, SHALL leave the existing configuration file byte-identical,
+and SHALL NOT install artifacts carrying an empty model value.
+
+#### Scenario: A fail-closed install creates nothing in the destination
+
+- **WHEN** an adapter installer exits non-zero because a required role is unresolved
+- **THEN** every file it would have written is absent or unchanged, including files
+  outside the agent artifacts
+
+### Requirement: A configuration file the installer cannot read or parse fails it closed
+
+When a present configuration file cannot be read or cannot be parsed as TOML, the
+installer SHALL likewise exit non-zero with a diagnostic naming that file, and SHALL
+leave the configuration file and the install destination byte-identical.
+
+A fail-closed install — on either condition — SHALL leave the entire install destination
+tree unchanged, every file it would have written and not only the agent artifacts, and
+SHALL create no artifact that did not exist before the run.
+
+#### Scenario: An unreadable configuration file stops the install before any write
+
+- **WHEN** an adapter installer runs and a present configuration file cannot be read
+- **THEN** it exits non-zero naming the file and writes nothing
+
+### Requirement: The entry point emits shell-evaluable export statements
+
+On success the entry point SHALL emit shell-evaluable `export` statements for the four
+required roles and for every resolved variant, and SHALL emit an export for a resolved
+unsupported role only so that an existing supervised installation keeps rendering
+identically.
+
+#### Scenario: A resolved unsupported role is exported for rendering parity
+
+- **WHEN** the entry point runs for an adapter whose supervised role resolves
+- **THEN** that role's `OPSX_<ROLE>_MODEL` export appears alongside the four
+  required-role exports
+
+### Requirement: The entry point's exit status reports configuration failure only
+
+The entry point SHALL fail with the configuration-failure status only for an
+unresolved required role, an incomplete environment with no configuration file, or a
+present configuration file that it cannot read or parse. Identifier-syntax findings and
+variant labels outside the advisory documented set SHALL be reported and SHALL NOT
+change its exit status.
+
+#### Scenario: An identifier finding leaves the exit status alone
+
+- **WHEN** the entry point resolves all four required roles and one identifier violates
+  the adapter's syntax
+- **THEN** the finding is reported and the exit status is unchanged
+
+### Requirement: The entry point reads no plan and writes only the seeded file
+
+The entry point SHALL NOT read a plan document, dispatch anything, spawn a subprocess,
+open a network connection, or keep state between runs. When it seeds, it SHALL create
+exactly one file — the user-global configuration path — and SHALL write nothing inside
+the controller source tree.
+
+#### Scenario: A run that does not seed writes nothing
+
+- **WHEN** the entry point runs against an existing configuration file that resolves all
+  four required roles
+- **THEN** no file is created or modified anywhere
+
+### Requirement: Optional, supervised, and escalation role keys are not a supported surface
+
+The escalation and supervised role keys — `implementer_escalation`, `supervisor`,
+`supervised_author`, `acceptance_reviewer`, `fixer`, and `verifier` — SHALL NOT be part
+of the supported configuration surface: they SHALL NOT be required, SHALL NOT be seeded
+by the installer-facing entry point, SHALL NOT be validated by it, and SHALL NOT be
+presented as supported in the sample configuration file.
+
+#### Scenario: The sample configuration presents only the supported surface
+
+- **WHEN** the repository's sample configuration file is read
+- **THEN** it presents the four required roles and none of the escalation or supervised
+  role keys
+
+### Requirement: A configuration file carrying unsupported keys stays readable
+
+A configuration file that defines any of those keys, or an `[allowlist]` table, SHALL
+remain readable: resolution SHALL return a value for such a key through the same tables
+and key names as a required role, SHALL NOT reject the file for defining it, and SHALL
+NOT raise for one that is unset. A configuration that defines none of them SHALL resolve
+and dispatch exactly as before.
+
+#### Scenario: A file with only the four required roles behaves as before
+
+- **WHEN** a configuration file defines the four required roles and none of the
+  unsupported keys
+- **THEN** resolution and dispatch are exactly as they were before such keys existed
+
+### Requirement: Optional and retired roles are handled generically
+
+Optional and retired roles SHALL use the retained resolution machinery generically and
+only generically: a resolved optional role SHALL be exported as its `OPSX_<ROLE>_MODEL`
+variable and an unresolved one SHALL be left explicitly unset, so an existing
+configuration keeps rendering identically. No requirement SHALL oblige an operator
+surface to list such a role, and no dispatch SHALL consume one.
+
+#### Scenario: An unresolved retired role is left explicitly unset
+
+- **WHEN** no source supplies the retired `fixer` role for the active adapter
+- **THEN** its variable is left unset, the four required roles resolve normally, and no
+  diagnostic rejects the configuration
