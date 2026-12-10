@@ -705,9 +705,38 @@ Vocabulary scan: no matches. The remaining command/executable matches are classi
 - `openspec/specs/bounded-compile-prompt-context/spec.md:4:Keep the `opsx-plan compile` prompt bounded and its delivery safe in` — class=stale-context.
 - `openspec/specs/durable-plan-supervision/spec.md:5:> day-to-day unattended operation is handled by `opsx-plan autopilot`. This` — class=stale-context.
 
-## Acceptance status (operator-deferred)
+## Acceptance status (closed out 2026-12-10)
 
-Recorded 2026-12-09.
+**Superseded status:** the 2026-12-09 record below is retained as history. On
+2026-12-10 the operator closed acceptance out and directed the archive; the
+records live in `acceptance.md`.
+
+Close-out outcome:
+
+- **P1** executed 2026-12-10 as written (disposable `HOME` and project): both
+  installs and both verifies exit `0`, both negative fixtures exit `1`, eight
+  agents, no missing or retired path, and the `unattributable, kept` line
+  reproduced with verify exit `0`.
+- **P2** closed by operator attestation: three already-authored changes driven
+  through `START_CHANGE: <slug>` "worked flawlessly". Session ids, ledger paths,
+  and commit identities were not captured.
+- **P3** closed by operator attestation of the 2026-12-09 observation; keyed
+  details were not captured at the time.
+- **P4** remains **not executed** and is carried forward as a follow-up. This
+  documentation-only change does not touch split materialization, so the
+  procedure is unproved rather than known broken.
+- **P5** executed 2026-12-10: `openspec-version: 2.3.0`, `suite-exit: 0`,
+  `specs-diff: none`, but `validate-all-exit: 1`. Finding F1 in `acceptance.md`
+  records the cause: 2.3.0, installed after the recorded 1.9.0 gates, fails 22
+  pre-existing specs under `--strict` on a new requirement-length warning while
+  `openspec/specs/` is untouched by this change. Disposition: follow-up change;
+  spec text is not edited to make the gate pass.
+- Task 6.2's `skills/opsx-controller/references/adapters.md` half was completed
+  during close-out (it had not been updated during implementation); the three
+  task verify commands that did not reproduce at `HEAD` were corrected to the
+  wording the documents actually carry.
+
+Historical record (2026-12-09):
 
 - The operator reported observing **P3** (the multi-change Markdown plan run:
   dependency order, human-gate stop and resume, evidence-based review closure,
@@ -718,10 +747,11 @@ Recorded 2026-12-09.
   **deferred** — not executed, not passed.
 - The operator accepted that residual risk and stated any defect discovered will
   be fixed in a **new** change rather than by reopening this one.
-- Therefore this change's acceptance success parameters are **operator-deferred,
-  not met**, task 9.1-9.6 remain **unexecuted**, and no `acceptance.md` exists. The
-  change is deliberately left **unarchived** so the deferred acceptance can be
-  completed later without breaking a frozen archive.
+- Therefore, as of 2026-12-09, this change's acceptance success parameters were
+  **operator-deferred, not met**, task 9.1-9.6 were **unexecuted**, and no
+  `acceptance.md` existed; the change was deliberately left **unarchived** so the
+  deferred acceptance could be completed later without breaking a frozen archive.
+  The close-out record above supersedes this state.
 
 Operator's words:
 
