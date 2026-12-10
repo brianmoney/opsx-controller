@@ -1,7 +1,11 @@
 # claude-code-plan-authoring Specification
 
 ## Purpose
-TBD - created by archiving change add-claude-code-plan-authoring. Update Purpose after archive.
+This capability constrains how the Claude Code adapter authors plans: `/opsx-plan`
+and the `opsx-plan-author` agent produce exactly one phased OpenSpec
+implementation-plan Markdown document, follow the shared machine-read convention
+and the sections its read-only validator recognizes, report structural validation
+truthfully, and ship no execution executable or execution agent.
 
 ## Requirements
 
@@ -29,23 +33,11 @@ generic `build` agent or expose a second `/opsx-author` command.
 
 ### Requirement: Claude-authored plans follow the shared machine-read convention
 
-Before writing a document, the authoring agent SHALL read the installed
-`plan-authoring.md` reference from the project controller support directory,
-falling back to the global controller support directory, in addition to
-available `CLAUDE.md` and `AGENTS.md` guidance, source material referenced by
-the request, existing capabilities, and active and archived OpenSpec change
-IDs.
-
-Unless the request supplies a path, the agent SHALL write to
-`docs/plans/<kebab-case-topic>-plan.md`. It SHALL refuse to overwrite an
-existing document unless the request explicitly asks to replace or revise it.
-
-The authored document SHALL include the required frontmatter, purpose, the
-required `## Capability Ownership` section with its disposition table optional,
-phase and change structure, dependency syntax, scope boundaries, success
-parameters, recommended sequence, completion criteria, and explicit non-goals
-recognized by the read-only structural validator. The agent SHALL re-scan every
-dependency paragraph before reporting success.
+Before writing a document, the Claude plan-authoring agent SHALL read the
+installed `plan-authoring.md` reference from the project controller support
+directory, falling back to the global controller support directory, in addition
+to available `CLAUDE.md` and `AGENTS.md` guidance, source material the request
+references, existing capabilities, and active and archived OpenSpec change IDs.
 
 #### Scenario: Existing plan is protected
 
@@ -71,17 +63,9 @@ dependency paragraph before reporting success.
 The authoring agent SHALL run the read-only structural validator over the
 authored document before reporting success: `opsx-validate <doc>` when the entry
 point resolves on `PATH`, otherwise `scripts/opsx-validate <doc>` from a
-repository checkout.
-
-When the validator runs, the agent SHALL correct the plan structure, dependency,
-gate, acceptance, or split defect each diagnostic names and re-run it until it
-exits zero, or report any remaining diagnostic as an authoring defect. When no
-entry point resolves, the agent SHALL report that the Markdown document was
-authored but not validated and name the missing entry point.
-
-The adapter SHALL NOT require a compile adapter, a compile client, or a
-controller model for authoring, SHALL NOT claim that Markdown authoring is TOML
-compilation, and SHALL NOT tell the operator that a compile step is required.
+repository checkout. When it runs, the agent SHALL correct the plan structure,
+dependency, gate, acceptance, or split defect each diagnostic names and re-run it
+until it exits zero, or report any remaining diagnostic as an authoring defect.
 
 #### Scenario: Validator self-check passes
 
@@ -106,16 +90,11 @@ compilation, and SHALL NOT tell the operator that a compile step is required.
 ### Requirement: Claude authoring packaging ships no execution executable
 
 The standalone Claude adapter SHALL package the `opsx-plan` skill and
-`opsx-plan-author` agent. The standalone Claude plugin SHALL package equivalent
-artifacts and expose `/opsx-controller:opsx-plan <planning request>` with
-namespaced agent delegation. These surfaces SHALL defer plan conventions to the
-installed shared reference and SHALL direct per-change propose, apply, archive, and
-verify work to upstream OpenSpec.
-
-These surfaces SHALL NOT teach, advertise, or require a deterministic execution
-executable: they SHALL name no `opsx-plan`, `opsx-run`, or `opsx-watch-plan`
-command, and SHALL NOT teach the deleted `opsx-drive` workflow. A Claude install
-SHALL deploy no executable and no execution agent.
+`opsx-plan-author` agent; the standalone plugin SHALL package equivalent artifacts
+and expose `/opsx-controller:opsx-plan <planning request>` with namespaced agent
+delegation. Both surfaces SHALL defer plan conventions to the installed shared
+reference and SHALL direct per-change propose, apply, archive, and verify work to
+upstream OpenSpec.
 
 #### Scenario: Plugin exposes the namespaced authoring command
 
@@ -137,3 +116,72 @@ SHALL deploy no executable and no execution agent.
   the shared user-level executable location, and the installed surface is the
   authoring skill, the `opsx-plan-author` agent, the support README, and the
   `plan-authoring.md` reference
+
+### Requirement: Claude-authored plans are written to the requested path and never overwrite silently
+
+The Claude plan-authoring agent SHALL write to
+`docs/plans/<kebab-case-topic>-plan.md` unless the request supplies a path, and
+SHALL refuse to overwrite an existing document unless the request explicitly asks
+to replace or revise it.
+
+#### Scenario: An explicit replacement request permits the rewrite
+
+- **WHEN** the request names an output path that already exists and explicitly
+  asks to replace or revise the document there
+- **THEN** the agent rewrites the document and reports that path instead of
+  refusing
+
+### Requirement: Claude-authored plans carry the sections the structural validator checks
+
+A Claude-authored plan SHALL include the required frontmatter, purpose, the
+required `## Capability Ownership` section with its disposition table optional,
+phase and change structure, dependency syntax, scope boundaries, success
+parameters, recommended sequence, completion criteria, and explicit non-goals
+recognized by the read-only structural validator. The agent SHALL re-scan every
+dependency paragraph before reporting success.
+
+#### Scenario: A missing required section is not reported as success
+
+- **WHEN** the drafted document omits a section the read-only structural
+  validator recognizes as required
+- **THEN** the agent adds that section before reporting success instead of
+  reporting the document as complete without it
+
+### Requirement: Claude authoring reports a document it could not validate
+
+When neither `opsx-validate` nor `scripts/opsx-validate` resolves, the authoring
+agent SHALL report that the Markdown document was authored but not validated and
+name the missing entry point.
+
+#### Scenario: An absent validator entry point is reported as an authoring limit
+
+- **WHEN** neither entry point resolves and the operator asks whether the document
+  was validated
+- **THEN** the agent answers that the document was authored but not validated and
+  names the missing entry point
+
+### Requirement: Claude authoring requires no compile prerequisite
+
+The Claude adapter SHALL NOT require a compile adapter, a compile client, or a
+controller model for authoring, SHALL NOT claim that Markdown authoring is TOML
+compilation, and SHALL NOT tell the operator that a compile step is required.
+
+#### Scenario: No compile step is reported to the operator
+
+- **WHEN** authoring finishes in an environment where a compile adapter happens to
+  be available
+- **THEN** the agent still reports no compile step, because Markdown authoring is
+  not TOML compilation
+
+### Requirement: Every Claude plan-authoring surface ships no execution executable
+
+Every Claude plan-authoring surface SHALL NOT teach, advertise, or require a
+deterministic execution executable: it SHALL name no `opsx-plan`, `opsx-run`, or
+`opsx-watch-plan` command, and SHALL NOT teach the deleted `opsx-drive` workflow.
+A Claude install SHALL deploy no executable and no execution agent.
+
+#### Scenario: A deleted workflow is not taught
+
+- **WHEN** the installed Claude authoring guidance is read for a way to run a change
+- **THEN** it names no `opsx-drive` workflow and advertises no deterministic
+  execution executable
