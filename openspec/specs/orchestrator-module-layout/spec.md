@@ -11,9 +11,10 @@ its installed runtime package evolve.
 
 ### Requirement: This capability is retired and imposes no obligation
 
-No requirement of this capability SHALL apply. The deterministic entrypoint, the runtime package, and the supervisor package are deleted, so no requirement derived from this capability SHALL constrain their module layout, import direction, entrypoint surface, test mirroring, or partial-install diagnosis.
-
-The retained repository Python surfaces - `scripts/plan_validator.py`, `scripts/opsx-validate`, `scripts/models_config.py`, `lib/install-common.sh`, `lib/pricing`, `lib/metrics`, and `lib/models` - remain stdlib-only modules that import outside the repository and are covered by their own capabilities.
+No requirement of this capability SHALL apply. The deterministic entrypoint, runtime
+package, and supervisor package are deleted, so no requirement derived from this
+capability SHALL constrain their module layout, import direction, entrypoint
+surface, test mirroring, or partial-install diagnosis.
 
 #### Scenario: No runtime module layout is required
 
@@ -24,3 +25,17 @@ The retained repository Python surfaces - `scripts/plan_validator.py`, `scripts/
 
 - **WHEN** an installed machine is missing a retained artifact
 - **THEN** the installers' own verification requirement reports it, and no capability requires a runtime module-layout diagnosis
+
+### Requirement: Retained repository Python surfaces stay stdlib-only
+
+The retained repository Python surfaces - `scripts/plan_validator.py`,
+`scripts/opsx-validate`, `scripts/models_config.py`, `lib/install-common.sh`,
+`lib/pricing`, `lib/metrics`, and `lib/models` - SHALL remain stdlib-only modules
+that import outside the repository, and are covered by their own capabilities.
+
+#### Scenario: A retained surface imports with no deleted package
+
+- **WHEN** a contributor runs a retained repository Python surface on a machine
+  with no deleted orchestrator or supervisor package installed
+- **THEN** the surface runs using only stdlib outward imports, and the capability
+  that owns it supplies its behaviour contract

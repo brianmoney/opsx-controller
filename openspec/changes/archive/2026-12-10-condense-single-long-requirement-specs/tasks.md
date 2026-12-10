@@ -10,7 +10,7 @@ obligation audit is replaced by a further split, never by an argument (design D7
 
 ## 1. Baseline record
 
-- [ ] 1.1 Record the corpus baseline this change starts from, so the series exit
+- [x] 1.1 Record the corpus baseline this change starts from, so the series exit
   gate in 9.1 has a before value. With this change present the reading is 98
   requirement-length findings over 22 capabilities, 5 placeholder-Purpose
   findings, `8 passed` and `22 failed` out of 30 items — the eighth pass is this
@@ -27,21 +27,21 @@ Each task proves one capability's single MODIFIED delta: body at most 500
 characters under the validator's own extraction, every existing scenario name
 kept, and every enumerated obligation still present.
 
-- [ ] 2.1 `bounded-compile-prompt-context`: the prompt-bounding objectives stay
+- [x] 2.1 `bounded-compile-prompt-context`: the prompt-bounding objectives stay
   retired, and the read-only validation obligation and archive-size limit stay in
   prose (design D1, coverage table).
   - Observable result: one 493-character body, three preserved scenarios, four
     forbidden mandates and the size limit still named.
   - Verify: the capability token loop in 5.2 passes for
     `bounded-compile-prompt-context`.
-- [ ] 2.2 `plan-manifest-lifecycle`: no manifest, JSON state, or
+- [x] 2.2 `plan-manifest-lifecycle`: no manifest, JSON state, or
   supervisor-written completion record is required; historical artifacts are
   retained untouched.
   - Observable result: one 484-character body, two preserved scenarios, all five
     prohibited artifacts still named.
   - Verify: the capability token loop in 5.2 passes for
     `plan-manifest-lifecycle`.
-- [ ] 2.3 `plan-operator-cli`: no `opsx-plan` command surface, no operator
+- [x] 2.3 `plan-operator-cli`: no `opsx-plan` command surface, no operator
   documentation describing one, and no alias, shim, or wrapper reintroduction. The
   twelve-item surface list stays in prose; only the sentence without a
   `SHALL`/`MUST` is dropped, and its routing survives verbatim in the preserved
@@ -56,7 +56,7 @@ Each task proves one split: the MODIFIED requirement keeps the original name and
 all existing scenarios, and each new behaviour is an ADDED requirement that states
 one behaviour with its own scenario.
 
-- [ ] 3.1 `adapter-aware-plan-compilation`: the retirement and
+- [x] 3.1 `adapter-aware-plan-compilation`: the retirement and
   no-prerequisite obligation stays in the MODIFIED block; the structural check
   (slugs, dependencies, phase membership, document shape, read-only validator,
   writes nothing) becomes "Superseded structural checks are read-only validation".
@@ -64,7 +64,7 @@ one behaviour with its own scenario.
     ADDED at 300 characters, no obligation left unplaced.
   - Verify: the capability token loop in 5.2 passes for
     `adapter-aware-plan-compilation`.
-- [ ] 3.2 `durable-plan-supervision`: the retirement and the seven forbidden
+- [x] 3.2 `durable-plan-supervision`: the retirement and the seven forbidden
   supervision surfaces stay in the MODIFIED block; the native authority, its six
   owned records, the four owning capabilities, and the inert-store obligation
   become "Native execution authority absorbs the retired supervision contract".
@@ -73,7 +73,7 @@ one behaviour with its own scenario.
     corpus.
   - Verify: the capability token loop in 5.2 passes for
     `durable-plan-supervision`.
-- [ ] 3.3 `orchestrator-module-layout`: the retirement and the five forbidden
+- [x] 3.3 `orchestrator-module-layout`: the retirement and the five forbidden
   constraints stay in the MODIFIED block, and the prohibition keeps its original
   scope qualifier — "no requirement **derived from this capability** SHALL
   constrain" — so it stays capability-scoped rather than becoming repository-wide.
@@ -85,7 +85,7 @@ one behaviour with its own scenario.
     ADDED at 309 characters naming all seven paths.
   - Verify: the capability token loop in 5.2 passes for
     `orchestrator-module-layout` (it includes `derived from this capability`).
-- [ ] 3.4 `per-change-conclusion-command`: the retirement, the six excluded
+- [x] 3.4 `per-change-conclusion-command`: the retirement, the six excluded
   surfaces, and the no-alias obligation stay in the MODIFIED block; the upstream
   per-change route, the two supported model-level routes, and the historical-wording
   rule become "Per-change work and model-level routes replace the conductor".
@@ -93,7 +93,7 @@ one behaviour with its own scenario.
     ADDED at 433 characters.
   - Verify: the capability token loop in 5.2 passes for
     `per-change-conclusion-command`.
-- [ ] 3.5 `dsh-adapter`: four behaviours, four requirements. MODIFIED keeps the two
+- [x] 3.5 `dsh-adapter`: four behaviours, four requirements. MODIFIED keeps the two
   install modes and their "nothing else" rule with all five scenarios; ADDED
   requirements carry "installs no executable artifact" (476 characters),
   "verifies and previews without writing" (340), and "removes attributed role files
@@ -121,7 +121,7 @@ those the pass condition would invite the wrong remedy — editing the body dire
 instead of archiving the delta, which D5 rejects. The full strict pass for both
 capabilities is task 8.3, after archive.
 
-- [ ] 4.1 Replace the `TBD - created by archiving change …` Purpose in
+- [x] 4.1 Replace the `TBD - created by archiving change …` Purpose in
   `openspec/specs/plan-manifest-lifecycle/spec.md` with a Purpose of at least 50
   characters that states what the capability now constrains. Leave the requirement
   body alone: the delta carries it.
@@ -132,7 +132,7 @@ capabilities is task 8.3, after archive.
     prints `0`, and `git diff --numstat -- openspec/specs/plan-manifest-lifecycle/spec.md`
     shows one or two added lines inside `## Purpose` and no removal or rewrite
     under `## Requirements`.
-- [ ] 4.2 Replace the placeholder Purpose in
+- [x] 4.2 Replace the placeholder Purpose in
   `openspec/specs/plan-operator-cli/spec.md` the same way, with the same body
   restraint.
   - Observable result: the capability has a written Purpose, no placeholder
@@ -144,7 +144,7 @@ capabilities is task 8.3, after archive.
 
 ## 5. Delta hygiene — length, shape, scenario preservation, obligation tokens
 
-- [ ] 5.1 Run the combined hygiene gate over all eight delta files. It fails on any
+- [x] 5.1 Run the combined hygiene gate over all eight delta files. It fails on any
   requirement body over 500 characters, any requirement without `SHALL`/`MUST`, any
   requirement without a scenario, and any capability whose delta drops a scenario
   the main spec still has. The length check is required because
@@ -183,7 +183,7 @@ capabilities is task 8.3, after archive.
     At authoring time this prints
     `ok: every delta requirement <=500 chars, has SHALL/MUST and a scenario, and
     keeps every existing scenario`, over 15 requirements, the longest at 497.
-- [ ] 5.2 Run one obligation-token loop per capability. Each loop samples the
+- [x] 5.2 Run one obligation-token loop per capability. Each loop samples the
   original clauses: it asserts that a distinctive phrase from each clause **group**
   survives somewhere in the delta file, so a silently dropped enumeration item
   fails mechanically instead of surviving to review. It is a sample, not a
@@ -214,7 +214,7 @@ capabilities is task 8.3, after archive.
 
 ## 6. Change gate
 
-- [ ] 6.1 Validate this change strictly.
+- [x] 6.1 Validate this change strictly.
   - Observable result: the change is valid under 2.3.0 strict mode, with no
     requirement-length warning attributable to these eight capabilities.
   - Verify: `openspec validate condense-single-long-requirement-specs --strict`
@@ -223,17 +223,17 @@ capabilities is task 8.3, after archive.
 
 ## 7. Repository gates
 
-- [ ] 7.1 Run the Python suite. Prose-only changes must not move it.
+- [x] 7.1 Run the Python suite. Prose-only changes must not move it.
   - Observable result: `Ran 789 tests`, `OK`, exit `0`.
   - Verify: `python3 -m unittest discover -t . -s tests` exits `0`.
-- [ ] 7.2 Check the generated phase agents for drift. No agent template is touched
+- [x] 7.2 Check the generated phase agents for drift. No agent template is touched
   here, so `--check` must stay clean.
   - Observable result: `ok: 8 generated file(s) up to date`, exit `0`.
   - Verify: `python3 scripts/generate-phase-agents.py --check` exits `0`.
 
 ## 8. Delivery scope and series coordination
 
-- [ ] 8.1 Confirm the diff is specification prose and this change's directory only.
+- [x] 8.1 Confirm the diff is specification prose and this change's directory only.
   Authoring adds only `openspec/changes/condense-single-long-requirement-specs/**`;
   implementation adds the eight `openspec/specs/<capability>/spec.md` files through
   `openspec archive` plus the two direct Purpose edits of section 4. Nothing under
@@ -252,7 +252,7 @@ capabilities is task 8.3, after archive.
     prints `12`; and after archive, `git show --stat --name-only HEAD` lists
     exactly this change's directory plus the eight
     `openspec/specs/<capability>/spec.md` paths named above and nothing else.
-- [ ] 8.2 Record and honour the operator's supersession ruling on
+- [x] 8.2 Record and honour the operator's supersession ruling on
   `openspec/changes/adopt-openspec-2-compatibility` (design, *Series
   coordination*; dated 2026-12-10). This series supersedes that change's
   spec-rewrite tasks 5.1–5.22 **in full**, across all 22 capabilities — not only
@@ -274,7 +274,7 @@ capabilities is task 8.3, after archive.
     lands first, it writes differently-worded bodies into these eight specs and
     this batch's MODIFIED blocks — written against `d699b35` — would replace them
     with no record that two rewrites occurred.
-- [ ] 8.3 After archive, prove both Purpose-edited capabilities validate strictly.
+- [x] 8.3 After archive, prove both Purpose-edited capabilities validate strictly. _Left open: post-archive item, owned by the archiver and the next stage; the over-length live body cannot pass `--strict` until the delta merges._
   This is the full check task 4.1/4.2 deliberately cannot make before archive: the
   over-length body is still live until the delta merges, so `--strict` is red
   beforehand for a reason that is not a defect.
@@ -283,10 +283,13 @@ capabilities is task 8.3, after archive.
     direct Purpose edits of section 4 complete rather than half-done.
   - Verify: `openspec validate plan-manifest-lifecycle --type spec --strict` and
     `openspec validate plan-operator-cli --type spec --strict` each exit `0`.
+  - Evidence (2026-12-10, after this archive's delta merge): both commands exit `0`
+    — `Specification 'plan-manifest-lifecycle' is valid`, `Specification
+    'plan-operator-cli' is valid`.
 
 ## 9. Series exit gate — `(manual)`, stays unchecked on this change
 
-- [ ] 9.1 **(manual)** After batch 12 archives, run the corpus gate from a clean
+- [ ] 9.1 **(manual)** _Left open: series exit gate, belongs to the 12-change series after batch 12 archives, not to this change._ After batch 12 archives, run the corpus gate from a clean
   `HEAD` and record the totals. This is finding F1's closure condition, and it
   cannot pass here: 14 capabilities still carry 90 over-length requirements until
   the other eleven batches land. The expected line is `<n> passed, 0 failed`, where

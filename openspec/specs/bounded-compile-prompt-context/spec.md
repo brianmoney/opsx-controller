@@ -12,13 +12,11 @@ the plan archive grows.
 This capability SHALL be treated as retired and SHALL impose no obligation on
 plan authoring, plan review, or split verification. No requirement derived from it
 SHALL mandate a prompt budget, an example-selection order, an archived-plan
-exclusion, or an argv-size guard, because no compile prompt is assembled or
-delivered.
+exclusion, or an argv-size guard.
 
-Validation of an authored plan document SHALL be a direct read of that document
-by the stdlib read-only validator documented in `plan-authoring-guidance`, so the
-size of a plan archive in the repository SHALL NOT affect authoring self-check
-cost or content.
+Validation of an authored plan document SHALL be a direct read of it by the
+stdlib read-only validator in `plan-authoring-guidance`; the repository's
+plan-archive size SHALL NOT affect authoring self-check cost or content.
 
 #### Scenario: A large archive does not affect validation
 
