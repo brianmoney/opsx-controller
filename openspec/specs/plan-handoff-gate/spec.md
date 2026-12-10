@@ -18,16 +18,14 @@ conductor.
 ### Requirement: A change is not complete until the handoff is verified
 
 The plan-level orchestrator SHALL verify the handoff after each change is
-archived and before dispatching any work for the next change. It SHALL not mark
-the change complete or start the next change until the handoff is ready.
+archived and before dispatching any work for the next change.
 
-At `poc` and `phase` the handoff is the archiver's clean-`HEAD` record plus the
-orchestrator's verification of the exact revision. At `release` it is a fresh,
-read-only `opsx-integration-auditor` report.
+It SHALL not mark the change complete or start the next change until the
+handoff is ready.
 
-The orchestrator SHALL include the verified handoff result in the run ledger and
-the final report. It SHALL NOT report “no open blockers” while the handoff is not
-ready.
+The orchestrator SHALL include the verified handoff result in the run ledger
+and the final report, and SHALL NOT report “no open blockers” while the
+handoff is not ready.
 
 #### Scenario: Archived change with an uncommitted implementation does not advance
 - **WHEN** a change is archived but its accepted implementation files exist only
@@ -43,24 +41,12 @@ ready.
 
 ### Requirement: The contract covers the approved model-level standalone route
 
-This handoff contract SHALL apply to both forms of the approved model-level path:
-a named plan, and a standalone change driven by a configured `opsx-orchestrator`
-invocation with `START_CHANGE: <change-id>`, or `CHANGE: <change-id>` with no
-plan. A standalone change SHALL run the same stages and the same handoff, with no
-compiled manifest, no mandatory split, and no plan-at-`HEAD` requirement.
-
-The model-level orchestrator SHALL be the only execution authority this contract
-names. This contract SHALL NOT refer to a deterministic runtime or a separate
-conductor as an alternative route, because `opsx-plan`, `opsx-run`,
-`opsx-watch-plan`, and `/opsx-ship` are deleted and no requirement SHALL ask for
-one of them in place of the orchestrator.
-
-The effective acceptance tier SHALL resolve as the selected node’s
-`**Acceptance:**` override, then the explicit invocation value, then the plan
-frontmatter’s `acceptance` value, then the default `poc`. A plan acceptance
-defaulting to `poc` SHALL NOT remove a mandatory gate, and no node override,
-invocation value, plan, tier, split, or operator convenience SHALL lower a
-mandatory or human gate.
+This handoff contract SHALL apply to both forms of the approved model-level
+path: a named plan, and a standalone change driven by a configured
+`opsx-orchestrator` invocation with `START_CHANGE: <change-id>`, or `CHANGE:
+<change-id>` with no plan. A standalone change SHALL run the same stages and
+the same handoff, with no compiled manifest, no mandatory split, and no
+plan-at-`HEAD` requirement.
 
 #### Scenario: A standalone change uses the same handoff
 - **WHEN** `opsx-orchestrator` is invoked with `START_CHANGE` and no plan
@@ -84,60 +70,10 @@ mandatory or human gate.
 
 ### Requirement: `poc` and `phase` use the archiver clean-HEAD record
 
-At `poc` and `phase` there SHALL be no separate verification-only dispatch. The
-archiver that made the archive commit SHALL return a clean-`HEAD` record
-containing:
-
-- the final `HEAD` and the immutable accepted revision, tree, or
-  `BASE_REV + DIFF_ID` identity;
-- the explicit, non-empty `implementation_paths` set the archive carried;
-- for each accepted implementation path, the accepted tree entry — path, mode,
-  type, and blob identity, or intentional deletion — compared with the same path
-  at final `HEAD`;
-- the plan proof: the explicit `PLAN_PATH` the archiver received, and for a named
-  plan its accepted tree entry — path, mode, type, and blob identity — compared
-  with `git ls-tree HEAD -- <PLAN_PATH>`;
-- the tracked worktree status measured at that same verified final `HEAD`;
-- the archive commit and its identity.
-
-The plan-level archiver dispatch SHALL pass an explicit `PLAN_PATH` naming the
-accepted plan, or exactly `PLAN_PATH: none` for a genuinely standalone run,
-together with `ACCEPTED_PLAN` carrying the accepted plan tree entry (or `none`).
-Omitting `PLAN_PATH` SHALL block: an absent field SHALL NOT be treated as
-standalone. A named plan that is absent at final `HEAD`, or whose mode, type, or
-blob differs from `ACCEPTED_PLAN`, SHALL block. The release auditor SHALL receive
-the same explicit `PLAN_PATH` and `ACCEPTED_PLAN` inputs.
-
-The orchestrator SHALL verify the exact revision and the per-path content from
-the archiver's returned proof, not from a claim, a path's mere existence, or
-ancestry. The accepted per-path proof SHALL be the reviewer's, derived from the
-actual reviewed artifacts, and it SHALL be bound to an immutable reviewed
-revision, tree, or diff identity. When a plan is named, the proof SHALL include
-the plan's accepted tree entry, and the archiver and auditor SHALL compare its
-mode, type, and blob with the plan at final `HEAD`; a different blob is a
-content change, not a pass.
-
-Already-committed accepted source in an ancestor commit SHALL be allowed without
-an amend or a re-commit: the requirement is that final `HEAD` contains the
-reviewed tree entries and lineage, not that one particular commit object holds
-the bytes. The accepted paths SHALL still be listed and proved. A frozen
-uncommitted candidate SHALL be accepted through a reproducible per-path snapshot
-identity (recorded blob ids plus a diff identity at `BASE`, or a tree object)
-without requiring a pre-commit, and any different revision or content SHALL be
-rejected.
-
-The record SHALL fail closed when `implementation_paths` is omitted or empty
-while accepted source differs from the archive parent; when `PLAN_PATH` is
-omitted from a plan-level dispatch; when an accepted path is missing at final
-`HEAD`, is uncommitted, or its mode, type, or blob differs from the accepted
-proof; when an intentional deletion was not recorded; when the tracked worktree
-is not clean at the verified final `HEAD` apart from explicitly allowed paths;
-when a commit accepted revision is not in the final `HEAD` lineage; when the
-named plan is absent or differs from the accepted plan entry, or a named plan has
-no accepted entry; or when the archive names only artifact paths (the change
-directory and synced `openspec/specs/` files) without an explicit source record,
-unless the change is genuinely artifacts-only and the orchestrator expressly
-scoped it as such.
+At `poc` and `phase` there SHALL be no separate verification-only dispatch:
+the handoff is the archiver's clean-`HEAD` record plus the orchestrator's
+verification of the exact revision, and the archiver that made the archive
+commit SHALL return that record.
 
 #### Scenario: Empty implementation record blocks
 - **WHEN** accepted source differs from the archive parent and the archiver
@@ -181,45 +117,8 @@ scoped it as such.
 
 At `release` the orchestrator SHALL dispatch a fresh, read-only
 `opsx-integration-auditor` after archive. The auditor SHALL be a different
-session from the change writer, implementer, reviewer, and archiver, SHALL not be
-spawned by them, and SHALL not edit, stage, commit, push, or archive.
-
-The auditor SHALL independently read the accepted source, plan (when named),
-archive lineage, and qualification evidence at `HEAD`. The dispatch SHALL pass
-the same explicit `PLAN_PATH` and `ACCEPTED_PLAN` as the archiver; an omitted
-`PLAN_PATH` SHALL block, and an explicit `PLAN_PATH: none` SHALL be the only
-standalone form. The auditor SHALL verify exactly nine checks:
-
-1. `tracked-tree-clean`
-2. `source-manifest-at-head`
-3. `plan-at-head` (not applicable when no plan is named)
-4. `archive-commit-implementation-paths`
-5. `run-state-ignored`
-6. `evidence-at-head`
-7. `next-change-readiness`
-8. `local-only-delivery`
-9. `fresh-checkout-checks`
-
-The auditor SHALL return exactly four top-level keys: `status`, `checks`,
-`blockers`, and `next_action`. `status` SHALL be derived from the checks and
-bound to the verified `HEAD` in each check's own evidence; there SHALL be no
-separate verdict field and no shadow verdict.
-
-The release proof SHALL be per path and by content: each accepted source path and
-the named plan SHALL be compared to `HEAD` by tree entry — mode, type, and blob
-object id, or a recorded intentional deletion — and the tracked worktree status
-SHALL be measured at that same verified `HEAD`. A path that exists at `HEAD` with
-a different blob is a content change, not a pass, and ancestry alone never proves
-content.
-
-Required release-qualification artifacts SHALL be bound through the committed
-evidence manifest so the `evidence-at-head` check proves them at `HEAD`; a
-qualification claim with no manifest entry that resolves at `HEAD` is
-unqualified, never passed.
-
-A content mismatch SHALL NOT be routed to a repair writer as a commit. It is a
-post-archive freeze violation reported with the accepted and observed object ids,
-not a handoff repair, and only a new reviewed change may address it.
+session from the change writer, implementer, reviewer, and archiver, SHALL not
+be spawned by them, and SHALL not edit, stage, commit, push, or archive.
 
 #### Scenario: Auditor is fresh and independent
 - **WHEN** the orchestrator dispatches the release audit after archive
@@ -238,39 +137,8 @@ not a handoff repair, and only a new reviewed change may address it.
 
 ### Requirement: The handoff verifies a reproducible HEAD
 
-The handoff SHALL verify:
-
-1. the tracked worktree is clean except for explicitly allowed user-owned or
-   ignored paths;
-2. every accepted implementation path is present at `HEAD` with the accepted
-   per-path tree entry — mode, type, and blob object id, or a recorded
-   intentional deletion — and, when the accepted identity is a commit, the
-   accepted revision is in `HEAD`’s lineage; path existence or ancestry alone is
-   never proof;
-3. the plan the next change will read is present at `HEAD` with the accepted plan
-   tree entry when a plan is named, and a plan whose mode, type, or blob differs
-   from the accepted proof blocks; a standalone run has no plan-at-`HEAD`
-   requirement;
-4. the archive lineage contains the explicit accepted implementation paths, or a
-   genuine artifacts-only change is expressly scoped with no source;
-5. run-local state such as `.opsx-run/` is ignored or outside the repository;
-6. committed evidence manifests resolve at `HEAD`, and dead paths are reported as
-   unqualified evidence;
-7. the next change's planned slug is free, already holds that same planned change
-   as the active in-progress change, or carries only an archived directory; every
-   dependency of the next change is archived or recorded as an accepted
-   deferral; the next change's own artifacts are not required at `HEAD`;
-8. delivery is local: the work is committed on the local branch and contained in
-   `HEAD`, and an existing upstream is informational only;
-9. a fresh checkout can run the change's focused checks and
-   `openspec validate --all --strict`, or the audit records exactly why that check
-   is unqualified.
-
-The audit SHALL NOT require a remote branch, a configured upstream, a push, or a
-pull request.
-
-A named plan absent from final `HEAD` SHALL block. A standalone run SHALL never
-fall back to a different plan.
+The handoff SHALL verify that the tracked worktree is clean except for
+explicitly allowed user-owned or ignored paths.
 
 #### Scenario: An unauthored next change is still handoff-ready
 - **WHEN** the next change has no `proposal.md` at `HEAD` because its authoring
@@ -329,12 +197,8 @@ fall back to a different plan.
 
 The evidence manifest SHALL be read from `HEAD`, never from the worktree. A
 committed manifest whose worktree copy is missing SHALL still be read from
-`HEAD`. A manifest that exists only in the worktree SHALL be reported as blocked
-with a scoped repair to commit it, never as a pass. Every indexed member SHALL
-declare a non-empty string `path` and a non-empty string `sha256`; a missing key,
-empty string, `null`, or non-string value SHALL be classified as malformed and
-SHALL never pass. A malformed or unreadable manifest SHALL be a check result,
-never a crash and never a silent pass.
+`HEAD`. A manifest that exists only in the worktree SHALL be reported as
+blocked with a scoped repair to commit it, never as a pass.
 
 #### Scenario: An unreadable manifest fails without crashing
 - **WHEN** a committed manifest exists but cannot be read or parsed
@@ -353,25 +217,12 @@ never a crash and never a silent pass.
 ### Requirement: Handoff repair is scoped and re-audited at release
 
 When the release audit returns blockers, the orchestrator SHALL split them by
-`repair.owner` and dispatch `opsx-repo-hygiene` only with the repository repairs
-whose owner is `opsx-repo-hygiene`. A plan-reachable `resolve-slug-collision`
-blocker SHALL be resolved at plan level by the orchestrator, which SHALL NOT start
-or author the colliding change and SHALL make no repository mutation. An
-out-of-plan occupant SHALL be an `operator-decision` stop.
-
-The hygiene writer SHALL repair in phases:
-
-1. **safe baseline** — commit the accepted implementation files, the plan, and
-   the `.opsx-run/` ignore entry;
-2. **evidence** — add or supersede evidence, update manifests and checksums, and
-   record what remains unqualified.
-
-A repairable evidence blocker SHALL NOT prevent the safe-baseline commit. The
-writer SHALL stage explicit pathspecs, refuse to invent scope, preserve
-historical originals byte-for-byte, never change product behavior, and amend only
-a commit it created in the current round while that commit is still `HEAD`.
-
-A fresh audit SHALL follow the repair.
+`repair.owner` and dispatch `opsx-repo-hygiene` only with the repository
+repairs whose owner is `opsx-repo-hygiene`. A plan-reachable
+`resolve-slug-collision` blocker SHALL be resolved at plan level by the
+orchestrator, which SHALL NOT start or author the colliding change and SHALL
+make no repository mutation. An out-of-plan occupant SHALL be an
+`operator-decision` stop.
 
 #### Scenario: Baseline commits while evidence remains blocked
 - **WHEN** the blocker list contains accepted source files plus an unresolved
@@ -392,17 +243,9 @@ A fresh audit SHALL follow the repair.
 ### Requirement: Archive-only completion blocks the next change
 
 An archive commit whose implementation-path set is zero, while accepted source
-remains outside `HEAD`, SHALL not be handoff-ready. The orchestrator SHALL treat
-the run as archived but not delivered and SHALL stop before the next change.
-
-An operator waiver to archive without committing source SHALL be recorded
-verbatim. It SHALL NOT be converted into a claim that the implementation is
-delivered or that the next change may start. The next change starts only after
-the operator grants new authority to commit and a fresh handoff verification
-passes.
-
-Post-archive work SHALL not silently rewrite accepted or prior source; a
-correction is a new commit.
+remains outside `HEAD`, SHALL not be handoff-ready: the orchestrator SHALL
+treat the run as archived but not delivered and SHALL stop before the next
+change.
 
 #### Scenario: Operator restricts the archive to archive/spec paths
 - **WHEN** the operator authorizes an archive-only commit and implementation
@@ -418,25 +261,11 @@ correction is a new commit.
 
 ### Requirement: Orchestrator-owned changes continue autonomously
 
-The plan-level orchestrator SHALL drive every change that is not in the resolved
-human-gate set end-to-end without asking the operator for internal repository,
-evidence, commit, or intake decisions.
-
-For an orchestrator-owned change, the orchestrator SHALL decide and record at
-least:
-
-- authoring or amending the change’s artifacts;
-- implementation and each scoped fix;
-- evidence retention and repair disposition;
-- commit boundaries, including local amendments of its own commits;
-- whether the next change’s authoring may start.
-
-The orchestrator SHALL NOT ask a question whose answer is already determined by
-the plan, the change artifacts, the audit, or the acceptance tier.
-
-The orchestrator SHALL stop only for a human gate, an unmet dependency, a
-plan/artifact contradiction, a safety or credential exposure, a handoff blocker
-with no scoped repair, or another human-only decision.
+The plan-level orchestrator SHALL drive every change that is not in the
+resolved human-gate set end-to-end without asking the operator for internal
+repository, evidence, commit, or intake decisions. It SHALL NOT ask a question
+whose answer is already determined by the plan, the change artifacts, the
+audit, or the acceptance tier.
 
 #### Scenario: Internal repair does not become a question
 - **WHEN** a handoff check finds uncommitted source and an ignored-run-state gap
@@ -451,14 +280,10 @@ with no scoped repair, or another human-only decision.
 ### Requirement: Commits and amendments are local to the run
 
 The orchestrator SHALL exercise commit authority through its archiver and
-hygiene workers. It SHALL ensure local commits contain the accepted archive scope
-and handoff repairs.
-
-The orchestrator and its workers SHALL NOT push, create a remote branch, open a
-pull request, merge a pull request, or require a remote upstream. They SHALL NOT
-rewrite commits they do not own, and SHALL NOT amend a commit that has
-descendants. Amending is limited to a commit created by the same worker in the
-current round while that commit is still `HEAD`.
+hygiene workers, and SHALL ensure local commits contain the accepted archive
+scope and the handoff repairs. The orchestrator and its workers SHALL NOT
+push, create a remote branch, open a pull request, merge a pull request, or
+require a remote upstream.
 
 #### Scenario: Local commit needs no upstream
 - **WHEN** the archive commit and handoff repair are complete on a local branch
@@ -815,3 +640,408 @@ recorded as plan drift.
 #### Scenario: Plan silence does not relax the controller rule
 - **WHEN** a plan says nothing about the safety floor
 - **THEN** the controller floor applies unchanged
+
+### Requirement: The model-level orchestrator is the contract’s only execution authority
+
+The model-level orchestrator SHALL be the only execution authority this
+contract names. This contract SHALL NOT refer to a deterministic runtime or a
+separate conductor as an alternative route: `opsx-plan`, `opsx-run`,
+`opsx-watch-plan`, and `/opsx-ship` are deleted, and no requirement SHALL ask
+for one of them in place of the orchestrator.
+
+#### Scenario: A deleted executable is not execution authority
+- **WHEN** a contract or requirement text names a deleted deterministic or conductor
+  executable as the route for one change
+- **THEN** the contract treats that route as deleted and names the model-level
+  `opsx-orchestrator` as the only authority
+
+### Requirement: The effective acceptance tier resolves node, invocation, plan, then `poc`
+
+The effective acceptance tier SHALL resolve as the selected node’s
+`**Acceptance:**` override, then the explicit invocation value, then the plan
+frontmatter’s `acceptance` value, then the default `poc`. A plan acceptance
+defaulting to `poc` SHALL NOT remove a mandatory gate, and no node override,
+invocation value, plan, tier, split, or operator convenience SHALL lower a
+mandatory or human gate.
+
+#### Scenario: Resolution falls through to the plan value
+- **WHEN** a node declares no `**Acceptance:**`, the invocation supplies no tier, and the
+  plan frontmatter records `acceptance: phase`
+- **THEN** `phase` governs that node and the mandatory gates at that tier still apply
+
+### Requirement: The implementation set is explicit and proved per path
+
+The clean-`HEAD` record SHALL carry the explicit, non-empty
+`implementation_paths` set the archive carried, and for each accepted
+implementation path the accepted tree entry — path, mode, type, and blob
+identity, or intentional deletion — compared with the same path at final
+`HEAD`.
+
+#### Scenario: The record proves each accepted path against final HEAD
+- **WHEN** the archiver returns the record for a change with accepted implementation
+  paths
+- **THEN** each accepted path carries its accepted tree entry — path, mode, type, and
+  blob identity, or an intentional deletion — compared with the same path at
+  final `HEAD`
+
+### Requirement: The implementation-path proof fails closed on a source defect
+
+The implementation-path proof SHALL fail closed on an omitted or empty set
+while accepted source differs from the archive parent, on a path missing at
+final `HEAD`, uncommitted, or differing in mode, type, or blob, on an
+unrecorded intentional deletion, and on an archive naming only artifact paths
+— the change directory and synced `openspec/specs/` files — without an
+explicit source record, unless the change is genuinely artifacts-only and
+expressly scoped as such.
+
+#### Scenario: An artifact-paths-only archive without a source record blocks
+- **WHEN** the archive names only the change directory and synced `openspec/specs/` files
+  while accepted source differs from the archive parent
+- **THEN** the record fails closed unless the change is genuinely artifacts-only and
+  expressly scoped
+
+### Requirement: The archiver dispatch passes an explicit `PLAN_PATH` and `ACCEPTED_PLAN`
+
+The plan-level archiver dispatch SHALL pass an explicit `PLAN_PATH` naming the
+accepted plan, or exactly `PLAN_PATH: none` for a genuinely standalone run,
+together with `ACCEPTED_PLAN` carrying the accepted plan tree entry or `none`.
+Omitting `PLAN_PATH` SHALL block, and an absent field SHALL NOT be treated as
+standalone. The release auditor SHALL receive the same explicit `PLAN_PATH`
+and `ACCEPTED_PLAN` inputs.
+
+#### Scenario: The auditor receives the same plan inputs as the archiver
+- **WHEN** the orchestrator dispatches the release auditor for a named plan
+- **THEN** the dispatch carries the same explicit `PLAN_PATH` and `ACCEPTED_PLAN` the
+  archiver received
+
+### Requirement: The plan proof records and compares the accepted plan entry at `HEAD`
+
+The clean-`HEAD` record SHALL carry the plan proof: the explicit `PLAN_PATH`
+received, and, when a plan is named, its accepted tree entry — path, mode,
+type, and blob identity — compared by the archiver and by the auditor with
+`git ls-tree HEAD -- <PLAN_PATH>`; a different blob is a content change, not a
+pass. A named plan absent at final `HEAD`, differing from `ACCEPTED_PLAN` or
+from the accepted entry, or carrying no accepted entry SHALL block.
+
+#### Scenario: A named plan with no accepted entry blocks
+- **WHEN** a plan is named and the accepted plan entry is missing from the proof
+- **THEN** the handoff is not ready and the missing entry is the reported blocker
+
+### Requirement: The orchestrator verifies the returned proof, not a claim
+
+The orchestrator SHALL verify the exact revision and the per-path content from
+the archiver’s returned proof, not from a claim, a path’s mere existence, or
+ancestry. The accepted per-path proof SHALL be the reviewer’s, derived from
+the actual reviewed artifacts, and it SHALL be bound to an immutable reviewed
+revision, tree, or diff identity.
+
+#### Scenario: A claim or a path’s existence is not proof
+- **WHEN** each accepted path exists at final `HEAD` but the archiver returns no per-path
+  proof
+- **THEN** the orchestrator does not verify the handoff and records the missing proof
+
+### Requirement: Ancestor-committed source is accepted without a re-commit
+
+Already-committed accepted source in an ancestor commit SHALL be allowed
+without an amend or a re-commit: the requirement is that final `HEAD` contains
+the reviewed tree entries and lineage, not that one particular commit object
+holds the bytes, and the accepted paths SHALL still be listed and proved.
+
+#### Scenario: Ancestor-committed source is still listed and proved
+- **WHEN** the accepted source was committed in an ancestor commit and the archive
+  carried no source of its own
+- **THEN** the record still lists and proves each accepted path without an amend or
+  re-commit
+
+### Requirement: A frozen uncommitted candidate is accepted through its snapshot identity
+
+A frozen uncommitted candidate SHALL be accepted through a reproducible
+per-path snapshot identity — recorded blob ids plus a diff identity at `BASE`,
+or a tree object — without requiring a pre-commit, and any different revision
+or content SHALL be rejected.
+
+#### Scenario: A snapshot identity that does not reproduce is rejected
+- **WHEN** a frozen candidate carries recorded blob ids but no diff identity at `BASE`
+  and no tree object
+- **THEN** the record does not accept it, because the per-path snapshot identity does not
+  reproduce
+
+### Requirement: The record is measured at one verified final `HEAD`
+
+The clean-`HEAD` record SHALL carry the final `HEAD` and the immutable
+accepted revision, tree, or `BASE_REV + DIFF_ID` identity, the tracked
+worktree status measured at that same verified final `HEAD`, and the archive
+commit and its identity. It SHALL fail closed when the tracked worktree is not
+clean at that `HEAD` apart from explicitly allowed paths, and when a commit
+accepted revision is not in the final `HEAD` lineage.
+
+#### Scenario: The record’s proof and worktree status name one HEAD
+- **WHEN** the record reports the accepted identity and the tracked worktree status
+- **THEN** both are measured at the same verified final `HEAD`, and a status measured
+  elsewhere is not proof
+
+### Requirement: The release auditor reads the accepted source and evidence at `HEAD`
+
+The auditor SHALL independently read the accepted source, the plan when one is
+named, the archive lineage, and the qualification evidence at `HEAD`. The
+dispatch SHALL pass the same explicit `PLAN_PATH` and `ACCEPTED_PLAN` as the
+archiver; an omitted `PLAN_PATH` SHALL block, and an explicit `PLAN_PATH:
+none` SHALL be the only standalone form.
+
+#### Scenario: The auditor reads the accepted source and evidence itself
+- **WHEN** the release audit runs
+- **THEN** the auditor reads the accepted source, the named plan, the archive lineage,
+  and the qualification evidence at `HEAD` rather than a summary
+
+### Requirement: The release audit reports exactly nine named checks
+
+The auditor SHALL verify exactly nine checks: `tracked-tree-clean`;
+`source-manifest-at-head`; `plan-at-head`, not applicable when no plan is
+named; `archive-commit-implementation-paths`; `run-state-ignored`;
+`evidence-at-head`; `next-change-readiness`; `local-only-delivery`; and
+`fresh-checkout-checks`.
+
+#### Scenario: Each check carries its own evidence at HEAD
+- **WHEN** an audit completes
+- **THEN** each of the nine named checks reports its own evidence bound to the verified
+  `HEAD`
+
+### Requirement: The audit report has exactly four keys and no shadow verdict
+
+The auditor SHALL return exactly four top-level keys: `status`, `checks`,
+`blockers`, and `next_action`. `status` SHALL be derived from the checks and
+bound to the verified `HEAD` in each check’s own evidence; there SHALL be no
+separate verdict field and no shadow verdict.
+
+#### Scenario: The report’s status is derived from the checks
+- **WHEN** every check passes
+- **THEN** `status` is ready because the checks support it, and no separate verdict field
+  restates it
+
+### Requirement: The release proof is per path and by content
+
+The release proof SHALL be per path and by content: each accepted source path
+and the named plan SHALL be compared to `HEAD` by tree entry — mode, type, and
+blob object id, or a recorded intentional deletion — and the tracked worktree
+status SHALL be measured at that same verified `HEAD`. A path that exists at
+`HEAD` with a different blob is a content change, not a pass, and ancestry
+alone never proves content.
+
+#### Scenario: A different blob is a content change, not a pass
+- **WHEN** an accepted path exists at `HEAD` with a different blob object id
+- **THEN** the release proof reports a content change rather than a pass
+
+### Requirement: Qualification evidence is bound through the committed manifest
+
+Required release-qualification artifacts SHALL be bound through the committed
+evidence manifest so the `evidence-at-head` check proves them at `HEAD`; a
+qualification claim with no manifest entry that resolves at `HEAD` is
+unqualified, never passed.
+
+#### Scenario: A qualification claim with no manifest entry is unqualified
+- **WHEN** a required release-qualification artifact has no committed manifest entry that
+  resolves at `HEAD`
+- **THEN** the claim is recorded as unqualified and never as passed
+
+### Requirement: A post-archive content mismatch is a freeze violation, not a repair
+
+A content mismatch SHALL NOT be routed to a repair writer as a commit. It is a
+post-archive freeze violation reported with the accepted and observed object
+ids, not a handoff repair, and only a new reviewed change may address it.
+
+#### Scenario: A freeze violation is not repaired by a repair commit
+- **WHEN** the release audit finds a post-archive content mismatch
+- **THEN** the orchestrator reports the accepted and observed object ids and routes no
+  repair commit, and only a new reviewed change may address it
+
+### Requirement: The `source-manifest-at-head` check proves each accepted path at `HEAD`
+
+The handoff SHALL verify that every accepted implementation path is present at
+`HEAD` with the accepted per-path tree entry — mode, type, and blob object id,
+or a recorded intentional deletion — and, when the accepted identity is a
+commit, that the accepted revision is in `HEAD`’s lineage; path existence or
+ancestry alone is never proof.
+
+#### Scenario: An uncommitted accepted path fails the source check
+- **WHEN** an accepted implementation path exists only in the worktree at final `HEAD`
+- **THEN** the `source-manifest-at-head` check fails
+
+### Requirement: The `plan-at-head` check proves the named plan at `HEAD`
+
+The handoff SHALL verify that the plan the next change will read is present at
+`HEAD` with the accepted plan tree entry when a plan is named, and a named
+plan absent from final `HEAD` or carrying a different mode, type, or blob
+SHALL block; a standalone run has no plan-at-`HEAD` requirement and SHALL
+never fall back to a different plan.
+
+#### Scenario: A standalone run does not adopt another plan
+- **WHEN** no plan is named and a plan exists at `HEAD`
+- **THEN** no plan is substituted, `plan-at-head` does not apply, and the handoff does
+  not read that plan
+
+### Requirement: The `archive-commit-implementation-paths` check proves the source record
+
+The handoff SHALL verify that the archive lineage contains the explicit
+accepted implementation paths, or that a genuine artifacts-only change is
+expressly scoped with no source.
+
+#### Scenario: The archive scope check reads the archive commit
+- **WHEN** the archive commit carries the explicit accepted implementation paths
+- **THEN** the `archive-commit-implementation-paths` check reads those paths from the
+  commit and passes
+
+### Requirement: The `run-state-ignored` check keeps run state out of `HEAD`
+
+The handoff SHALL verify that run-local state such as `.opsx-run/` is ignored
+or outside the repository.
+
+#### Scenario: Run state stays outside the handoff
+- **WHEN** `.opsx-run/` exists in the working tree but is ignored or outside the
+  repository
+- **THEN** the `run-state-ignored` check passes and run state is not a handoff blocker
+
+### Requirement: The `evidence-at-head` check resolves committed evidence at `HEAD`
+
+The handoff SHALL verify that committed evidence manifests resolve at `HEAD`
+and that dead paths are reported as unqualified evidence.
+
+#### Scenario: Committed evidence resolves at HEAD
+- **WHEN** every committed evidence manifest entry resolves at final `HEAD`
+- **THEN** the `evidence-at-head` check passes
+
+### Requirement: The `next-change-readiness` check admits an unauthored or active next change
+
+The handoff SHALL verify that the next change’s planned slug is free, already
+holds that same planned change as the active in-progress change, or carries
+only an archived directory, that every dependency of the next change is
+archived or recorded as an accepted deferral, and that the next change’s own
+artifacts are not required at `HEAD`.
+
+#### Scenario: An archived directory at the next slug is free
+- **WHEN** the next change’s planned slug carries only an archived directory
+- **THEN** the `next-change-readiness` check passes
+
+### Requirement: The `local-only-delivery` check requires no remote
+
+The handoff SHALL verify that delivery is local — the work committed on the
+local branch and contained in `HEAD`, with an existing upstream informational
+only — and the audit SHALL NOT require a remote branch, a configured upstream,
+a push, or a pull request.
+
+#### Scenario: A configured upstream stays informational
+- **WHEN** the local branch has a configured upstream and the work is contained in `HEAD`
+- **THEN** the `local-only-delivery` check passes and no push or pull request is required
+
+### Requirement: The `fresh-checkout-checks` check runs on a fresh checkout
+
+The handoff SHALL verify that a fresh checkout can run the change’s focused
+checks and `openspec validate --all --strict`, or that the audit records
+exactly why that check is unqualified.
+
+#### Scenario: A fresh checkout runs the focused checks
+- **WHEN** a fresh checkout is created from final `HEAD`
+- **THEN** the change’s focused checks and `openspec validate --all --strict` run there,
+  or the audit records exactly why the check is unqualified
+
+### Requirement: Every manifest member declares a non-empty path and digest
+
+Every indexed member of an evidence manifest SHALL declare a non-empty string
+`path` and a non-empty string `sha256`; a missing key, empty string, `null`,
+or non-string value SHALL be classified as malformed and SHALL never pass. A
+malformed or unreadable manifest SHALL be a check result, never a crash and
+never a silent pass.
+
+#### Scenario: A malformed member entry never passes
+- **WHEN** a committed manifest indexes a member whose `sha256` is missing, empty,
+  `null`, or not a string
+- **THEN** the evidence check classifies the manifest malformed and it never passes
+
+### Requirement: The hygiene writer repairs in phases
+
+The hygiene writer SHALL repair in phases: a safe baseline that commits the
+accepted implementation files, the plan, and the `.opsx-run/` ignore entry;
+then evidence that adds or supersedes evidence, updates manifests and
+checksums, and records what remains unqualified.
+
+#### Scenario: The safe baseline carries the plan and the ignore entry
+- **WHEN** the hygiene writer commits the safe baseline
+- **THEN** the commit contains the accepted implementation files, the plan, and the
+  `.opsx-run/` ignore entry
+
+### Requirement: The hygiene writer’s repair conduct is bounded
+
+A repairable evidence blocker SHALL NOT prevent the safe-baseline commit. The
+writer SHALL stage explicit pathspecs, refuse to invent scope, preserve
+historical originals byte-for-byte, never change product behavior, and amend
+only a commit it created in the current round while that commit is still
+`HEAD`.
+
+#### Scenario: The writer preserves historical originals
+- **WHEN** the hygiene writer repairs evidence
+- **THEN** it preserves historical originals byte-for-byte and changes no product
+  behavior
+
+### Requirement: A fresh audit follows every hygiene repair
+
+A fresh audit SHALL follow every hygiene repair of release blockers.
+
+#### Scenario: A repair is re-audited
+- **WHEN** the hygiene writer repairs release blockers
+- **THEN** a fresh audit follows the repair
+
+### Requirement: An operator waiver is recorded verbatim and converts nothing
+
+An operator waiver to archive without committing source SHALL be recorded
+verbatim, and it SHALL NOT be converted into a claim that the implementation
+is delivered or that the next change may start. The next change starts only
+after the operator grants new authority to commit and a fresh handoff
+verification passes.
+
+#### Scenario: A waiver does not start the next change
+- **WHEN** the operator waives committing source and the archive proceeds
+- **THEN** the next change starts only after new commit authority and a passing handoff
+  verification
+
+### Requirement: Post-archive work never silently rewrites accepted source
+
+Post-archive work SHALL not silently rewrite accepted or prior source, and a
+correction is a new commit.
+
+#### Scenario: A post-archive correction is a new commit
+- **WHEN** post-archive work must correct accepted or prior source
+- **THEN** the correction lands as a new commit and no accepted source is silently
+  rewritten
+
+### Requirement: An orchestrator-owned change’s decisions are the orchestrator’s to record
+
+For an orchestrator-owned change the orchestrator SHALL decide and record at
+least its authoring or amendment of the change’s artifacts, its implementation
+and each scoped fix, its evidence retention and repair disposition, its commit
+boundaries including local amendments of its own commits, and whether the next
+change’s authoring may start.
+
+#### Scenario: The orchestrator records its own decisions
+- **WHEN** the orchestrator drives an orchestrator-owned change
+- **THEN** it decides and records commit boundaries, evidence disposition, and
+  next-change authoring without an operator question
+
+### Requirement: The orchestrator stops only for a human-only decision
+
+The orchestrator SHALL stop only for a human gate, an unmet dependency, a
+plan/artifact contradiction, a safety or credential exposure, a handoff
+blocker with no scoped repair, or another human-only decision.
+
+#### Scenario: An unmet dependency stops the orchestrator
+- **WHEN** a dependency of the current change is unmet
+- **THEN** the orchestrator stops and reports it rather than asking an internal question
+
+### Requirement: Amending is limited to the worker’s own current-round commit
+
+The orchestrator and its workers SHALL NOT rewrite commits they do not own,
+and SHALL NOT amend a commit that has descendants; amending is limited to a
+commit created by the same worker in the current round while that commit is
+still `HEAD`.
+
+#### Scenario: A commit with descendants is never amended
+- **WHEN** a correction belongs to a commit that has descendants
+- **THEN** the worker creates a new local commit instead of amending it
