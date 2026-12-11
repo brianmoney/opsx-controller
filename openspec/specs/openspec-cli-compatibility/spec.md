@@ -114,7 +114,7 @@ for the repository's main specs:
 The main specs SHALL NOT regress that green baseline, and no spec delta SHALL
 alter another capability's requirement text. The rewrites that made the main
 specs green are owned by the archived series planned in
-`openspec/plans/requirement-length-plan.md`.
+`openspec/plans/archived/requirement-length-plan.md`.
 
 #### Scenario: Release gate on the upgraded CLI
 

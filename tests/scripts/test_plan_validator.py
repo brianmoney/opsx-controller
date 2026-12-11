@@ -33,7 +33,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _MODULE_PATH = _ROOT / "scripts" / "plan_validator.py"
 _SHIM_PATH = _ROOT / "scripts" / "opsx-validate"
 _REFERENCE = _ROOT / "core" / "plan-authoring.md"
-_OVERHAUL_PLAN = _ROOT / "openspec" / "plans" / "agent-first-architecture-overhaul-plan.md"
+_OVERHAUL_PLAN = _ROOT / "openspec" / "plans" / "archived" / "agent-first-architecture-overhaul-plan.md"
 
 _DIAGNOSTIC_LINE_RE = re.compile(r"^.+:\d+: [A-Z_]+: .+$")
 _CODE_RE = re.compile(r"^.+:\d+: ([A-Z_]+): ")

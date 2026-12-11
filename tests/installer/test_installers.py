@@ -255,7 +255,7 @@ class InstallerAttributionTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         proc = self.run_installer(_OPENCODE_INSTALLER, "--verify")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        plan = _REPO / "openspec/plans/agent-first-architecture-overhaul-plan.md"
+        plan = _REPO / "openspec/plans/archived/agent-first-architecture-overhaul-plan.md"
         outside = subprocess.run([str(self.home / ".local/bin/opsx-validate"), str(plan)],
                                  cwd="/tmp", env={**os.environ, "HOME": str(self.home)},
                                  capture_output=True, text=True)

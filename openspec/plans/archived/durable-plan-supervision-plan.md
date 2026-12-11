@@ -5,10 +5,16 @@ status: completed
 updated: 2026-09-19
 ---
 
+> **COMPLETED — do not resume.** Every change in this plan was implemented and
+> archived in 2026-09. The supervised-service runtime it built — `lib/supervisor`,
+> the supervision modules, the service unit, and the four supervised agents — was
+> subsequently retired by `retire-legacy-execution-and-supervision-runtime`
+> (archived 2026-12-09). Kept as a historical record.
+
 # Durable Plan Supervision
 
-*Operations note: the supervision stack is dormant as of 2026-09-19; unattended
-operation is handled by `opsx-plan autopilot`.*
+*Operations note: both the supervision stack and `opsx-plan autopilot` are
+retired; plan-level execution is native `opsx-orchestrator` only.*
 
 ## Purpose
 

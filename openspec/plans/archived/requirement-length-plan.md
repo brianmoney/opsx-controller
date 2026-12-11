@@ -1,10 +1,15 @@
 ---
 title: Requirement-Length Corpus Repair
 doc_type: implementation-plan
-status: proposed
+status: completed
 acceptance: phase
-updated: 2026-12-10
+updated: 2026-12-11
 ---
+
+> **COMPLETED — do not resume.** All twelve `condense-*` changes were
+> implemented and archived 2026-12-10/11; `openspec validate --all --strict`
+> passes with 29 passed, 0 failed under openspec 2.3.0. This closes finding F1
+> from the agent-first overhaul acceptance record.
 
 # Requirement-Length Corpus Repair
 

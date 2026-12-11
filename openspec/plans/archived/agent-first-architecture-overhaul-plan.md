@@ -1,12 +1,23 @@
 ---
 title: Agent-First Architecture Overhaul
 doc_type: implementation-plan
-status: proposed
+status: completed
 acceptance: phase
-updated: 2026-12-06
+updated: 2026-12-11
 human_gates:
   - retire-legacy-execution-and-supervision-runtime
 ---
+
+> **COMPLETED — do not resume.** All eight changes were implemented and
+> archived 2026-12-06 through 2026-12-10, and the `human_gates` stop was cleared
+> by an explicit operator override (`HUMAN_GATES: none`) recorded in the run
+> checkpoint. Acceptance is recorded in
+> `openspec/changes/archive/2026-12-10-reconcile-agent-first-documentation-and-verify-execution/acceptance.md`;
+> `openspec validate --all --strict` and the local install verify green.
+> Open carry-forward: acceptance procedure P4 (split materialization with no
+> deterministic tooling on `PATH`) was never executed — run and record its block
+> when split materialization is next exercised, via `opsx-split-materializer`
+> under the installed `opsx-validate`.
 
 # Agent-First Architecture Overhaul
 

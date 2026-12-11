@@ -334,7 +334,7 @@ verify_shared_validator() {
     echo "Verify: validator module differs from source $module" >&2; failed=1
   fi
   if [[ $failed -eq 0 ]]; then
-    if ! (cd /tmp && "$entry" "$OPSX_CONTROLLER_ROOT/openspec/plans/agent-first-architecture-overhaul-plan.md"); then
+    if ! (cd /tmp && "$entry" "$OPSX_CONTROLLER_ROOT/openspec/plans/archived/agent-first-architecture-overhaul-plan.md"); then
       echo "Verify: validator smoke run failed: $entry" >&2; failed=1
     fi
   fi
