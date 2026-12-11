@@ -14,8 +14,8 @@ an operator prompt at every step.
 
 The maintainer has repeatedly run a single orchestrator session for **more than
 48 hours**. A documented [admin-panel delivery](docs/handoffs/2026-11-25-admin-panel-plan-delivered.md)
-also records ten archived changes across four phases, with local Git handoff
-evidence. These are usage examples, not a guaranteed runtime or unattended
+also records completion of a four-phase plan, including ten archived runnable
+changes in phases 2–4, with local Git handoff evidence. These are usage examples, not a guaranteed runtime or unattended
 completion benchmark.
 
 ## Quick start
@@ -135,10 +135,13 @@ flowchart TB
     NEXT -->|Human gate| STOP["Stop and report resume instruction"]
     NEXT -->|Authorized| RESOLVE["Read-only scout<br/>Resolve artifacts and baseline"]
 
-    RESOLVE --> WRITE["opsx-change-writer<br/>Author or amend missing/stale artifacts"]
+    RESOLVE -->|Missing or stale| WRITE["opsx-change-writer<br/>Author or amend missing/stale artifacts"]
     WRITE --> VALID["OpenSpec strict change validation"]
-    RESOLVE -->|Already authored and current| IMPL
-    VALID --> IMPL["opsx-implementer<br/>Implement tasks and gather evidence"]
+    RESOLVE -->|Already authored and current| SIZING
+    VALID --> SIZING{"Authorized split selected?"}
+    SIZING -->|Yes| SPLIT["opsx-split-materializer<br/>Commit authorized replacement"]
+    SPLIT --> NEXT
+    SIZING -->|No| IMPL["opsx-implementer<br/>Implement tasks and gather evidence"]
     IMPL --> REVIEW["opsx-review<br/>Fresh independent read-only review"]
     REVIEW --> DECIDE{"Orchestrator evaluates review"}
     DECIDE -->|Scoped blockers / narrowing| IMPL
@@ -167,9 +170,9 @@ flowchart TB
     classDef stop fill:#FCE7E7,stroke:#B45353,color:#751E1E
     classDef done fill:#DCFCE7,stroke:#39834E,color:#14532D
     class ORCH control
-    class RESOLVE,WRITE,IMPL,REVIEW,ARCH,AUDIT,HYGIENE worker
+    class RESOLVE,WRITE,IMPL,REVIEW,ARCH,AUDIT,HYGIENE,SPLIT worker
     class UP,REF reference
-    class NEXT,DECIDE,TIER decision
+    class NEXT,DECIDE,TIER,SIZING decision
     class STOP stop
     class DONE,RECORD done
 ```
@@ -197,7 +200,7 @@ Release qualification occurs before archive; the release-only audit occurs
 afterward. At `poc` and `phase`, the archiver's verified handoff is sufficient;
 there is no additional integration-auditor dispatch.
 
-The optional `opsx-split-materializer` is outside the ordinary loop. When
+The optional `opsx-split-materializer` branch is outside the ordinary loop. When
 exact authority permits a genuinely orthogonal change to be split, it freezes
 the donor, updates the tracked plan and dependency bindings, and commits the
 authorized replacement before the orchestrator conducts the resulting nodes.
