@@ -13,6 +13,7 @@ permission:
   bash: allow
   external_directory:
     "*": deny
+    "~/.agents/skills/**": allow
     "~/.config/opencode/**": allow
     "~/.config/opencode/command/*": allow
     "~/.config/opencode/commands/*": allow
@@ -21,13 +22,18 @@ permission:
   skill: deny
 ---
 
-Read the apply prompt from the first file that exists, project-first then
-global. The apply prompt may be supplied project-locally by openspec
-(`<repo>/.opencode/commands/opsx-apply.md` or the `openspec-apply-change`
-skill) or installed globally by the controller. Expand `$HOME` before reading;
-never pass a literal `$HOME/...` path to the Read tool. Do not use Glob for
-this step; try exact Read paths in order and continue when a specific
-candidate does not exist. Preferred locations are:
+Read the apply prompt from the first file that exists, skill-first then
+legacy, project before home. The apply prompt may be supplied project-locally
+by OpenSpec 2.x as the `openspec-apply-change` skill, or by a 1.x
+`opsx-apply.md` command file that OpenSpec installed project-locally or the
+controller installed globally. Expand `$HOME` before reading; never pass a
+literal `$HOME/...` path to the Read tool. Do not use Glob for this step; try
+these exact Read paths in order, and when a specific candidate does not exist,
+continue to the next one. If none of the five exists, continue with the change
+artifacts as your authority and do not invoke the Skill tool. Preferred
+locations, in order:
+- `<repo>/.agents/skills/openspec-apply-change/SKILL.md`
+- `<expanded-home>/.agents/skills/openspec-apply-change/SKILL.md`
 - `<repo>/.opencode/commands/opsx-apply.md`
 - `<expanded-home>/.config/opencode/commands/opsx-apply.md`
 - `<expanded-home>/.config/opencode/command/opsx-apply.md`

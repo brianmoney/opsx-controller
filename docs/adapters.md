@@ -13,6 +13,28 @@ apply, archive, and verify. See [plan authoring](../core/plan-authoring.md).
 | Codex CLI | **Authoring only**: plugin/skill bundle and support docs. | Does not dispatch plan execution. |
 | DSH | Authoring documentation only: global `~/.config/opsx-controller/dsh/{README.md,plan-authoring.md}`, project `.opsx-controller/dsh/`. | Unsupported; no executable and no validator. |
 
+## OpenSpec CLI baseline
+
+The supported baseline is **OpenSpec CLI 2.3.0 or newer**. OpenSpec 2.x installs
+workflow skills only — it deletes the 1.x `/opsx:*` command files — into one
+shared `.agents/skills/` folder, which this repository keeps project-scoped and
+ignores. Migrate a checkout in this order:
+
+1. **Upgrade every host first:** `npm install -g @fission-ai/openspec@2.3.0` on
+   each maintainer host, before running `openspec update` anywhere.
+2. **Preview:** `openspec update --dry-run --json`, then read the reported adds
+   and deletes.
+3. **Keep project scope:** run `openspec update` in a terminal and answer
+   "Keep in this project". `openspec/config.yaml` is the authority either way
+   and carries `skillsScope: project` under `schema: spec-driven`; the resulting
+   `.claude/skills/openspec-*` links point into `.agents/skills/`.
+
+The OpenCode `opsx-implementer` reads its apply guidance from
+`.agents/skills/openspec-apply-change/SKILL.md` first — project scope, then home
+scope — and falls back to the 1.x `opsx-apply.md` command paths for checkouts on
+hosts not yet migrated. Its `external_directory` map allows
+`~/.agents/skills/**` for the home-scope read.
+
 ## Native agent generation
 
 Eight native OpenCode roles are generated from canonical bodies in

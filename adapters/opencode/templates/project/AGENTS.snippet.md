@@ -9,9 +9,9 @@ or `~/.config/opencode/opsx-controller/plan-authoring.md` (global fallback).
 
 Upstream OpenSpec provides per-change commands:
 
-- `/opsx-propose` — propose requirements and spec deltas for one change
-- `/opsx-apply` — implement a single accepted change
-- `/opsx-archive` — archive a completed change
+- `/openspec-propose` — propose requirements and spec deltas for one change
+- `/openspec-apply-change` — implement a single accepted change
+- `/openspec-archive-change` — archive a completed change
 
 These operate on individual OpenSpec change artifacts.
 

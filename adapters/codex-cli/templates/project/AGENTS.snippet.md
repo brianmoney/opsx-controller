@@ -10,8 +10,8 @@ or `~/.codex/opsx-controller/plan-authoring.md` (global fallback).
 Upstream OpenSpec provides per-change commands:
 
 - `$openspec-propose` — propose requirements and spec deltas for one change
-- `$openspec-apply` — implement a single accepted change
-- `$openspec-archive` — archive a completed change
+- `$openspec-apply-change` — implement a single accepted change
+- `$openspec-archive-change` — archive a completed change
 
 These operate on individual OpenSpec change artifacts.
 
@@ -22,8 +22,8 @@ The controller provides plan-level orchestration:
 - `$opsx-plan` — author a phased implementation plan with the authoring skill;
   it is not an installed runtime CLI.
 - Plan-run is **unsupported** on Codex CLI. To work through a single change
-  manually, use upstream `$openspec-apply` followed by review and
-  `$openspec-archive`.
+  manually, use upstream `$openspec-apply-change` followed by review and
+  `$openspec-archive-change`.
 
 The adapter installs no execution agent. Per-change work uses the upstream
 OpenSpec skills; plan execution uses a supported native orchestration client.

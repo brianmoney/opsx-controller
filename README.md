@@ -151,6 +151,31 @@ the OpenCode adapter installs them.
 not part of the ordinary path. See [plan authoring](core/plan-authoring.md) for
 the split-authorization contract and the plan document structure.
 
+## OpenSpec CLI baseline
+
+The supported baseline is **OpenSpec CLI 2.3.0 or newer**. OpenSpec 2.x installs
+workflow skills only — it deletes the 1.x `/opsx:*` command files — and writes
+them into one shared `.agents/skills/` folder. This repository keeps those
+skills in project scope and does not track them.
+
+Migrate a checkout in this order:
+
+1. **Upgrade every host first.** Run
+   `npm install -g @fission-ai/openspec@2.3.0` on each maintainer host before
+   running `openspec update` in any checkout; a host still on 1.x does not know
+   the `skillsScope` key or the `.agents/skills/` layout.
+2. **Preview the update.** Run `openspec update --dry-run --json` and read the
+   reported adds and deletes.
+3. **Keep project scope.** Run `openspec update` in a terminal and answer
+   "Keep in this project". That records `skillsScope: project` in
+   `openspec/config.yaml` and links `.claude/skills/openspec-*` into
+   `.agents/skills/`.
+
+`openspec/config.yaml` is the authority for the scope answer: it must carry
+`skillsScope: project` under `schema: spec-driven`. 2.x's own skills are
+ignored through `/.agents/`, so a project-scope update leaves `git status`
+clean.
+
 ## Adapters
 
 | Adapter | Supported surfaces | Execution |
