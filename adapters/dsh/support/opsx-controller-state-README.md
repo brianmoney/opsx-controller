@@ -4,10 +4,10 @@ The dsh adapter installs authoring guidance only: this `README.md` and the
 shared `plan-authoring.md` reference. It does not install a worker shim, role
 files, or an execution runtime.
 
-Use the reference to author compilable implementation plans. It is available
+Use the reference to author implementation plans. It is available
 project-first at `.opsx-controller/dsh/plan-authoring.md` and globally at
 `~/.config/opsx-controller/dsh/plan-authoring.md`. Keep plan structure,
-dependencies, and compile semantics aligned with that client-neutral source of
+dependencies, and validation rules aligned with that client-neutral source of
 truth.
 
 Per-change proposal, implementation, and archive work is provided by upstream

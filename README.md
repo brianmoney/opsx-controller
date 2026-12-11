@@ -89,13 +89,16 @@ needs a compile step or a compiled manifest.
 **Named plan** — conduct a Markdown plan change by change:
 
 ```text
-PLAN: openspec/plans/<topic>-plan.md
+PLAN: docs/plans/<kebab-case-topic>-plan.md
 ACCEPTANCE: phase        # optional: poc | phase | release
 HUMAN_GATES: none        # optional; replaces the plan's human_gates this run
 MODE: new                # optional: new | resume
 BASE: <git-revision>     # optional; defaults to the current HEAD
 BUDGET: 6h               # optional wall-clock guard, never a dispatch cap
 ```
+
+The authoring surfaces default to `docs/plans/`; a path named in the request
+wins.
 
 **Standalone change** — drive one already-authored change:
 
@@ -180,7 +183,7 @@ clean.
 
 | Adapter | Supported surfaces | Execution |
 |---|---|---|
-| **OpenCode** | Eight native agents, the `/opsx-plan` authoring command, the `opsx-controller` skill, and the shared validator pair. | Executes through `opsx-orchestrator`. |
+| **OpenCode** | Eight native agents, the `/opsx-plan` authoring command, the `opsx-controller` skill, support docs, and the shared validator pair. | Executes through `opsx-orchestrator`. |
 | **Claude Code** | `opsx-plan-author`, the `opsx-plan` and `opsx-controller` skills, and support docs. | **Authoring only**; does not dispatch plan execution. |
 | **Codex CLI** | Plugin/skill bundle and support docs. | **Authoring only**; does not dispatch plan execution. |
 | **DSH** | Authoring documentation only. | Unsupported; no executable and no validator. |
@@ -205,6 +208,15 @@ The files are `~/.config/opsx-controller/models.toml` (user-global) and
 repository). The four required roles are `controller`, `implementer`,
 `reviewer`, and `archiver`.
 
+The eight agents bind to those four roles:
+
+| Role | Agents |
+|---|---|
+| `controller` | `opsx-orchestrator`, `opsx-integration-auditor`, `opsx-repo-hygiene` |
+| `implementer` | `opsx-implementer`, `opsx-change-writer`, `opsx-split-materializer` |
+| `reviewer` | `opsx-review` |
+| `archiver` | `opsx-archiver` |
+
 For the same role, a configuration-file value outranks its ambient environment
 variable. On a first run with no file, the installer seeds only the four base
 roles from the environment and succeeds only when all four are supplied; a
@@ -217,7 +229,13 @@ ladder is defined in `lib/models/resolver.py`. See
 ## History and run state
 
 `openspec/changes/archive/` is tracked durable history and must not be
-re-ignored. `.opsx-run/` and `.opsx-plan/` are ephemeral ignored state.
+re-ignored. `.opsx-run/` is ephemeral run state and must never be committed.
+`.opsx-plan/` is git-ignored repository-local state: it holds an optional
+`models.toml` plus any residual legacy state, and must never be committed.
+
+`openspec/plans/archived/` retains this repository's completed plan documents.
+The historical TOML manifests beside some of them come from the retired
+compiler; they are kept untouched and are not read by current tooling.
 
 A run's ledger lives under `.opsx-run/<UTC-timestamp>-<plan-or-change-slug>/`
 with `checkpoint.md` (current fields, replaced in full) and `events.jsonl`
@@ -239,13 +257,14 @@ covered by their own tests.
 
 | Path | Contents |
 |---|---|
-| `core/` | Canonical phase-agent bodies, `plan-authoring.md`, and `phase-protocol.md`. |
+| `core/` | Canonical phase-agent bodies, `plan-authoring.md`, `phase-protocol.md`, and a module overview. |
 | `adapters/` | Per-client installers, native agent templates, commands, and support docs. |
 | `skills/` | The tracked `opsx-controller` skill package. |
 | `plugins/` | The Claude Code plugin bundle for plan authoring. |
+| `docs/` | Adapter reference, interactive org chart, Claude Code parity note, historical handoffs, and images. |
 | `scripts/` | Native-agent generator, plan validator, model configuration, and `opsx-models`. |
-| `lib/` | Shared installer helpers and the model resolver. |
-| `openspec/` | This repository's own specs, plans, active changes, and tracked archive. |
+| `lib/` | Shared installer helpers, the model resolver, and the retained offline pricing/metrics utilities. |
+| `openspec/` | This repository's specs, archived plans, and tracked change archive. |
 | `tests/` | Python stdlib test suite. |
 
 ## Install, upgrade, and cleanup
@@ -256,7 +275,10 @@ bash install.sh --global --verify # inspect the installed inventory and report g
 ```
 
 `--project <path>` installs into a project instead, `--only <adapters>` selects a
-subset, and `--dry-run` previews without writing. See
+subset, and `--dry-run` previews without writing. OpenCode, Claude Code, and
+Codex CLI project installs write `bin/`, `lib/`, and a `.gitignore` under
+`<path>/.opsx-controller/`; DSH adds its docs there. Commit that `.gitignore`
+(and any DSH docs you want tracked); `bin/` and `lib/` are ignored. See
 [installer inventory, verification, and manual upgrade cleanup](docs/adapters.md#install).
 
 ## Tests
@@ -266,6 +288,10 @@ python3 -m unittest discover -t . -s tests   # Python suite
 python3 scripts/generate-phase-agents.py --check   # native-agent drift
 openspec validate --all --strict                   # OpenSpec corpus
 ```
+
+CI runs the Python suite on every push and pull request
+(`.github/workflows/test.yml`); the generator check and `openspec validate` are
+local pre-handoff gates.
 
 ## License
 
