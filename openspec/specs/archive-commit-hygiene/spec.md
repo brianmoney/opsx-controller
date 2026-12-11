@@ -6,19 +6,12 @@ Define the commit hygiene requirements for archive operations when moving OpenSp
 
 ### Requirement: The change directory is inside the explicit archive commit scope
 
-Each archiver SHALL include paths under `openspec/changes/<change>/` and the dated
-archive directory `openspec/changes/archive/YYYY-MM-DD-<change>/` in the explicit
-archive commit scope it names before mutating files, alongside the existing
-members of that scope:
-
-- changed files under `openspec/specs/` created or updated by delta sync
-- implementation files from controller-owned archive-scope evidence that live
-  outside the change directory
-
-Widening the scope SHALL NOT relax the narrowness guarantee for any other path.
-Files that are neither under the change directory, the dated archive directory,
-synced `openspec/specs/` paths, nor the trusted implementation set remain out of
-scope, and untracked files outside the archive set SHALL remain unstaged.
+Each archiver SHALL name the explicit archive commit scope before mutating
+files, including `openspec/changes/<change>/` and
+`openspec/changes/archive/YYYY-MM-DD-<change>/` alongside the existing
+members: `openspec/specs/` files created or updated by delta sync, and
+implementation files from controller-owned archive-scope evidence that live
+outside the change directory.
 
 #### Scenario: Change-directory paths are in scope
 
@@ -32,16 +25,10 @@ scope, and untracked files outside the archive set SHALL remain unstaged.
 
 ### Requirement: The pre-commit staged-set inspection requires the deletion
 
-The pre-commit inspection of `git diff --cached` SHALL verify the staged set in
-both directions: no staged path may fall outside the explicit archive set, and,
-when the change directory was tracked before the move, the change-directory
-deletions MUST be present.
-
-If the change directory was tracked, was moved, and its deletions are not
-staged, the archiver SHALL fail closed and return blocked JSON rather than
-creating the commit or reporting `status=archived`. When the change directory
-was untracked before the move, absent deletions are expected and SHALL NOT
-block the archive.
+The pre-commit inspection of `git diff --cached` SHALL verify the staged set
+both ways: no staged path outside the explicit archive set, and the
+change-directory deletions MUST be present for the change directory tracked
+before the move.
 
 #### Scenario: Missing deletion blocks the archive
 
@@ -55,25 +42,13 @@ block the archive.
 
 ### Requirement: Archiver definitions stay consistent across adapters
 
-Every installed `opsx-archiver` worker definition SHALL carry the same
-change-directory staging rule, so no supported surface can archive successfully
-while another leaves a dirty tree. After this change the OpenCode native agent is
-the only installed execution archiver, so the definitions covered are:
-
-- `adapters/opencode/agents/opsx-archiver.md`
-- its template `adapters/opencode/agent-templates/opsx-archiver.md.tmpl`
-- the canonical body `core/phase-agents/archiver.md` it is rendered from
-
-The Claude Code, Codex CLI, plugin, and dsh archiver definitions are retired with
-the controller-round distribution: this change deletes
-`adapters/claude-code/agents/opsx-archiver.md`,
-`adapters/codex-cli/agents/opsx-archiver.toml`,
-`adapters/codex-cli/plugin/agents/opsx-archiver.toml`,
-`plugins/opsx-controller/agents/opsx-archiver.md`, and
-`adapters/dsh/agents/opsx-archiver.md` with their templates and generator entries.
-No requirement SHALL oblige a retired copy to stay consistent, and the retained
-OpenCode definition SHALL remain the single definition the others were checked
-against.
+Every installed `opsx-archiver` definition SHALL carry the same
+change-directory staging rule, so no supported surface can archive while
+another leaves a dirty tree. The OpenCode native agent is the only installed
+execution archiver, so the definitions covered are
+`adapters/opencode/agents/opsx-archiver.md`, its template
+`adapters/opencode/agent-templates/opsx-archiver.md.tmpl`, and the canonical
+body `core/phase-agents/archiver.md` it is rendered from.
 
 #### Scenario: Every adapter archives with a clean tree
 
@@ -135,14 +110,12 @@ and report `status=archived`.
 ### Requirement: An archive-only commit is not completion
 
 The plan-level orchestrator SHALL treat an archive commit whose
-`implementation_paths` is zero, while accepted source remains outside `HEAD`, as
-not handoff-ready. A genuine artifacts-only change that the orchestrator
-expressly scoped with no source is not this case.
-
-The orchestrator SHALL record the archive as durable but SHALL NOT report the
-change as delivered, SHALL NOT start the next change, and SHALL NOT report “no
-open blockers” unless the operator explicitly waives continuation and that
-waiver is recorded.
+`implementation_paths` is zero, while accepted source remains outside `HEAD`,
+as not handoff-ready; a genuine artifacts-only change expressly scoped with no
+source is not this case. It SHALL record the archive as durable but SHALL NOT
+report the change delivered, SHALL NOT start the next change, and SHALL NOT
+report “no open blockers” unless the operator explicitly waives continuation
+and the waiver is recorded.
 
 #### Scenario: Archive-only commit blocks continuation
 - **WHEN** the archive commit contains zero implementation paths and the
@@ -159,18 +132,9 @@ waiver is recorded.
 ### Requirement: The dated archive directory is staged and committed with the archive commit
 
 Every `opsx-archiver` worker, on every adapter, SHALL stage the dated archive
-directory `openspec/changes/archive/YYYY-MM-DD-<change>/` as part of the archive
-commit, and SHALL NOT leave it as an untracked or ignored worktree path.
-
-The worker SHALL determine the destination's status by running
-`git check-ignore --no-index -q openspec/changes/archive/` before staging. A
-non-zero exit means the destination is tracked, the moved directory belongs in
-the archive commit, and an archive that leaves it unstaged is a defect.
-
-A directory that has been tracked since before this requirement, because it was
-force-added under the previous policy, SHALL be treated exactly like any other
-dated archive directory: it needs no exclude rule, no special staging, and no
-migration.
+directory `openspec/changes/archive/YYYY-MM-DD-<change>/` as part of the
+archive commit, and SHALL NOT leave it as an untracked or ignored worktree
+path.
 
 #### Scenario: A newly archived dated directory is committed
 
@@ -184,16 +148,11 @@ migration.
 
 ### Requirement: An archive commit is required evidence of completion
 
-The plan-level orchestrator SHALL treat an `archive(<change>):` commit that is
+The plan-level orchestrator SHALL treat an `archive(<change>):` commit
 reachable from `HEAD` as required evidence that a change was durably archived.
 When an archived change has no such commit, or its recorded commit is not
-reachable from `HEAD`, the orchestrator SHALL fail the change rather than mark it
-done.
-
-The orchestrator SHALL determine the answer from the repository's ignore state by
-asking git whether `openspec/changes/archive/` is covered by an ignore rule,
-independent of what happens to be tracked today. This repository's destination is
-not ignored, so the archive commit is never downgraded to a corroborating signal.
+reachable from `HEAD`, the orchestrator SHALL fail the change rather than mark
+it done.
 
 #### Scenario: Tracked archive destination requires the archive commit
 
@@ -208,29 +167,10 @@ not ignored, so the archive commit is never downgraded to a corroborating signal
 ### Requirement: The retained archive tree is tracked and readable from a fresh clone
 
 The repository SHALL track the retained archive tree: every file present under
-`openspec/changes/archive/` at the time of the back-fill SHALL be committed, and
-every dated archive directory created after this requirement takes effect SHALL
-be committed with its archive commit. A file that is tracked at `HEAD` is
+`openspec/changes/archive/` at the time of the back-fill SHALL be committed,
+and every dated archive directory created after this requirement takes effect
+SHALL be committed with its archive commit. A file tracked at `HEAD` is
 readable from a fresh clone without the working tree that archived it.
-
-The guarantee is scoped to the tree that is retained, not to a uniform artifact
-set. The retained inventory at `b3d8e82` is 46 dated directories; all 46 carry
-`proposal.md` and `tasks.md`, 42 carry `design.md`, and 44 carry
-`.openspec.yaml`. The back-fill tracks what exists and SHALL NOT fabricate a
-missing artifact, so no reader may infer that every dated directory holds every
-artifact type.
-
-The 31 dated directories deleted from `HEAD` by `f44cb3a` are outside this
-requirement. They remain retrievable from `f44cb3a^`; this requirement neither
-restores them nor claims they are unrecoverable.
-
-`openspec/changes/archive/` SHALL NOT be gitignored. Run state SHALL remain
-ignored: `.opsx-run/` and `.opsx-plan/` are ephemeral per-run and machine-local
-surfaces, not history.
-
-Back-filled archived history SHALL be additive. Adding an archived change
-directory SHALL NOT rewrite, amend, or drop existing history, and an archive that
-predates this policy SHALL remain readable exactly as committed.
 
 #### Scenario: A fresh clone reads a retained archived delta
 
@@ -251,18 +191,8 @@ predates this policy SHALL remain readable exactly as committed.
 
 Every `opsx-archiver` worker, on every adapter, SHALL stage the removal of
 `openspec/changes/<change>/` as part of the archive commit, when the change
-directory is tracked at archive time. The archiver SHALL NOT leave the
-change-directory deletion as an unstaged worktree modification.
-
-The archiver SHALL determine whether the change directory is tracked by running
-`git ls-files -- openspec/changes/<change>` before staging. When that check lists
-no files, the change directory was never committed: there is no deletion to
-stage, and the archiver SHALL NOT run `git add -A` on that pathspec, since it
-would fail with `fatal: pathspec ... did not match any files`.
-
-The dated archive directory SHALL be staged whether or not the change directory
-was tracked, because the destination is tracked. An archive therefore always has
-something to stage, and no archived change may end with an empty commit.
+directory is tracked at archive time, and SHALL NOT leave that deletion as an
+unstaged worktree modification.
 
 #### Scenario: Change-directory deletion is committed with the archive destination
 
@@ -278,3 +208,159 @@ something to stage, and no archived change may end with an empty commit.
 
 - **WHEN** the archiver returns `status=archived` for a change
 - **THEN** `git status --short` reports no tracked modifications and no untracked archive paths left behind by the archive, and the orchestrator's post-archive tracked-tree check passes instead of failing with `post_archive_dirty_tracked`
+
+### Requirement: Widening the archive commit scope does not relax narrowness
+
+Widening the explicit archive commit scope SHALL NOT relax the narrowness
+guarantee for any other path. Files that are neither under the change
+directory, the dated archive directory, synced `openspec/specs/` paths, nor
+the trusted implementation set remain out of scope, and untracked files
+outside the archive set SHALL remain unstaged.
+
+#### Scenario: A path in no member class stays out of scope
+- **WHEN** the archiver is offered a path that is neither under the change directory, the dated
+  archive directory, a synced `openspec/specs/` path, nor in the trusted implementation set
+- **THEN** that path remains out of scope, and an untracked file outside the archive set stays
+  unstaged
+
+### Requirement: A missing deletion blocks only a tracked change directory
+
+For a tracked, moved change directory with unstaged deletions, the archiver
+SHALL fail closed with blocked JSON rather than create the commit or report
+`status=archived`. An untracked change directory has nothing to delete, and
+its absence SHALL NOT block the archive.
+
+#### Scenario: An untracked change directory needs no staged deletion
+- **WHEN** the change directory was untracked before the move and its deletions are absent
+- **THEN** the archiver proceeds, because absent deletions are expected and do not block the
+  archive
+
+### Requirement: Retired archiver definitions carry no consistency obligation
+
+The Claude Code, Codex CLI, plugin, and dsh archivers are retired with the
+controller-round distribution, including their templates and generator
+entries: `adapters/claude-code/agents/opsx-archiver.md`,
+`adapters/codex-cli/agents/opsx-archiver.toml`,
+`adapters/codex-cli/plugin/agents/opsx-archiver.toml`,
+`plugins/opsx-controller/agents/opsx-archiver.md`, and
+`adapters/dsh/agents/opsx-archiver.md`. No requirement SHALL oblige a retired
+copy to stay consistent.
+
+#### Scenario: No retired archiver definition regains a consistency duty
+- **WHEN** the five retired archiver definitions are checked against the requirement set
+- **THEN** none carries a consistency obligation, because no requirement obliges a retired copy to
+  stay consistent
+
+### Requirement: The retained OpenCode definition is the single archiver definition
+
+The retained OpenCode `opsx-archiver` definition SHALL remain the single
+archiver definition this repository installs, and is the definition every
+other archiver definition was checked against.
+
+#### Scenario: A reinstated archiver definition is not a second reference
+- **WHEN** a later change adds a Claude Code, Codex CLI, plugin, or dsh archiver definition beside
+  the OpenCode one
+- **THEN** the OpenCode definition remains the single archiver definition this repository installs,
+  and the added file is not a second reference definition
+
+### Requirement: The destination probe decides tracked status before staging
+
+`opsx-archiver` SHALL determine the destination's status by running `git
+check-ignore --no-index -q openspec/changes/archive/` before staging. A
+non-zero exit means the destination is tracked, so the moved directory belongs
+in the archive commit and an archive that leaves it unstaged is a defect.
+
+#### Scenario: The destination status is probed before anything is staged
+- **WHEN** the archiver prepares an archive commit
+- **THEN** it runs `git check-ignore --no-index -q openspec/changes/archive/` before staging any
+  path, and reads the exit status as the destination's tracked state
+
+### Requirement: A force-added dated directory needs no special handling
+
+A dated archive directory tracked since before this requirement, because it
+was force-added under the previous policy, SHALL be treated exactly like any
+other dated archive directory: it needs no exclude rule, no special staging,
+and no migration.
+
+#### Scenario: A force-added dated directory needs no migration
+- **WHEN** a dated archive directory was force-added under the previous policy and is already
+  tracked
+- **THEN** the archiver stages it by the ordinary rule with no exclude rule, no special staging,
+  and no migration
+
+### Requirement: The evidence gate reads the ignore state, not current tracking
+
+The plan-level orchestrator SHALL decide whether the archive commit is
+required evidence from the repository's ignore state, by asking git whether
+`openspec/changes/archive/` is covered by an ignore rule, independent of what
+is tracked today. This repository's destination is not ignored, so the archive
+commit is never downgraded to a corroborating signal.
+
+#### Scenario: The evidence gate is read from the ignore rule
+- **WHEN** the repository's ignore state for `openspec/changes/archive/` is read
+- **THEN** the orchestrator decides the evidence requirement from that ignore rule alone,
+  independent of what happens to be tracked today
+
+### Requirement: The retained inventory is not a uniform artifact set
+
+The guarantee is scoped to the tree that is retained, not to a uniform
+artifact set: the retained inventory at `b3d8e82` is 46 dated directories, all
+carrying `proposal.md` and `tasks.md`, 42 carrying `design.md`, and 44
+carrying `.openspec.yaml`. The back-fill tracks what exists and SHALL NOT
+fabricate a missing artifact, so no reader may infer that every dated
+directory holds every artifact type.
+
+#### Scenario: A dated directory without design.md is still retained
+- **WHEN** a retained dated directory carries `proposal.md` and `tasks.md` but no `design.md`
+- **THEN** it is tracked and readable from a fresh clone, and the back-fill fabricates no
+  `design.md` for it
+
+### Requirement: Back-filled archived history is additive
+
+Back-filled archived history SHALL be additive: adding an archived change
+directory SHALL NOT rewrite, amend, or drop existing history, and an archive
+that predates this policy SHALL remain readable exactly as committed. The 31
+dated directories deleted from `HEAD` by `f44cb3a` are outside this
+requirement: they remain retrievable from `f44cb3a^`, and this requirement
+neither restores them nor claims they are unrecoverable.
+
+#### Scenario: A deleted dated directory is not restored by the back-fill
+- **WHEN** the back-filled tracked set is compared with the 31 dated directories deleted from
+  `HEAD` by `f44cb3a`
+- **THEN** none of the 31 is restored, and each remains retrievable from `f44cb3a^`
+
+### Requirement: The archive tree is not gitignored and run state stays ignored
+
+`openspec/changes/archive/` SHALL NOT be gitignored. Run state SHALL remain
+ignored: `.opsx-run/` and `.opsx-plan/` are ephemeral per-run and
+machine-local surfaces, not history.
+
+#### Scenario: A proposed ignore rule for the archive tree is refused
+- **WHEN** a repository-local ignore rule would exclude `openspec/changes/archive/`
+- **THEN** the rule is refused because the archive tree SHALL NOT be gitignored, and `.opsx-run/`
+  and `.opsx-plan/` remain the only ignored run surfaces
+
+### Requirement: The tracked-state probe decides whether a deletion is staged
+
+`opsx-archiver` SHALL determine whether the change directory is tracked by
+running `git ls-files -- openspec/changes/<change>` before staging. When that
+check lists no files the directory was never committed, so there is no
+deletion to stage and the archiver SHALL NOT run `git add -A` on that
+pathspec, which fails with `fatal: pathspec ... did not match any files`.
+
+#### Scenario: An untracked change directory has no pathspec to add
+- **WHEN** `git ls-files -- openspec/changes/<change>` lists no files and the archiver prepares
+  the archive commit
+- **THEN** it stages no deletion, runs no `git add -A` on that pathspec, and does not fail on an
+  empty pathspec
+
+### Requirement: The dated destination is staged even for an untracked change directory
+
+The dated archive directory SHALL be staged whether or not the change
+directory was tracked, because the destination is tracked. An archive
+therefore always has something to stage, and no archived change may end with
+an empty commit.
+
+#### Scenario: The relocation is staged without a change-directory deletion
+- **WHEN** the change directory was never tracked and the dated destination is created
+- **THEN** the dated archive destination alone supplies the archive commit, which is never empty

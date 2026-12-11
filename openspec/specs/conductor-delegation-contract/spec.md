@@ -16,25 +16,13 @@ contract for it is stated here or anywhere else.
 
 ### Requirement: A conductor names only command forms its delegate may run
 
-Because a conductor holds no shell capability, every command that runs is run
-inside a delegate under that delegate's own configured permission rules. A
-conductor MUST therefore choose a command form its delegate's configuration
-permits, before dispatching.
-
-The conductor MUST:
-
-- compare each command form it intends to name against the target delegate's
-  configured deny rules, and not instruct a delegate to run a form that
-  configuration denies;
-- name an interpreter by absolute path when a repository environment is
-  required, for example `<repo>/.venv/bin/python -m pytest`, and MUST NOT
-  instruct a delegate to `source` an activation script, because a one-shot shell
-  cannot retain the activation and the read-only reviewer surface denies it;
-- avoid reaching the same command through `bash -c`, `sh -c`, `eval`, or `env`
-  in order to obtain a form a broad allow rule accepts;
-- prefer one read-only command per dispatch over a batched or compound shell
-  script, so a single denied sub-command does not fail an otherwise permitted
-  batch.
+Every command a conductor names runs in a delegate under that delegate's
+permission rules. It MUST choose a permitted form before dispatching, and MUST:
+compare each form to the delegate's deny rules; name a repository environment's
+interpreter by absolute path when required, and MUST NOT instruct a delegate to
+`source` an activation script; reach no command through `bash -c`, `sh -c`,
+`eval`, or `env` for a broad allow rule; and prefer one read-only command per
+dispatch over a compound script.
 
 #### Scenario: A delegate denies the activation preamble
 - **WHEN** a conductor is about to dispatch work requiring a repository
@@ -50,23 +38,12 @@ The conductor MUST:
 
 ### Requirement: A conductor treats a delegate denial as its own dispatch defect
 
-A permission denial returned by a delegate MUST be treated as a conductor
-dispatch defect, never as a failed gate and never as a check result.
-
-The conductor MUST record the delegate and the denied command text, and MUST
-re-dispatch the same work once in a command form that delegate's configuration
-permits. It MUST NOT request a permission change, edit a delegate's
-configuration, or substitute an agent with wider permissions to obtain the same
-evidence.
-
-A denial on that single re-dispatch MUST be terminal for that work: the
-conductor MUST NOT attempt a third form, MUST record the gate as unqualified
-naming what would qualify it, and MUST stop rather than continue to a conclusion
-that depends on it.
-
-An unqualified gate MUST NOT be reported as a pass. A conductor whose report
-would otherwise describe the run as complete MUST name the unqualified gate, the
-delegate, and the denied command.
+A permission denial returned by a delegate MUST be treated as a conductor dispatch
+defect, never as a failed gate and never as a check result. The conductor MUST
+record the delegate and the denied command text, and MUST re-dispatch the same
+work once in a command form that delegate's configuration permits. It MUST NOT
+request a permission change, edit a delegate's configuration, or substitute an
+agent with wider permissions for that evidence.
 
 #### Scenario: A denial is not a failed check
 - **WHEN** a delegate reports that a tool call was refused by its configured
@@ -101,25 +78,10 @@ supporting context only.
 
 ### Requirement: The conductor contract covers the two supported model-level routes
 
-The conductor contract SHALL cover exactly two supported routes: a named
-Markdown implementation plan, and a standalone already-authored change selected
-by slug. Both SHALL be driven by `opsx-orchestrator`, one change at a time, in
-dependency order for a plan.
-
-The conductor's instruction body SHALL be authored once, client-neutrally, at
-`core/phase-agents/orchestrator.md`, and SHALL be rendered to the OpenCode
-conductor agent by `scripts/generate-phase-agents.py`. The conductor agent file
-SHALL NOT be authored or edited by hand, and the conductor's frontmatter,
-permissions, and tool identifiers SHALL live in that distribution's template
-rather than in the canonical body. This clause records where the conductor body
-lives; it states no conduct requirement of its own and changes none of the
-obligations above.
-
-The retired `/opsx-ship` per-change conductor SHALL NOT be a supported route and
-SHALL NOT be restated as one by this capability. No conductor requirement here
-SHALL describe, authorize, install, or require it. Per-change propose, apply,
-archive, and verify work outside a plan run SHALL route to the upstream OpenSpec
-commands and skills rather than to a controller-owned conductor.
+The conductor contract SHALL cover exactly two supported routes: a named Markdown
+implementation plan, and a standalone already-authored change selected by slug.
+`opsx-orchestrator` SHALL drive both, one change at a time, in dependency order
+for a plan.
 
 #### Scenario: Only the two native routes are conductor routes
 
@@ -140,3 +102,50 @@ commands and skills rather than to a controller-owned conductor.
 - **THEN** the change is made in `core/phase-agents/orchestrator.md` and reaches
   the installed conductor agent through regeneration, with no hand-edited agent
   file and no second copy of the clause in any adapter template
+
+### Requirement: A second delegate denial is terminal for the work
+
+When a re-dispatched command is denied again, the denial MUST be terminal for that
+work: the conductor MUST NOT attempt a third form, MUST record the gate as
+unqualified naming what would qualify it, and MUST stop rather than continue to a
+conclusion that depends on it. An unqualified gate MUST NOT be reported as a
+pass, and a conductor whose report would otherwise describe the run as complete
+MUST name the unqualified gate, the delegate, and the denied command.
+
+#### Scenario: An unqualified gate keeps the report open
+
+- **WHEN** the re-dispatched form is denied and the run would otherwise report
+  completion
+- **THEN** the report names the unqualified gate, the delegate, and the denied
+  command instead of reporting a pass
+
+### Requirement: The conductor's instruction body has one authored source
+
+The conductor's instruction body SHALL be authored once, client-neutrally, at
+`core/phase-agents/orchestrator.md`, and SHALL be rendered to the OpenCode
+conductor agent by `scripts/generate-phase-agents.py`. The agent file SHALL NOT
+be hand-edited, and the frontmatter, permissions, and tool identifiers SHALL live
+in that distribution's template, not the canonical body. This clause records
+where the body lives; it states no conduct requirement and changes none of the
+obligations above.
+
+#### Scenario: A hand-edited conductor agent is not authoritative
+
+- **WHEN** the installed OpenCode conductor agent file differs from its generated
+  rendering
+- **THEN** the difference is drift resolved by regenerating from
+  `core/phase-agents/orchestrator.md`, not by editing the agent file
+
+### Requirement: The retired per-change conductor is not a supported route
+
+The retired `/opsx-ship` per-change conductor SHALL NOT be a supported route and
+SHALL NOT be restated as one by this capability: no conductor requirement SHALL
+describe, authorize, install, or require it. Per-change propose, apply, archive,
+and verify work outside a plan run SHALL route to the upstream OpenSpec commands
+and skills rather than to a controller-owned conductor.
+
+#### Scenario: No conductor requirement reinstates the retired route
+
+- **WHEN** a new requirement is proposed for this capability
+- **THEN** it describes no per-change `/opsx-ship` conductor and no
+  controller-owned per-change command

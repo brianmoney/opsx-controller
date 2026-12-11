@@ -8,44 +8,13 @@ single change through the implement, review, and archive loop.
 
 ### Requirement: Install script
 
-The adapter SHALL provide an install script at `install.sh` supporting four
-modes:
-- `--global`: removes any previously deployed `opsx-drive` skill directory,
-  then copies the retained Codex artifacts to the global Codex locations.
-- `--project <path>`: removes any previously deployed `opsx-drive` skill
-  directory, then copies the retained Codex artifacts to the project Codex
-  locations and creates or updates `.codex/.gitignore` to ignore
-  `opsx-controller/*.json`.
-- `--plugin`: removes any stale `opsx-drive` skill from a regenerated plugin
-  bundle, then creates a plugin bundle directory structure with
-  `.codex-plugin/plugin.json` and the two retained authoring skills without an
-  `opsx-drive` path.
-- `--verify` and `--dry-run` modifiers, which apply to the selected mode: the
-  first asserts the retained Codex inventory is present and the retired inventory
-  absent and writes nothing, the second reports what would be installed and
-  removed and writes nothing.
-
-The retained Codex installed inventory SHALL be exactly: the authoring `opsx-plan`
-skill, the `opsx-controller` skill, the state support README, the
-`plan-authoring.md` reference, and the shared validator pair. The installer SHALL
-NOT install a Codex execution agent, a controller-round implementer, reviewer, or
-archiver `.toml` agent, a plugin execution agent copy, or the
-`opsx-plan-manifest`, `opsx-plan-ops`, or `opsx-supervision` skill.
-
-A retired Codex artifact that a previous install deployed SHALL be removed when
-it is attributable to OPSX, and reported and left in place when it is not.
-
-The installed Codex plan-authoring skill SHALL read
-`plan-authoring.md` from the project controller support directory first and
-the global controller support directory second. It SHALL state that Codex
-plan-run is unsupported, direct per-change propose, apply, archive, and verify
-work to upstream OpenSpec, and direct its structural self-check at the read-only
-validator — `opsx-validate <doc>` when the entry point resolves on `PATH`,
-otherwise `scripts/opsx-validate <doc>` from a repository checkout — rather than
-at a compile adapter.
-
-The install script SHALL fail with a usage message when no valid mode is
-provided.
+The adapter SHALL provide an install script at `install.sh` supporting
+`--global`, `--project <path>`, and `--plugin`, with `--verify` and `--dry-run`
+modifiers that apply to the selected mode. `--global` and `--project` remove a
+previously deployed `opsx-drive` skill directory before copying the retained
+artifacts to that scope's Codex locations; `--project` also creates or updates
+`.codex/.gitignore` to ignore `opsx-controller/*.json`. With no valid mode it SHALL
+fail with a usage message.
 
 #### Scenario: Global install includes plan authoring
 
@@ -113,18 +82,10 @@ provided.
 ### Requirement: Plugin manifest for marketplace distribution
 
 The adapter SHALL provide a plugin manifest at `plugin/.codex-plugin/plugin.json`
-conforming to the Codex plugin specification with:
-- `name`, `version`, `description`, `author`
-- `skills` pointing to `./skills/`
-- `interface` with `displayName`, `shortDescription`, `category`, and
-  `capabilities`
-
-The manifest SHALL NOT register or describe `opsx-drive`.
-
-The declared bundle surface SHALL be authoring-only: the `./skills/` directory a
-regenerated bundle ships SHALL contain the `opsx-plan` and `opsx-controller`
-skills and no retired or execution surface, and regenerating the bundle SHALL NOT
-write a Codex execution agent into it.
+conforming to the Codex plugin specification with `name`, `version`, `description`,
+`author`, `skills` pointing to `./skills/`, and `interface` carrying `displayName`,
+`shortDescription`, `category`, and `capabilities`. The manifest SHALL NOT register
+or describe `opsx-drive`.
 
 #### Scenario: Plugin manifest is valid
 
@@ -139,3 +100,97 @@ write a Codex execution agent into it.
 - **THEN** the discoverable skills are `opsx-plan` and `opsx-controller` and no
   `opsx-plan-manifest`, `opsx-plan-ops`, `opsx-supervision`, or `opsx-ship` skill
   is discoverable
+
+### Requirement: The `--plugin` mode builds a bundle without an `opsx-drive` path
+
+The `--plugin` mode SHALL remove any stale `opsx-drive` skill from a regenerated
+plugin bundle, then create a plugin bundle directory structure with
+`.codex-plugin/plugin.json` and the two retained authoring skills without an
+`opsx-drive` path.
+
+#### Scenario: A stale skill copy does not survive regeneration
+
+- **WHEN** a user runs `bash install.sh --plugin` on a bundle directory that still
+  carries an `opsx-drive` skill path
+- **THEN** the regenerated bundle directory carries the plugin manifest and the two
+  retained authoring skills, and no `opsx-drive` path survives
+
+### Requirement: The verification and preview modifiers write nothing
+
+The `--verify` and `--dry-run` modifiers of the install script SHALL write nothing:
+`--verify` asserts that the retained Codex inventory is present and the retired
+inventory absent, and `--dry-run` reports what would be installed and removed.
+
+#### Scenario: A verifying run leaves the installed tree unchanged
+
+- **WHEN** a user runs `bash install.sh --global --verify` on an installed tree
+- **THEN** the run reports the retained and retired inventory state and no file or
+  directory in the tree is created, modified, or deleted
+
+### Requirement: The retained Codex inventory is exactly the authoring surface
+
+The retained Codex installed inventory SHALL be exactly: the authoring `opsx-plan`
+skill, the `opsx-controller` skill, the state support README, the
+`plan-authoring.md` reference, and the shared validator pair. The installer SHALL
+NOT install a Codex execution agent, a controller-round implementer, reviewer, or
+archiver `.toml` agent, a plugin execution agent copy, or the `opsx-plan-manifest`,
+`opsx-plan-ops`, or `opsx-supervision` skill.
+
+#### Scenario: An install adds no retired skill to an existing tree
+
+- **WHEN** a user runs `bash install.sh --global` over a tree that already carries
+  an `opsx-plan-manifest`, `opsx-plan-ops`, or `opsx-supervision` skill directory
+- **THEN** the install deploys exactly the five retained artifacts and writes no
+  execution agent, no `.toml` role agent, and none of those three skills
+
+### Requirement: A retired Codex artifact is removed only when it is attributable
+
+A retired Codex artifact that a previous install deployed SHALL be removed when it
+is attributable to OPSX, and reported and left in place when it is not.
+
+#### Scenario: A foreign agent file survives an install
+
+- **WHEN** a previous install left a Codex agent file that the current adapter source
+  does not produce and that carries no generated marker
+- **THEN** the installer removes no file at that path and reports the path instead
+
+### Requirement: The installed Codex authoring skill defers plan execution upstream
+
+The installed Codex plan-authoring skill SHALL read `plan-authoring.md` from the
+project controller support directory first and the global controller support
+directory second. It SHALL state that Codex plan-run is unsupported, and direct
+per-change propose, apply, archive, and verify work to upstream OpenSpec.
+
+#### Scenario: Plan execution is not offered as a Codex surface
+
+- **WHEN** an operator reads the installed Codex plan-authoring skill
+- **THEN** it names no Codex plan-run command and routes per-change propose, apply,
+  archive, and verify work to the upstream OpenSpec commands
+
+### Requirement: The installed Codex authoring skill self-checks with the read-only validator
+
+The installed Codex plan-authoring skill SHALL direct its structural self-check at
+the read-only validator — `opsx-validate <doc>` when the entry point resolves on
+`PATH`, otherwise `scripts/opsx-validate <doc>` from a repository checkout — rather
+than at a compile adapter.
+
+#### Scenario: The repository fallback self-check runs without an installed entry point
+
+- **WHEN** no `opsx-validate` entry point resolves on `PATH` and the operator works
+  in a repository checkout
+- **THEN** the skill's structural self-check runs `scripts/opsx-validate <doc>` and
+  names no compile adapter
+
+### Requirement: The declared Codex plugin bundle carries only authoring skills
+
+The declared Codex plugin bundle surface SHALL be authoring-only: the `./skills/`
+directory a regenerated bundle ships SHALL contain the `opsx-plan` and
+`opsx-controller` skills and no retired or execution surface, and regenerating the
+bundle SHALL NOT write a Codex execution agent into it.
+
+#### Scenario: Regeneration writes no execution agent into the bundle
+
+- **WHEN** `bash install.sh --plugin` regenerates the bundle and its `./skills/`
+  directory is read
+- **THEN** the bundle holds the two retained authoring skills and no execution agent
+  or `.toml` role agent file

@@ -33,22 +33,12 @@ review, and archive time.
 
 ### Requirement: Controller gates implement advancement on task completeness
 
-When an implement worker returns `status=implemented` with one or more
-unchecked automatable tasks remaining, the controller SHALL NOT advance the
-change to review. The controller SHALL re-enter implement with a corrective
-prompt naming the remaining automatable task ids, consuming the change's
-normal round budget, and SHALL fail the change with a reason naming the
-remaining task ids when the budget is exhausted. When every remaining
-unchecked task is manual, the controller SHALL advance to review normally.
-
-An explicitly accepted deferral SHALL be reflected in the current agreed
-scope/specs and retained as an identified plain follow-up entry rather than an
-active task checkbox. The entry SHALL retain the requirement or task id, reason,
-impact, follow-up, and accepting agreement/scope reference. Such a scoped-out
-follow-up SHALL NOT count as an unchecked automatable task or force a retry
-solely because its work is unimplemented. Workers SHALL NOT invent acceptance,
-check deferred work as completed, or misuse `(manual)` to evade these gates.
-Any still-active unchecked automatable task SHALL continue to block advancement.
+When an implement worker returns `status=implemented` with one or more unchecked
+automatable tasks remaining, the controller SHALL NOT advance the change to
+review. It SHALL re-enter implement with a corrective prompt naming the remaining
+automatable task ids, consuming the change's normal round budget, and SHALL fail
+the change with a reason naming those ids when the budget is exhausted. When
+every remaining unchecked task is manual, it SHALL advance to review normally.
 
 #### Scenario: Implemented with automatable tasks remaining
 
@@ -84,19 +74,11 @@ Any still-active unchecked automatable task SHALL continue to block advancement.
 ### Requirement: Reviewer enforces task completeness
 
 When the reviewer input reports fewer complete tasks than total tasks, the
-reviewer SHALL inspect the change's tasks file and SHALL return
-`verdict=fail` with a blocking finding per unchecked automatable task,
-citing the tasks file as locus. Unchecked tasks marked manual SHALL NOT
-produce findings on their own. A reviewer SHALL NOT return `verdict=pass`
-while unchecked automatable tasks remain.
-
-The reviewer SHALL assess unimplemented requirements by impact against the
-current agreed acceptance scope. A gap SHALL block acceptance when essential to
-that scope, correct operation of implemented features, or a required security or
-correctness guarantee. An explicitly accepted deferral outside those obligations
-SHALL be disclosed in the existing result summary or artifact references, not
-as a `critical`, `warning`, or `note` finding or corrective `fix_prompt`. A
-deferral label alone SHALL NOT establish acceptance or waive a task gate.
+reviewer SHALL inspect the change's tasks file and SHALL return `verdict=fail`
+with a blocking finding per unchecked automatable task, citing the tasks file as
+locus. Unchecked tasks marked manual SHALL NOT produce findings on their own, and
+the reviewer SHALL NOT return `verdict=pass` while unchecked automatable tasks
+remain.
 
 #### Scenario: Incomplete automatable task fails review
 
@@ -148,16 +130,10 @@ whose retry outlook reflects that a content change is required.
 
 The implementer worker contract SHALL define `status=implemented` as reporting
 verified work completed in the current round, even when additional active
-automatable tasks remain. It SHALL report the true remaining tasks and counts
-and SHALL NOT check a task until its required work is implemented and supported
-by applicable evidence. The controller SHALL independently apply the existing
+automatable tasks remain. It SHALL report the true remaining tasks and counts and
+SHALL NOT check a task until its required work is implemented and supported by
+applicable evidence. The controller SHALL independently apply the existing
 task-completeness gate before advancing to review.
-
-The implementer SHALL report `status=blocked` with a reason when a hard blocker
-stops further progress, rather than merely because remaining work does not fit
-in one round. Manual tasks MAY remain unchecked. Explicitly accepted scoped-out
-deferrals SHALL be recorded as plain follow-ups and disclosed honestly; they
-SHALL NOT be represented as completed work.
 
 #### Scenario: A round completes verified partial work
 
@@ -176,3 +152,72 @@ SHALL NOT be represented as completed work.
   manual task remains unchecked
 - **THEN** it returns `status=implemented` with the manual task listed in
   `remaining_tasks`
+
+### Requirement: An accepted deferral is recorded and does not consume the gate
+
+An explicitly accepted deferral SHALL be reflected in the current agreed
+scope/specs and retained as an identified plain follow-up entry rather than an
+active task checkbox. That entry SHALL retain the requirement or task id, reason,
+impact, follow-up, and accepting agreement/scope reference. Such a scoped-out
+follow-up SHALL NOT count as an unchecked automatable task or force a retry
+solely because its work is unimplemented.
+
+#### Scenario: An accepted deferral is not an open task
+
+- **WHEN** a deferral is accepted with its reason, impact, follow-up, and
+  acceptance reference recorded against the current scope
+- **THEN** the change carries it as a plain follow-up entry and the controller
+  does not re-enter implement for it
+
+### Requirement: A deferral label does not waive a task gate
+
+Workers SHALL NOT invent acceptance, check deferred work as completed, or misuse
+`(manual)` to evade the task-completeness gates. Any still-active unchecked
+automatable task SHALL continue to block advancement to review.
+
+#### Scenario: A worker label does not waive the gate
+
+- **WHEN** a worker calls a still-unchecked automatable task deferred without a
+  recorded acceptance
+- **THEN** the task remains an unchecked automatable task that blocks advancement
+
+### Requirement: The reviewer blocks a gap essential to the accepted scope
+
+The reviewer SHALL assess unimplemented requirements by impact against the current
+agreed acceptance scope. A gap SHALL block acceptance when essential to that
+scope, correct operation of implemented features, or a required security or
+correctness guarantee.
+
+#### Scenario: A gap in the accepted scope blocks review
+
+- **WHEN** the implementation lacks behavior essential to the current agreed
+  acceptance scope
+- **THEN** the reviewer reports that missing behavior as a blocking finding
+
+### Requirement: An accepted deferral is disclosed without failing review
+
+An explicitly accepted deferral of nonessential work SHALL be disclosed in the
+existing result summary or artifact references, not as a `critical`, `warning`, or
+`note` finding or corrective `fix_prompt`. A deferral label alone SHALL NOT
+establish acceptance or waive a task gate.
+
+#### Scenario: A disclosed deferral adds no finding
+
+- **WHEN** a nonessential deferral with a recorded acceptance is present and the
+  remaining automatable work is complete
+- **THEN** the reviewer discloses it in the result summary without adding a
+  finding or a corrective prompt
+
+### Requirement: A hard blocker stops implementation
+
+The implementer SHALL report `status=blocked` with a reason when a hard blocker
+stops further progress, rather than merely because remaining work does not fit in
+one round. Manual tasks MAY remain unchecked. Explicitly accepted scoped-out
+deferrals SHALL be recorded as plain follow-ups and disclosed honestly; they SHALL
+NOT be represented as completed work.
+
+#### Scenario: An unclear requirement blocks the round
+
+- **WHEN** an unclear requirement stops further implementation
+- **THEN** the implementer returns `status=blocked` naming that blocker instead of
+  `status=implemented`

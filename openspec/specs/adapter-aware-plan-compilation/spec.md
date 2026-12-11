@@ -9,20 +9,15 @@ implementation plans into validated TOML manifests.
 
 ### Requirement: The compile capability is superseded by read-only validation
 
-This capability SHALL be treated as retired and SHALL impose no obligation on
-plan authoring, plan review, or split verification. No requirement derived from
-it SHALL mandate that a plan be compiled, that a TOML manifest be produced,
-loaded, or verified, that a compile adapter be selected, or that a `controller`
-model or compile client be available.
+This capability SHALL be treated as retired: it SHALL impose no obligation on
+plan authoring, plan review, or split verification, and no requirement derived
+from it SHALL require a compiled plan, a produced, loaded, or verified TOML
+manifest, a selected compile adapter, or an available `controller` model or
+compile client.
 
-The structural facts this capability previously implied — exact and unique change
-slugs, resolvable dependencies, phase membership, a valid document shape — SHALL
-be checked by the stdlib read-only validator documented in
-`plan-authoring-guidance`, which reads a plan document and writes nothing.
-
-The deterministic compiler itself remains present until the gated retirement
-change deletes it; it SHALL NOT be a prerequisite for authoring or for split
-verification at any point before then.
+The deterministic compiler remains present until the gated retirement change
+deletes it; it SHALL NOT be a prerequisite for authoring or for split
+verification before then.
 
 #### Scenario: Authoring needs no compile adapter
 
@@ -43,3 +38,17 @@ verification at any point before then.
   still exists
 - **THEN** no capability requirement treats the absence of a manifest as an
   incomplete plan, an unverified plan, or a blocked split
+
+### Requirement: Superseded structural checks are read-only validation
+
+The structural facts this capability previously implied — exact and unique change
+slugs, resolvable dependencies, phase membership, and a valid document shape —
+SHALL be checked by the stdlib read-only validator documented in
+`plan-authoring-guidance`, which reads a plan document and writes nothing.
+
+#### Scenario: The structural check is a document read
+
+- **WHEN** a plan document's slugs, dependencies, phase membership, or shape are
+  checked after this capability is retired
+- **THEN** the check is a stdlib read-only validator run over the authored
+  document, and the manual compilation path is not involved

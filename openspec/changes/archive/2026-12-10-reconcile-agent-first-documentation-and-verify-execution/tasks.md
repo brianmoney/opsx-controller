@@ -22,8 +22,10 @@ complete until task 9's recorded results exist (design D13).
   instead of duplicating it.
   - Observable result: a reader learns the one authority, both modes, the history
     rule, and the attribution limit from the README without opening a source file.
-  - Verify: `grep -q 'execution authority' README.md && grep -q 'START_CHANGE' README.md && grep -q 'with no `PLAN`' README.md && grep -qi 'fail-closed' README.md && grep -q 'openspec/changes/archive/' README.md && grep -q '.opsx-run/' README.md && grep -qi 'not reported' README.md`
-    exits 0.
+  - Verify: `grep -q 'execution authority' README.md && grep -q 'START_CHANGE' README.md && grep -q 'with no PLAN' README.md && grep -qi 'fail closed' README.md && grep -q 'openspec/changes/archive/' README.md && grep -q '.opsx-run/' README.md && grep -qi 'not reported' README.md`
+    exits 0. (Reproduced at `20d2519`: the README states these as "with no
+    `PLAN`:" and "Inputs fail closed before any worker starts:", so the checks
+    are unbackticked and unhyphenated.)
 
 ## 2. README: model configuration and its precedence
 
@@ -67,8 +69,8 @@ complete until task 9's recorded results exist (design D13).
   validator**, and its execution is unsupported.
   - Observable result: a reader cannot mistake the authoring surfaces for a second
     execution engine, and nobody looks for a DSH worker or a DSH validator.
-  - Verify: `for a in opencode claude-code codex-cli dsh; do grep -q "$a" docs/adapters.md || { echo "missing $a"; exit 1; }; done`
-    exits 0; `grep -qi 'authoring only' docs/adapters.md`, `grep -qi 'no executable' docs/adapters.md`,
+  - Verify: `for a in OpenCode 'Claude Code' 'Codex CLI' DSH; do grep -q "$a" docs/adapters.md || { echo "missing $a"; exit 1; }; done`
+    exits 0 (the matrix names the adapters by display name); `grep -qi 'authoring only' docs/adapters.md`, `grep -qi 'no executable' docs/adapters.md`,
     `grep -qi 'no validator' docs/adapters.md`, and `grep -qi 'unsupported' docs/adapters.md`
     each exit 0; `grep -q 'opsx-plan-author' docs/adapters.md` exits 0.
 
@@ -178,8 +180,16 @@ complete until task 9's recorded results exist (design D13).
     boundary, model precedence, history, or attribution.
   - Verify: `grep -q 'START_CHANGE' skills/opsx-controller/SKILL.md && grep -qi 'authoring' skills/opsx-controller/SKILL.md && grep -q 'models.toml' skills/opsx-controller/references/adapters.md && grep -q 'docs/adapters.md' skills/opsx-controller/SKILL.md`
     exits 0; and the same three unsupported adapter names appear in both files:
-    `for a in claude-code codex-cli dsh; do grep -q "$a" docs/adapters.md && grep -q "$a" skills/opsx-controller/references/adapters.md || { echo "missing $a"; exit 1; }; done`
-    exits 0.
+    `for a in 'Claude Code' 'Codex CLI' DSH; do grep -q "$a" docs/adapters.md && grep -q "$a" skills/opsx-controller/references/adapters.md || { echo "missing $a"; exit 1; }; done`
+    exits 0 (display names; the code identifiers `claude-code`, `codex-cli`, and
+    `dsh` are not used in either document).
+  - Completion note (2026-12-10): `skills/opsx-controller/SKILL.md` already
+    carried these statements from commit `89f6d45`, but
+    `skills/opsx-controller/references/adapters.md` had not been updated — it was
+    last modified at `f9424a9` and stated only the single-authority and retired-
+    runtime facts. The reference file was brought to the required statements
+    during acceptance close-out, so both verify commands above reproduce only
+    from that revision onward.
 
 ## 7. Verify the active spec corpus carries no retired requirement
 
@@ -255,7 +265,7 @@ complete until task 9's recorded results exist (design D13).
 
 ## 9. Operator acceptance — recorded in `acceptance.md` (manual)
 
-- [ ] 9.1 **(manual)** Execute design D8 (P1) in a disposable `HOME` and project
+- [x] 9.1 **(manual)** Execute design D8 (P1) in a disposable `HOME` and project
   directory from the repository root: fresh global and project installs, their
   `--verify` runs, the retained-inventory and no-retired-artifact loops, the
   eight-agent count, and both negative fixtures. Record every command, exit code,
@@ -263,6 +273,9 @@ complete until task 9's recorded results exist (design D13).
   - Observable result: on a fresh `HOME` and a fresh project the installed state is
     exactly the retained inventory, `--verify` exits zero, the attributable
     retired fixture fails verification, and the missing-retained fixture fails too.
+  - Completed 2026-12-10: executed as written; recorded in `acceptance.md` `### P1`
+    (installs and verifies `0`, both negative fixtures `1`, eight agents, no
+    missing or retired path, kept-line reproduced).
   - Verify: the `### P1` block of `acceptance.md` carries these keys —
     `global-install-exit:`, `global-verify-exit:`, `project-install-exit:`,
     `project-verify-exit:`, `negative-a-exit:`, `negative-b-exit:`, `kept-line:`
@@ -270,7 +283,7 @@ complete until task 9's recorded results exist (design D13).
     `for k in global-install-exit global-verify-exit project-install-exit project-verify-exit negative-a-exit negative-b-exit kept-line; do grep -q "^$k:" openspec/changes/reconcile-agent-first-documentation-and-verify-execution/acceptance.md || { echo "missing $k"; exit 1; }; done`
     exiting 0, and the recorded `negative-a-exit:`/`negative-b-exit:` values being
     non-zero while the two install and two verify exits are `0`.
-- [ ] 9.2 **(manual)** Execute design D9 (P2) as a separate operator session: one
+- [x] 9.2 **(manual)** Execute design D9 (P2) as a separate operator session: one
   already-authored standalone change in a disposable repository, authored and
   validated through upstream OpenSpec, driven by `opsx-orchestrator` with
   `START_CHANGE`, and archived. Record the ledger path and its standalone row, the
@@ -279,11 +292,15 @@ complete until task 9's recorded results exist (design D13).
   tracked-worktree result), and the final `git status --porcelain -uall`.
   - Observable result: the standalone form is proved to drive an already-authored
     change to archive with no writer dispatch and a clean handoff.
+  - Closed 2026-12-10 by operator attestation, not by keyed reproduction: the
+    operator drove three changes through `START_CHANGE: <slug>` and reported they
+    worked flawlessly. `acceptance.md` `### P2` records the statement; session ids,
+    ledger paths, and commit identities were not captured and are recorded as such.
   - Verify: the `### P2` block of `acceptance.md` carries `base:`, `session-id:`,
     `ledger:`, `writer-dispatch:`, `archive-commit:`, `final-head:`, `worktree:`
     (`A=openspec/changes/reconcile-agent-first-documentation-and-verify-execution/acceptance.md; for k in base session-id ledger writer-dispatch archive-commit final-head worktree; do grep -q "^$k:" "$A" || { echo "missing $k"; exit 1; }; done`
     exits 0), and the recorded `writer-dispatch:` value is `none`.
-- [ ] 9.3 **(manual)** Execute design D10 (P3) as a second separate operator
+- [x] 9.3 **(manual)** Execute design D10 (P3) as a second separate operator
   session in a disposable repository: a multi-change Markdown plan that runs in
   dependency order, stops before its `human_gates` entry without starting it,
   resumes after the operator's own approval with `MODE: resume` and
@@ -296,6 +313,9 @@ complete until task 9's recorded results exist (design D13).
   - Observable result: dependency order, the gate stop, the operator-approved
     resume, review closure with named evidence, the accepted-content commit, and the
     clean-`HEAD` handoff are all recorded from one multi-change plan session.
+  - Closed 2026-12-10 by operator attestation of the 2026-12-09 observation, not by
+    keyed reproduction; `acceptance.md` `### P3` records the attested outcome and
+    marks each uncaptured key `not captured`.
   - Verify: the `### P3` block of `acceptance.md` carries `base:`, `change-order:`,
     `gate-stop:`, `resume-command:`, `blocker:`, `closure-evidence:`,
     `accepted-commit:`, `final-head:`, `worktree:`
@@ -319,6 +339,11 @@ complete until task 9's recorded results exist (design D13).
     (`A=openspec/changes/reconcile-agent-first-documentation-and-verify-execution/acceptance.md; for k in path-check validate-before validate-after entry-point children materialization-commit; do grep -q "^$k:" "$A" || { echo "missing $k"; exit 1; }; done`
     exits 0); `path-check:` records no path for all six retired executables; and
     both recorded validator exits are `0`.
+  - Status 2026-12-10: **not executed.** The operator deferred P4 on 2026-12-09
+    and it was not run at close-out. `acceptance.md` `### P4` carries the block
+    with every key marked `not executed` and a carry-forward disposition. This
+    documentation-only change does not touch split materialization, so the
+    procedure is unproved rather than known broken.
 - [ ] 9.5 **(manual)** Execute design D12 (P5) in the operator session: record
   `openspec --version`, re-run `openspec validate --all --strict` and
   `python3 -m unittest discover -t . -s tests` with their exit codes, confirm
@@ -331,7 +356,17 @@ complete until task 9's recorded results exist (design D13).
     `validate-all-exit:`, `suite-exit:`, `specs-diff:`, `archive-identity:`
     (`A=openspec/changes/reconcile-agent-first-documentation-and-verify-execution/acceptance.md; for k in openspec-version validate-all-exit suite-exit specs-diff archive-identity; do grep -q "^$k:" "$A" || { echo "missing $k"; exit 1; }; done`
     exits 0); the two exit values are `0`; and `specs-diff:` records no output.
-- [ ] 9.6 **(manual)** Compose
+  - Status 2026-12-10: executed, and its own check fails on one value. Recorded
+    in `acceptance.md` `### P5`: `openspec-version: 2.3.0`, `suite-exit: 0`,
+    `specs-diff: none`, `archive-identity: cc0378c`, but
+    `validate-all-exit: 1`. Finding F1 records why: 2.3.0 (installed
+    2026-12-10T03:11:44Z, after the 1.9.0 gates at `f9424a9`) fails 22
+    pre-existing specs under `--strict` on a new requirement-length warning, with
+    `openspec/specs/` untouched by this change. Disposition: follow-up change to
+    satisfy the requirement-length rule; this change must not edit spec text to
+    make the gate pass, so the box stays unchecked and the finding is carried
+    forward.
+- [x] 9.6 **(manual)** Compose
   `openspec/changes/reconcile-agent-first-documentation-and-verify-execution/acceptance.md`
   from 9.1–9.5, with one block per procedure (`### P1` … `### P5`) carrying the
   exact commands run, exit codes, observed output, the recorded evidence, and any

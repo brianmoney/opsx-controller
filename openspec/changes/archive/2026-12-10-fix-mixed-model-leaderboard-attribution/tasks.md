@@ -1,3 +1,7 @@
+> Not started. Archived as moot on 2026-12-10; see README.md for the disposition
+> and the two retirements that removed this change's premise. The boxes below
+> are intentionally left unchecked.
+
 ## 1. Fix leaderboard model attribution
 
 - [ ] 1.1 In `_build_leaderboard` (`lib/metrics/aggregator.py:900-930`),

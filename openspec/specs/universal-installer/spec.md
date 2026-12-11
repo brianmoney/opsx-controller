@@ -9,28 +9,10 @@ Provides a single repository-root installer that deploys every supported adapter
 ### Requirement: Universal installer supports selection and verification flags
 
 The universal installer SHALL accept `--global`, `--project <path>`, `--verify`,
-and `--dry-run` with the same semantics as the adapter installers, and SHALL
-accept an `--only <adapter>` flag that limits installation to a subset of
-adapters. When `--only` is omitted, all four adapters SHALL be installed.
-
-`--verify` SHALL be a verification mode that performs no write: it SHALL assert
-that the retained inventory is present, and that no retired artifact that is
-attributable to OPSX is present, for each selected adapter at the selected scope,
-and it SHALL exit non-zero when either assertion fails. A retired path that is
-present but matches no attribution tier SHALL be reported by path without failing,
-because the installers are forbidden to remove it.
-
-A retired path whose producing source this change deleted — the deterministic
-executables, the runtime and supervisor packages, the sample pair, and the
-supervised and controller-round execution agent copies — is source-absent, and the
-files a previous install left at those paths carry no generated marker. `--verify`
-on such a machine SHALL therefore report those paths and SHALL exit zero when the
-retained inventory is present; it SHALL NOT report them as a failed removal, and it
-SHALL NOT delete them. A clean install into an empty scope SHALL produce none of
-them.
-
-`--dry-run` SHALL be a preview mode that reports what would be installed and
-removed and performs no write.
+and `--dry-run` with the same semantics as the adapter installers, and SHALL accept
+an `--only <adapter>` flag that limits installation to a subset of adapters. When
+`--only` is omitted, all four adapters SHALL be installed. `--dry-run` SHALL be a
+preview mode that reports what would be installed and removed and performs no write.
 
 #### Scenario: Installing a subset with --only
 
@@ -83,27 +65,11 @@ NOT reimplement an adapter-specific step.
 
 ### Requirement: Universal installer deploys every adapter and the retained shared payload
 
-The repository SHALL provide an `install.sh` at the repository root that
-installs all four supported adapters (opencode, claude-code, codex-cli, dsh) in
-one invocation. Running the universal installer SHALL have the same effect as
-running each individual adapter installer's corresponding command. The adapter
-set SHALL remain exactly those four; this change adds no adapter and removes
-none.
-
-The universal installer SHALL deploy the retained shared payload through the same
-shared mechanism the shared-payload adapter installers use, so the installed
-layout — the `plan_validator.py` module, the `opsx-validate` entry point, and the
-plan-authoring reference — is identical whether the universal installer or one of
-the OpenCode, Claude Code, or Codex CLI adapters performed the install. The
-`dsh` adapter installs the support README and the `plan-authoring.md` reference
-only, so a universal install's dsh subtree carries those two documents and no
-executable and no validator module.
-
-The universal installer SHALL NOT deploy a deterministic runtime executable or
-runtime package, a sample plan pair, a supervision or autopilot service unit,
-template, or runbook, a supervisor or worker shell wrapper, a supervised agent, a
-controller-round execution agent copy, a retired skill, or the usage-emitter
-plugin.
+The repository SHALL provide an `install.sh` at the repository root that installs all
+four supported adapters (opencode, claude-code, codex-cli, dsh) in one invocation, and
+running it SHALL have the same effect as running each individual adapter installer's
+corresponding command. The adapter set SHALL remain exactly those four; this change adds no adapter
+and removes none.
 
 #### Scenario: Universal global install deploys every adapter
 
@@ -142,3 +108,79 @@ plugin.
 - **THEN** no retired executable, runtime package, service packaging, worker
   wrapper, supervised agent, controller-round execution agent, retired skill, or
   usage-emitter plugin is present in any client's installed tree
+
+### Requirement: Verification asserts the retained inventory and fails on an attributable retired artifact
+
+`--verify` SHALL be a verification mode that performs no write: it SHALL assert that
+the retained inventory is present, and that no retired artifact attributable to OPSX
+is present, for each selected adapter at the selected scope, and SHALL exit non-zero
+when either assertion fails. A retired path that is present but matches no attribution
+tier SHALL be reported by path without failing, because the installers are forbidden
+to remove it.
+
+#### Scenario: A failed assertion names the selected adapter and scope
+
+- **WHEN** an operator runs `bash install.sh --global --only codex-cli --verify` on a
+  machine where the codex-cli retained inventory is incomplete
+- **THEN** the report names the missing retained paths for codex-cli at global scope
+  and the exit status is non-zero
+
+### Requirement: A source-absent retired path verifies without failing
+
+A retired path whose producing source this change deleted — the deterministic
+executables, the runtime and supervisor packages, the sample pair, and the supervised
+and controller-round execution agent copies — is source-absent, and the files a
+previous install left there carry no generated marker. `--verify` SHALL report those
+paths and SHALL exit zero when the retained inventory is present, and SHALL NOT report
+them as a failed removal or delete them.
+
+#### Scenario: A pre-change machine with retired copies verifies zero
+
+- **WHEN** an operator runs `bash install.sh --global --verify` on a machine carrying a
+  complete retained inventory and the source-absent copies a previous install left
+- **THEN** those copies are reported by path, none is reported as a failed removal, and
+  the exit status is zero
+
+### Requirement: A universal install deploys the shared payload through the same mechanism
+
+The universal installer SHALL deploy the retained shared payload through the same
+shared mechanism the shared-payload adapter installers use, so the installed layout —
+the `plan_validator.py` module, the `opsx-validate` entry point, and the plan-authoring
+reference — is identical whether the universal installer or one of the OpenCode,
+Claude Code, or Codex CLI adapters performed the install.
+
+#### Scenario: The universal installer lands the payload the adapter installers land
+
+- **WHEN** an operator runs `bash install.sh --global` and then the Claude Code
+  adapter's global installer on two otherwise empty machines
+- **THEN** the `plan_validator.py` module, the `opsx-validate` entry point, and the
+  plan-authoring reference sit at the same paths with the same content on both
+
+### Requirement: A universal install's dsh subtree carries no executable or validator
+
+The `dsh` adapter installs the support README and the `plan-authoring.md` reference
+only, so a universal install's dsh subtree SHALL carry those two documents and no
+executable and no validator module.
+
+#### Scenario: The universal install writes no executable into the dsh subtree
+
+- **WHEN** an operator runs `bash install.sh --global` and lists the dsh support
+  directory
+- **THEN** it holds the support README and the `plan-authoring.md` reference, and no
+  `plan_validator.py` module, no `opsx-validate` entry point, and no other executable
+
+### Requirement: A universal install deploys no retired artifact
+
+The universal installer SHALL NOT deploy a deterministic runtime executable or runtime
+package, a sample plan pair, a supervision or autopilot service unit, template, or
+runbook, a supervisor or worker shell wrapper, a supervised agent, a controller-round
+execution agent copy, a retired skill, or the usage-emitter plugin. A clean install
+into an empty scope SHALL produce none of them.
+
+#### Scenario: A clean universal install of either scope holds no retired artifact
+
+- **WHEN** an operator runs `bash install.sh --global` and `bash install.sh --project
+  /path/to/project` into empty scopes and searches both trees
+- **THEN** neither tree holds a runtime executable, a runtime package, a service unit,
+  template or runbook, a worker wrapper, a supervised agent, a controller-round
+  execution agent copy, a retired skill, or a usage-emitter plugin
