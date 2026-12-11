@@ -1,85 +1,219 @@
 # opsx-controller
 
-**One orchestrator agent, seven specialized agents, and upstream OpenSpec per change.**
+**Plan a feature in phases. Let one orchestrator deliver the entire plan.**
 
-`opsx-controller` is the controller layer above upstream OpenSpec. You write an
-implementation plan in Markdown; the native OpenCode **`opsx-orchestrator`**
-agent conducts it change by change — author, implement, review, fix while
-narrowing, archive, and hand off — delegating every unit of work to a
-specialized agent. Upstream OpenSpec keeps ownership of each change's propose,
-apply, archive, and verify.
+`opsx-controller` extends [OpenSpec](https://github.com/Fission-AI/OpenSpec)
+from individual changes to multi-phase implementation plans. Describe a large
+feature, migration, or refactor as a Markdown plan containing multiple OpenSpec
+changes, then hand that plan to the native OpenCode `opsx-orchestrator` agent.
 
-The deterministic `opsx-plan` / `opsx-run` runtime this repository was
-originally built on is **retired**: there is no TOML compiler, compiled
-manifest, watcher or autopilot, supervised service, controller-round
-distribution, or DSH dispatch shim. The Markdown plan is the direct input, and
-the read-only `opsx-validate` checker replaces the compile-time gate.
+The orchestrator works through the dependency order, delegates each change to
+specialized agents, independently reviews the results, corrects blocking defects,
+archives accepted changes, and continues to the next change without requiring
+an operator prompt at every step.
 
-References: [plan authoring](core/plan-authoring.md) ·
-[phase protocol](core/phase-protocol.md) ·
-[adapter support and installer](docs/adapters.md)
+The maintainer has repeatedly run a single orchestrator session for **more than
+48 hours**. A documented [admin-panel delivery](docs/handoffs/2026-11-25-admin-panel-plan-delivered.md)
+also records completion of a four-phase plan, including ten archived runnable
+changes in phases 2–4, with local Git handoff evidence. These are usage examples, not a guaranteed runtime or unattended
+completion benchmark.
 
-## How a run works
+## Quick start
 
-The orchestrator holds no edit and no shell capability. It resolves the plan,
-the acceptance tier, the human gates, and the dependency order, then for every
-orchestrator-owned change dispatches:
+**1. Install the OpenCode adapter.** From a clone of this repository:
 
-```text
-resolve → author → validate → implement → review → fix while narrowing
-        → archive → handoff record → next change
+```bash
+bash install.sh --global --only opencode
 ```
 
-It stops only at a declared human gate or another canonical stop boundary, and
-delivery is local: no push, pull request, or merge. A change counts as complete
-only when its accepted source and plan are present at `HEAD` and the archiver's
-clean-`HEAD` record is verified.
+OpenSpec CLI 2.3.0 or newer and configured models for the four agent roles are
+required; see [model configuration](#model-configuration) and the
+[adapter reference](docs/adapters.md) for setup.
 
-## Architecture at a glance
+**2. Author a phased plan.** In OpenCode, working in the target repository:
 
-The orchestrator is the only execution authority and delegates every unit of
-work. Authoring happens before it; the per-change OpenSpec workflow sits beside
-it, not inside it.
+```text
+/opsx-plan Implement a new API, migrate existing consumers, and add an admin UI.
+```
+
+The command writes a Markdown plan, normally under `docs/plans/`, and checks
+its structure with `opsx-validate`. Inspect the plan before running it:
+the phases, change boundaries, dependencies, success parameters, acceptance
+tier, and human gates define the orchestrator's authority.
+
+**3. Run the plan.** Select the `opsx-orchestrator` agent in OpenCode and send
+the actual plan path:
+
+```text
+PLAN: docs/plans/api-migration-plan.md
+ACCEPTANCE: phase
+```
+
+The filename above is illustrative. An omitted `HUMAN_GATES` preserves the
+plan's declared human gates. No wall-clock limit is imposed by default;
+set `BUDGET` explicitly if you want one.
+
+## From a feature request to a completed plan
+
+A plan contains phases; each phase contains one or more named OpenSpec changes.
+Each change specifies its dependencies, capabilities, scope, non-goals, and
+verifiable success parameters. The plan can also declare cross-change completion
+criteria and human decision boundaries.
+
+The following example shows three phases and five changes. Arrows represent
+prerequisites, not parallel execution. The same orchestrator session conducts
+the entire authorized sequence, completing and recording each change before
+starting the next.
 
 ```mermaid
 flowchart TB
-    OP["Operator<br/>PLAN · START_CHANGE · CHANGE"]
-    PLAN["opsx-plan<br/>authoring command + skill"]
-    VALIDATE["opsx-validate<br/>read-only structural check"]
-    ORCH["opsx-orchestrator<br/>sole execution authority<br/>no edit · no shell"]
-    SKILL["opsx-controller skill<br/>reference only"]
-    UPSTREAM["Upstream OpenSpec<br/>propose · apply · archive · verify"]
+    REQUEST["Feature request / design / review findings"]
+    AUTHOR["/opsx-plan<br/>Author the phased Markdown plan"]
+    VALIDATE["opsx-validate<br/>Read-only structural validation"]
+    REQUEST --> AUTHOR --> VALIDATE
+    VALIDATE --> ORCH["opsx-orchestrator<br/>One session · dependency-aware execution"]
 
-    subgraph WORKERS["Delegated workers"]
-        WRITER["opsx-change-writer<br/>author"]
-        IMPL["opsx-implementer<br/>implement"]
-        REVIEW["opsx-review<br/>review"]
-        HYGIENE["opsx-repo-hygiene<br/>hygiene"]
-        ARCHIVER["opsx-archiver<br/>archive"]
-        AUDITOR["opsx-integration-auditor<br/>release audit"]
-        SPLIT["opsx-split-materializer<br/>split"]
+    subgraph P1["Phase 1 · Foundation"]
+        direction LR
+        A["add-data-model"] --> B["add-service-api"]
+    end
+    subgraph P2["Phase 2 · Integration"]
+        direction LR
+        C["migrate-consumers"]
+        D["add-admin-ui"]
+    end
+    subgraph P3["Phase 3 · Qualification"]
+        E["verify-integration"]
     end
 
-    OP --> PLAN --> VALIDATE --> ORCH
-    OP -. standalone change authored first .-> UPSTREAM
-    UPSTREAM -. START_CHANGE .-> ORCH
-    SKILL -. documents the contract .-> ORCH
+    ORCH --> A
+    B --> C
+    B --> D
+    C --> E
+    D --> E
+    E --> DONE["Plan complete<br/>Archived changes · accepted source at HEAD"]
 
-    ORCH --> WRITER
-    ORCH --> IMPL
-    ORCH --> REVIEW
-    ORCH --> HYGIENE
-    ORCH --> ARCHIVER
-    ORCH --> AUDITOR
-    ORCH --> SPLIT
+    classDef planning fill:#E0E7FF,stroke:#6366F1,color:#1E1B4B
+    classDef control fill:#1E3A5F,stroke:#4779AD,color:#FFFFFF
+    classDef change fill:#E6F4F1,stroke:#39877A,color:#123C37
+    classDef done fill:#DCFCE7,stroke:#39834E,color:#14532D
+    class AUTHOR,VALIDATE planning
+    class ORCH control
+    class A,B,C,D,E change
+    class DONE done
 ```
 
-`opsx-change-writer` is dispatched only for a named plan; a standalone change
-must already be authored through upstream OpenSpec. Split materialization is
-optional and requires exact authority, never general autonomy.
+Unlike a list of loosely related coding prompts, the plan establishes the order
+and acceptance criteria before implementation begins. It is the direct input
+to execution; no compilation, generated manifest, or separate scheduler is
+required.
 
-Open [`docs/org-chart.html`](docs/org-chart.html) in a browser for the
-interactive version, including the reference layers and hard boundaries.
+See [the plan authoring reference](core/plan-authoring.md) for the exact
+Markdown format and [an archived implementation plan](openspec/plans/archived/agent-first-architecture-overhaul-plan.md)
+for a real example.
+
+## How agents and skills work together
+
+The orchestrator is the sole execution authority. It has no edit or shell
+capability of its own. It resolves scope, selects the next eligible change,
+dispatches workers, judges evidence, and records the outcome. Workers operate
+on one bounded change at a time; no two writers work on the same worktree
+simultaneously.
+
+The workflow below repeats for every change in the plan. It depicts the
+normal path, the independent review/fix loop, and the release-only handoff.
+
+```mermaid
+flowchart TB
+    PLAN["Validated Markdown plan"]
+    REF["opsx-controller skill<br/>Workflow reference"]
+    ORCH["opsx-orchestrator<br/>Scope · sequencing · gates · evidence"]
+    PLAN --> ORCH
+    REF -. guides .-> ORCH
+    ORCH --> NEXT{"Next eligible change?"}
+    NEXT -->|None remaining| DONE["Evaluate plan completion"]
+    NEXT -->|Human gate| STOP["Stop and report resume instruction"]
+    NEXT -->|Authorized| RESOLVE["Read-only scout<br/>Resolve artifacts and baseline"]
+
+    RESOLVE -->|Missing or stale| WRITE["opsx-change-writer<br/>Author or amend missing/stale artifacts"]
+    WRITE --> VALID["OpenSpec strict change validation"]
+    RESOLVE -->|Already authored and current| SIZING
+    VALID --> SIZING{"Authorized split selected?"}
+    SIZING -->|Yes| SPLIT["opsx-split-materializer<br/>Commit authorized replacement"]
+    SPLIT --> NEXT
+    SIZING -->|No| IMPL["opsx-implementer<br/>Implement tasks and gather evidence"]
+    IMPL --> REVIEW["opsx-review<br/>Fresh independent read-only review"]
+    REVIEW --> DECIDE{"Orchestrator evaluates review"}
+    DECIDE -->|Scoped blockers / narrowing| IMPL
+    DECIDE -->|Non-converging or stop boundary| STOP
+    DECIDE -->|Accepted| ARCH["opsx-archiver<br/>Archive and commit accepted paths"]
+    ARCH --> HEAD["Verify clean HEAD<br/>Accepted source and plan"]
+    HEAD --> TIER{"Release acceptance?"}
+    TIER -->|No| RECORD["Record handoff in run ledger"]
+    TIER -->|Yes| AUDIT["opsx-integration-auditor<br/>Independent release handoff audit"]
+    AUDIT -->|Ready| RECORD
+    AUDIT -->|Scoped repair| HYGIENE["opsx-repo-hygiene<br/>Repair accepted handoff paths"]
+    HYGIENE --> AUDIT
+    AUDIT -->|Blocking / stop boundary| STOP
+    RECORD --> NEXT
+
+    UP["Upstream OpenSpec<br/>propose · apply · verify · archive"]
+    UP -. per-change workflow .-> WRITE
+    UP -.-> IMPL
+    UP -.-> REVIEW
+    UP -.-> ARCH
+
+    classDef control fill:#1E3A5F,stroke:#4779AD,color:#FFFFFF
+    classDef worker fill:#E6F4F1,stroke:#39877A,color:#123C37
+    classDef reference fill:#E0E7FF,stroke:#6366F1,color:#1E1B4B
+    classDef decision fill:#FFF1D6,stroke:#BD8B32,color:#593B0C
+    classDef stop fill:#FCE7E7,stroke:#B45353,color:#751E1E
+    classDef done fill:#DCFCE7,stroke:#39834E,color:#14532D
+    class ORCH control
+    class RESOLVE,WRITE,IMPL,REVIEW,ARCH,AUDIT,HYGIENE,SPLIT worker
+    class UP,REF reference
+    class NEXT,DECIDE,TIER,SIZING decision
+    class STOP stop
+    class DONE,RECORD done
+```
+
+### Why the orchestrator can keep working
+
+- **Independent review.** Every review uses a fresh read-only session and a
+  frozen candidate diff. The implementer does not review its own work.
+- **Evidence-driven correction.** The orchestrator continues corrective rounds
+  only while blocking findings shrink by stable identity and closure evidence
+  proves the resolved findings. There is no arbitrary numeric round cap.
+- **Explicit acceptance.** `poc` checks the core path and mandatory safety;
+  `phase` enforces phase success parameters and required gates; `release` adds
+  qualification evidence and an independent integration audit before handoff.
+- **Durable change boundaries.** An archive-only commit is insufficient:
+  the accepted implementation and named plan must be present at `HEAD`,
+  and the archiver's clean-`HEAD` handoff must be verified.
+- **Scoped autonomy.** The orchestrator continues without routine approval,
+  but stops at declared human gates or other canonical stop conditions.
+  Delivery is local only: no push, pull request, or merge.
+- **Recorded progress.** The run ledger records checkpoints and events;
+  `MODE: resume` continues the latest ledger without repeating completed stages.
+
+Release qualification occurs before archive; the release-only audit occurs
+afterward. At `poc` and `phase`, the archiver's verified handoff is sufficient;
+there is no additional integration-auditor dispatch.
+
+The optional `opsx-split-materializer` branch is outside the ordinary loop. When
+exact authority permits a genuinely orthogonal change to be split, it freezes
+the donor, updates the tracked plan and dependency bindings, and commits the
+authorized replacement before the orchestrator conducts the resulting nodes.
+A reviewer verdict or general autonomy alone cannot authorize a split.
+
+For a standalone change, use upstream OpenSpec to author the artifacts first;
+the orchestrator then runs the same implementation-to-handoff workflow without
+the change-writer.
+
+See [phase protocol](core/phase-protocol.md),
+[orchestrator contract](core/phase-agents/orchestrator.md), and the
+[interactive agent organization chart](docs/org-chart.html) (open in a browser)
+for more detail.
 
 ## Native modes
 
@@ -113,7 +247,7 @@ orchestrator never authors it. If the artifacts are missing, run the upstream
 propose/apply path for the slug first.
 
 Inputs fail closed before any worker starts: `PLAN` together with
-`START_CHANGE`, both standalone selectors at once, more than one selected slug,
+`START_CHANGE`, both standalone selectors at once, more than one standalone slug,
 an unknown `HUMAN_GATES` entry, or an invalid acceptance value.
 
 The orchestrator processes changes in plan dependency order and starts a change
@@ -225,6 +359,14 @@ fix the configuration; exit `2` means the tool could not be run as asked. The
 installer invokes `scripts/opsx-models --adapter <name>` from the checkout; the
 ladder is defined in `lib/models/resolver.py`. See
 [`models.example.toml`](models.example.toml) for the full commented example.
+
+## Migration from the retired runtime
+
+The deterministic `opsx-plan` / `opsx-run` runtime is retired. There is no TOML
+compiler, compiled manifest, watcher or autopilot, supervised service,
+controller-round distribution, or DSH dispatch shim. The Markdown plan is the
+direct input; the read-only `opsx-validate` checker replaces the compile-time
+gate. See [adapter support and installer cleanup](docs/adapters.md).
 
 ## History and run state
 
