@@ -40,8 +40,8 @@ Workflow:
 
 Command namespaces:
 
-- Upstream OpenSpec provides per-change commands (`/opsx:propose`,
-  `/opsx:apply`, `/opsx:archive`).
+- Upstream OpenSpec provides per-change commands (`/openspec-propose`,
+  `/openspec-apply-change`, `/openspec-archive-change`).
 - The `opsx-orchestrator` conducts plan-level work; `opsx-validate` (or
   `scripts/opsx-validate` from a repository checkout) validates plan structure.
 

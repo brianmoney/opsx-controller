@@ -52,6 +52,32 @@ from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
 _AGENTS = _REPO / "adapters" / "opencode" / "agents"
+_IMPLEMENTER_TEMPLATE = (
+    _REPO / "adapters" / "opencode" / "agent-templates" / "opsx-implementer.md.tmpl"
+)
+
+#: The implementer's apply-guidance lookup, in the order the capability
+#: requires: the 2.x project skill first, then the 2.x home skill, then the
+#: three legacy 1.x ``opsx-apply.md`` command paths as fallbacks.
+IMPLEMENTER_APPLY_GUIDANCE_CANDIDATES = (
+    "- `<repo>/.agents/skills/openspec-apply-change/SKILL.md`",
+    "- `<expanded-home>/.agents/skills/openspec-apply-change/SKILL.md`",
+    "- `<repo>/.opencode/commands/opsx-apply.md`",
+    "- `<expanded-home>/.config/opencode/commands/opsx-apply.md`",
+    "- `<expanded-home>/.config/opencode/command/opsx-apply.md`",
+)
+
+#: The external-directory entry that makes candidate 2 reachable. The home-scope
+#: skill lives outside the agent workspace, so without this entry the read
+#: matches only ``"*": deny`` and can never succeed.
+HOME_SKILL_SCOPE = "~/.agents/skills/**"
+
+#: A path under the home skill scope, used to prove the allowance resolves.
+HOME_SKILL_READ_PATH = "~/.agents/skills/openspec-apply-change/SKILL.md"
+
+#: An unrelated external path. Nothing but ``"*"`` may match it, so it is the
+#: control proving the boundary was widened for one glob and not removed.
+UNRELATED_EXTERNAL_PATH = "~/.ssh/id_ed25519"
 
 #: The eight native roles the plan names. These are the retained roles, each
 #: generated from a ``core/phase-agents/<role>.md`` body; the generated
@@ -181,6 +207,57 @@ def _parse_mapping(lines: list[str]) -> dict[str, object]:
         mapping[key] = _parse_mapping(children)
         index = cursor
     return mapping
+
+
+def _frontmatter_of(title: str, text: str) -> list[str]:
+    """Return the frontmatter lines of ``text``, for a named artifact ``title``.
+
+    The same reader as ``_frontmatter_lines``, but over arbitrary text, so the
+    generated agent and its template can be asserted as one contract.
+    """
+
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise AssertionError(f"{title}: frontmatter must open on line 1")
+    for index in range(1, min(len(lines), MAX_FRONTMATTER_LINES)):
+        if lines[index].strip() == "---":
+            return lines[1:index]
+    raise AssertionError(
+        f"{title}: no closing '---' within the first {MAX_FRONTMATTER_LINES} lines"
+    )
+
+
+def _external_directory_decision(mapping: dict[str, object], path: str) -> str:
+    """Resolve ``path`` against an ``external_directory`` permission map.
+
+    An explicit glob entry that matches wins; ``"*"`` is the fallback, so this
+    is the deny-preserving shape the capability describes. Only the pattern
+    shapes these files actually use are supported: an exact path, ``prefix/**``,
+    and ``prefix/*``. An unsupported shape raises rather than being guessed.
+    """
+
+    wildcard = mapping.get("*")
+    if not isinstance(wildcard, str):
+        raise AssertionError("external_directory: '*' is missing or not a scalar")
+
+    for pattern, value in mapping.items():
+        if pattern == "*" or not isinstance(value, str):
+            continue
+        if _external_pattern_matches(pattern, path):
+            return value
+    return wildcard
+
+
+def _external_pattern_matches(pattern: str, path: str) -> bool:
+    if pattern.endswith("/**"):
+        prefix = pattern[: -len("/**")]
+        return path == prefix or path.startswith(prefix + "/")
+    if pattern.endswith("/*"):
+        prefix = pattern[: -len("/*")]
+        if not path.startswith(prefix + "/"):
+            return False
+        return "/" not in path[len(prefix) + 1 :]
+    return pattern == path
 
 
 def _frontmatter(role: str) -> dict[str, object]:
@@ -429,6 +506,97 @@ class PermissionBoundaryTests(unittest.TestCase):
                 for value in permission.values():
                     if isinstance(value, str):
                         self.assertIn(value, {"allow", "deny", "ask"})
+
+
+class ImplementerApplyGuidanceTests(unittest.TestCase):
+    """The implementer finds 2.x apply guidance, and the boundary admits it.
+
+    Every assertion runs twice: against the template the change owns and
+    against the generated agent the shipped client reads. The template is the
+    authored source, so a re-tightening of its map fails here even before
+    regeneration; the generated file is what ships, so drift between the two
+    fails here too.
+    """
+
+    def _surfaces(self) -> tuple[tuple[str, str], ...]:
+        return (
+            ("template", _IMPLEMENTER_TEMPLATE.read_text(encoding="utf-8")),
+            ("generated", _text("opsx-implementer")),
+        )
+
+    def test_the_five_candidates_are_listed_in_skill_first_order(self) -> None:
+        """Project skill, home skill, then the three legacy command paths."""
+
+        self.assertEqual(len(IMPLEMENTER_APPLY_GUIDANCE_CANDIDATES), 5)
+        for title, text in self._surfaces():
+            with self.subTest(surface=title):
+                positions: list[int] = []
+                for candidate in IMPLEMENTER_APPLY_GUIDANCE_CANDIDATES:
+                    self.assertEqual(
+                        text.count(candidate),
+                        1,
+                        f"{title}: candidate {candidate!r} must appear exactly once",
+                    )
+                    positions.append(text.index(candidate))
+                self.assertEqual(
+                    positions,
+                    sorted(positions),
+                    f"{title}: candidates are out of order; expected "
+                    "project skill, home skill, then the legacy command paths",
+                )
+
+    def test_the_skill_tool_stays_denied(self) -> None:
+        for title, text in self._surfaces():
+            with self.subTest(surface=title):
+                permission = _parse_mapping(_frontmatter_of(title, text))["permission"]
+                self.assertIsInstance(permission, dict, f"{title}: permission mapping")
+                self.assertEqual(
+                    permission.get("skill"),
+                    "deny",
+                    f"{title}: the Skill tool must stay denied; the skill is read "
+                    "by exact path, not invoked",
+                )
+
+    def test_the_external_boundary_admits_the_home_skill_scope_only(self) -> None:
+        for title, text in self._surfaces():
+            with self.subTest(surface=title):
+                permission = _parse_mapping(_frontmatter_of(title, text))["permission"]
+                self.assertIsInstance(permission, dict, f"{title}: permission mapping")
+                external = permission.get("external_directory")
+                self.assertIsInstance(
+                    external, dict, f"{title}: external_directory must be a mapping"
+                )
+                self.assertEqual(
+                    external.get("*"),
+                    "deny",
+                    f"{title}: '*' must stay deny; the boundary is widened per glob",
+                )
+                self.assertEqual(
+                    external.get(HOME_SKILL_SCOPE),
+                    "allow",
+                    f"{title}: {HOME_SKILL_SCOPE} must be allow, or candidate 2 "
+                    "matches only '*' and the home-scope read can never succeed",
+                )
+                # Every pre-existing allowance is still present.
+                for existing in (
+                    "~/.config/opencode/**",
+                    "~/.config/opencode/command/*",
+                    "~/.config/opencode/commands/*",
+                ):
+                    with self.subTest(surface=title, entry=existing):
+                        self.assertEqual(external.get(existing), "allow")
+                # The allowance resolves for the skill path ...
+                self.assertEqual(
+                    _external_directory_decision(external, HOME_SKILL_READ_PATH),
+                    "allow",
+                    f"{title}: the home-scope skill path must resolve to allow",
+                )
+                # ... and an unrelated external path still resolves to deny.
+                self.assertEqual(
+                    _external_directory_decision(external, UNRELATED_EXTERNAL_PATH),
+                    "deny",
+                    f"{title}: {UNRELATED_EXTERNAL_PATH} must still resolve to deny",
+                )
 
 
 if __name__ == "__main__":

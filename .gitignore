@@ -1,6 +1,7 @@
 /.opencode/
 /.claude/
 /.codex/
+/.agents/
 
 .DS_Store
 Thumbs.db

@@ -45,7 +45,8 @@ Validator self-check:
 Codex plan-run is unsupported — the Codex adapter defines no plan-execution
 stage invokes. The authored plan is consumed by the model-level
 `opsx-orchestrator` under a client that runs it, or individual changes are
-applied through upstream `$openspec-apply`. Authoring itself needs no compile
+applied through upstream `$openspec-apply-change`. Authoring itself needs no
+compile
 adapter and no manifest.
 
 - Resolve the read-only validator entry point, project-first: use

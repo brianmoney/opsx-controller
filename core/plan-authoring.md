@@ -392,9 +392,9 @@ non-existent invocations.
 Upstream OpenSpec provides per-change commands. The exact spelling is
 generated tool-correctly per client by the core profile (OpenSpec 1.7.0+):
 
-- **OpenCode:** `/opsx-propose`, `/opsx-apply`, `/opsx-archive`
-- **Claude Code:** `/opsx:propose`, `/opsx:apply`, `/opsx:archive`
-- **Codex CLI:** `$openspec-propose`, `$openspec-apply`, `$openspec-archive`
+- **OpenCode:** `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change`
+- **Claude Code:** `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change`
+- **Codex CLI:** `$openspec-propose`, `$openspec-apply-change`, `$openspec-archive-change`
 - **dsh:** none — dsh has no slash commands or agent-selection flag; the
   upstream per-change operations run via the OpenSpec CLI directly, or through
   the plan loop.
