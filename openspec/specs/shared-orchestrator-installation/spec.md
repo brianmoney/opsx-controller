@@ -48,7 +48,7 @@ present on `PATH`, and SHALL NOT invoke any of them to perform model setup.
 
 #### Scenario: An advisory variant label installs rather than aborting
 
-- **WHEN** an operator runs an install whose resolved reviewer variant is `xhigh` or another label outside a documented advisory set
+- **WHEN** an operator configures the reviewer variant as `xhigh` or another label outside the documented advisory set and runs an install
 - **THEN** the install completes, the rendered artifact carries that label verbatim, and any finding about it is reported without changing the exit status
 
 ### Requirement: Each shared-payload adapter install deploys exactly the declared retained inventory

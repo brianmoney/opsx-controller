@@ -27,13 +27,15 @@
 #   3. [defaults].<role>_variant            in the repository-local file
 #   4. [defaults].<role>_variant            in the user-global file
 #   5. ambient OPSX_<ROLE>_VARIANT
-#   6. unset (the adapter keeps its built-in default: OpenCode reviewer xhigh,
-#      other OpenCode roles high)
+#   6. unset (the adapter keeps its built-in default: `high` for every
+#      OpenCode role)
 #
 # A variant label is a pass-through value, not a closed set. Effort vocabularies
 # are provider- and model-specific, so a label the tooling does not document is
-# reported as an advisory and still installed verbatim. Re-run the adapter
-# install script after changing a model or a variant.
+# reported as an advisory and still installed verbatim. A model that exposes a
+# provider-specific effort label (for example `xhigh`) must have it configured
+# explicitly; the built-in defaults stay within the documented set. Re-run the
+# adapter install script after changing a model or a variant.
 #
 # Identifier syntax is adapter-specific:
 #   - opencode requires "provider/model" (e.g. "deepseek/deepseek-v4-pro")

@@ -30,9 +30,11 @@ Validator note:
 - `/opsx-controller:opsx-plan` authors the markdown plan document in Claude
   Code, following the shared reference `core/plan-authoring.md`.
 - Authoring uses the read-only structural validator, not a compile step: run
-  `scripts/opsx-validate <doc>` from a repository checkout, or `opsx-validate
-  <doc>` once it is on `PATH`. There is no compile step, no compile adapter, no
-  `controller` model, and no TOML manifest involved.
+  `scripts/opsx-validate <doc>` from a repository checkout,
+  `.opsx-controller/bin/opsx-validate <doc>` after a project install,
+  `~/.local/bin/opsx-validate <doc>` after a global install, or
+  `opsx-validate <doc>` when it is on `PATH`. There is no compile step, no
+  compile adapter, no `controller` model, and no TOML manifest involved.
 - If no validator entry point resolves, the skill must report that the document
   was authored but not validated, naming the missing entry point; `exit 2` means
   the check could not run at all, which is an environment problem rather than an

@@ -51,14 +51,16 @@ adapter and no manifest.
 
 - Resolve the read-only validator entry point, project-first: use
   `scripts/opsx-validate` from the repository checkout when it exists,
+  otherwise `.opsx-controller/bin/opsx-validate` after a project install,
+  otherwise `~/.local/bin/opsx-validate` after a global install, and
   otherwise `opsx-validate` when it resolves on `PATH`.
 - Run the validator over the authored document and read its diagnostics. A
   valid document prints nothing and exits zero; a diagnostic names the
   offending section, slug, edge, gate, or split field. Fix each defect the
   diagnostics name and re-run until it exits zero.
-- When no validator entry point resolves, report honestly: state that the
-  Markdown plan was authored but not validated, and name the missing entry
-  point. Exit `2` means the check could not run at all — report that as an
+- When none of those validator entry points resolves, report honestly: state
+  that the Markdown plan was authored but not validated, and name the missing
+  entry point. Exit `2` means the check could not run at all — report that as an
   environment problem, not an authoring defect.
 - The validator proves a split entry's mapped obligation partition only.
   Completeness of an obligation map, each child's need for each predecessor,

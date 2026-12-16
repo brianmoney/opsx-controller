@@ -64,10 +64,13 @@ OPSX_MODEL_ROLES=(CONTROLLER IMPLEMENTER REVIEWER ARCHIVER)
 
 # Built-in reasoning-variant defaults per role, used when no
 # OPSX_<ROLE>_VARIANT is resolved from models.toml or the environment.
-# These match the historical hardcoded `variant:` frontmatter values.
+# Every default is a canonical label (low/medium/high/max). Provider-specific
+# labels such as `xhigh` are not valid for every model, so they are never used
+# as a default; configure one explicitly with `<role>_variant` when the
+# selected model exposes it.
 OPSX_VARIANT_DEFAULT_CONTROLLER=high
 OPSX_VARIANT_DEFAULT_IMPLEMENTER=high
-OPSX_VARIANT_DEFAULT_REVIEWER=xhigh
+OPSX_VARIANT_DEFAULT_REVIEWER=high
 OPSX_VARIANT_DEFAULT_ARCHIVER=high
 # Line-based {env:OPSX_<ROLE>_MODEL} / {env:OPSX_<ROLE>_VARIANT}
 # substitution. Works for any text agent format (OpenCode's .md frontmatter,

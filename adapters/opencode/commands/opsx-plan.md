@@ -97,15 +97,19 @@ Before writing, read:
 
 Validator self-check:
 
-- Run `scripts/opsx-validate <doc>` from the repository checkout, or
+- Resolve the validator entry point and run the first that exists:
+  `scripts/opsx-validate <doc>` from the repository checkout,
+  `.opsx-controller/bin/opsx-validate <doc>` after a project install,
+  `~/.local/bin/opsx-validate <doc>` after a global install, or
   `opsx-validate <doc>` when the entry point is on `PATH`.
 - A clean run prints no diagnostic and exits zero. Fix the section, slug,
   dependency, phase, gate, acceptance, or split defect every diagnostic names,
   then re-run until it exits zero.
 - Never invoke a `~/.local/bin/opsx-plan` executable for this check. The
   self-check needs no compiler, no manifest, no model, and no run state.
-- If neither entry point resolves, report in the final response that the plan
-  was authored but not validated, and name the entry point you could not find.
+- If none of those entry points resolves, report in the final response that the
+  plan was authored but not validated, and name the entry point you could not
+  find.
 
 Self-verification before the final response:
 

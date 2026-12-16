@@ -1115,6 +1115,34 @@ class ModelConfigurationWiringTests(unittest.TestCase):
                 "a reviewer-only edit must not change %s" % name,
             )
 
+    def test_unconfigured_reviewer_uses_canonical_high_default(self) -> None:
+        """With no variant in the file or environment, the built-in reviewer
+        default is the canonical ``high`` label rather than a provider-specific
+        label such as ``xhigh``.
+
+        A default outside the selected model's variant vocabulary makes the
+        installed reviewer fail at session start (for example a model whose
+        variants are only low/high/max). The other roles still default to
+        ``high``.
+        """
+        self.write_models(self.FOUR_ROLE_DEFAULTS)
+        proc = self.install_ok(self.model_env())
+
+        reviewer = self.agent_frontmatter("opsx-review")
+        self.assertEqual(reviewer["variant"], "high")
+        for name in (
+            "opsx-implementer",
+            "opsx-archiver",
+            "opsx-orchestrator",
+            "opsx-integration-auditor",
+            "opsx-change-writer",
+            "opsx-repo-hygiene",
+            "opsx-split-materializer",
+        ):
+            with self.subTest(agent=name):
+                self.assertEqual(self.agent_frontmatter(name)["variant"], "high")
+        self.assertNotIn("variant '", proc.stderr)
+
     # -- 3.4 -----------------------------------------------------------------
 
     def test_environment_supplies_a_variant_when_no_file_entry_exists(self) -> None:
@@ -1245,13 +1273,12 @@ class ModelConfigurationWiringTests(unittest.TestCase):
     # -- 3.6 -----------------------------------------------------------------
 
     def test_shipped_xhigh_variant_reaches_the_rendered_artifact(self) -> None:
-        """``xhigh`` — shipped as the reviewer default and absent from the
-        advisory documented set — is baked verbatim and the advisory is
-        non-fatal.
+        """An explicitly configured ``xhigh`` — absent from the advisory
+        documented set — is baked verbatim and the advisory is non-fatal.
 
-        This is advisory-only and changes no installed behavior: the documented
-        known set stays advisory, the reviewer's built-in default stays
-        ``xhigh``, and no admission control is added.
+        This is advisory-only: the documented known set stays advisory, the
+        built-in reviewer default is canonical ``high``, and no admission
+        control is added for an explicitly configured label.
         """
         self.write_models(self.FOUR_ROLE_DEFAULTS)
         env = self.model_env(OPSX_REVIEWER_VARIANT="xhigh")

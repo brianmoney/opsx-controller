@@ -2368,6 +2368,29 @@ class InstructionParityTests(unittest.TestCase):
             self.assertNotIn(marker, text, "%s (%r)" % (_PLUGIN_AUTHOR_MIRROR, marker))
         self.assertIn("opsx-validate", text)
 
+    def test_shipped_guidance_names_the_installed_global_entry_point(self):
+        """An OpenCode service shell may not have ``~/.local/bin`` on PATH.
+
+        The installed global validator therefore has to be named by its absolute
+        path in the guidance agents read, so an agent does not conclude the
+        validator is unavailable when it is installed but off PATH. Project scope
+        uses ``.opsx-controller/bin/opsx-validate`` from the repository checkout.
+        """
+        for relative in (
+            "core/plan-authoring.md",
+            "adapters/opencode/commands/opsx-plan.md",
+            "adapters/claude-code/agents/opsx-plan-author.md",
+            "plugins/opsx-controller/agents/opsx-plan-author.md",
+            "adapters/claude-code/skills/opsx-plan/SKILL.md",
+            "plugins/opsx-controller/skills/opsx-plan/SKILL.md",
+            "adapters/codex-cli/skills/opsx-plan/SKILL.md",
+            "adapters/codex-cli/plugin/skills/opsx-plan/SKILL.md",
+        ):
+            with self.subTest(path=relative):
+                text = (_ROOT / relative).read_text(encoding="utf-8")
+                self.assertIn("~/.local/bin/opsx-validate", text)
+                self.assertIn(".opsx-controller/bin/opsx-validate", text)
+
     def test_every_owned_source_names_both_invocation_forms(self):
         """D7 parity: the same two invocation forms and exit contract everywhere."""
         shared_reference = (_ROOT / "core" / "plan-authoring.md").read_text(

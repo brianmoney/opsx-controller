@@ -102,7 +102,7 @@ violating role rather than stopping at the first.
 - **WHEN** the `reviewer` role resolves a variant label the target adapter does not accept
 - **THEN** validation reports the role and the label and installation is not aborted on that account
 
-#### Scenario: The shipped xhigh variant resolves and installs without error
+#### Scenario: An explicit xhigh variant resolves and installs without error
 
 - **WHEN** the `reviewer` role resolves the variant label `xhigh`, which the documented advisory label set does not list
 - **THEN** resolution succeeds, the label is exported and baked into the installed artifact verbatim, and no error exit or unresolved role results
@@ -395,18 +395,32 @@ status.
 ### Requirement: The known variant label set is advisory, not an admission filter
 
 The documented known variant label set SHALL be advisory only and SHALL NOT act as an
-admission filter, because variant vocabularies are provider- and model-specific and
-the OpenCode reviewer default already installed by this repository is `xhigh`, which
-the set does not list. A label outside that set, including `xhigh`, SHALL resolve,
-SHALL be exported, and SHALL install without an error exit, and a label outside it
-SHALL be reported as an advisory finding naming the role and the label.
+admission filter, because variant vocabularies are provider- and model-specific. A
+configured label outside that set, including `xhigh`, SHALL resolve, SHALL be
+exported, and SHALL install without an error exit. A label outside it SHALL be
+reported as an advisory finding naming the role and the label.
 
-#### Scenario: The installed xhigh default is exported without an error exit
+#### Scenario: An explicitly configured xhigh variant is exported without an error exit
 
-- **WHEN** the entry point runs for `opencode` with the installed `reviewer` variant
-  `xhigh` and the advisory set does not list that label
+- **WHEN** the entry point runs for `opencode` with `[adapters.opencode].reviewer_variant = "xhigh"`
+  and the advisory set does not list that label
 - **THEN** the export set carries `xhigh`, the advisory finding names the role and the
   label, and the exit status is unchanged
+
+### Requirement: Built-in variant defaults stay within the known set
+
+The built-in per-role reasoning-variant defaults used when no variant resolves SHALL
+stay within the documented known set. Every OpenCode role default, including the
+reviewer, SHALL be `high`. A provider-specific default such as `xhigh` SHALL NOT be
+used because it is unavailable on some models and makes the agent fail at session
+start.
+
+#### Scenario: No configured variant uses the canonical reviewer default
+
+- **WHEN** the entry point resolves the `reviewer` variant for `opencode` and no
+  configuration file or environment supplies a variant
+- **THEN** the entry point exports no reviewer variant and the installer renders
+  `variant: "high"` into the reviewer agent
 
 ### Requirement: Exported model values persist for the whole process
 

@@ -508,7 +508,8 @@ Require the materializer to:
 5. make one local commit with explicit pathspecs, never archiving, never
    spec-syncing, never pushing, and never editing archived work;
 6. verify the selected plan at the committed revision with `opsx-validate
-   <PLAN_PATH>` (or `scripts/opsx-validate <PLAN_PATH>` from the checkout),
+   <PLAN_PATH>` (or `scripts/opsx-validate <PLAN_PATH>` from the checkout, or
+   `~/.local/bin/opsx-validate <PLAN_PATH>` after a global install),
    confirming the validated node set is exactly the chosen nodes, the parent is
    absent, and every edge matches the approved map, together with the plan
    revision hash and `git diff --check`. When no validator entry point resolves,

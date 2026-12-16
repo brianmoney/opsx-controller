@@ -278,9 +278,11 @@ the OpenCode adapter installs them.
 - **`opsx-plan`** — the authoring entrypoint that writes a phased Markdown plan
   (OpenCode command, plus Claude Code and Codex CLI skills).
 - **`opsx-validate`** — the read-only structural validator for plan documents.
-  Run `scripts/opsx-validate <plan>` from a checkout, or `opsx-validate <plan>`
-  once installed on `PATH`. Exit `0` means no diagnostics, `1` means at least
-  one diagnostic, and `2` means the check could not run.
+  Run `scripts/opsx-validate <plan>` from a checkout, `~/.local/bin/opsx-validate
+  <plan>` after a global install, `.opsx-controller/bin/opsx-validate <plan>`
+  after a project install, or `opsx-validate <plan>` when it is on `PATH`. Exit
+  `0` means no diagnostics, `1` means at least one diagnostic, and `2` means the
+  check could not run.
 - **Upstream OpenSpec commands/skills** — per-change propose, apply, archive,
   and verify. This repository does not reimplement them.
 

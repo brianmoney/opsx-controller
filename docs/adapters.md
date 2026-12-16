@@ -46,7 +46,11 @@ detects drift.
 
 The retained global inventory is `~/.local/bin/opsx-validate` and
 `~/.local/lib/opsx-controller/plan_validator.py`; project scope retains
-`.opsx-controller/{bin/opsx-validate,lib/plan_validator.py}`. OpenCode also
+`.opsx-controller/{bin/opsx-validate,lib/plan_validator.py}`. Clients whose
+agent shells do not include `~/.local/bin` on `PATH`, such as an OpenCode
+background server, resolve the installed global entry point directly at
+`~/.local/bin/opsx-validate`; the validator's own shim resolves its module
+from that location. OpenCode also
 retains its eight agents, `opsx-controller` skill, `opsx-plan` command, and
 support files. DSH retains only its documentation pair listed above.
 

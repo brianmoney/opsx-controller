@@ -46,14 +46,17 @@ Required workflow:
 13. Re-scan every `**Depends on:**` paragraph before reporting success.
 14. Resolve the read-only validator entry point, project-first: use
     `scripts/opsx-validate` from the repository checkout when it exists,
+    otherwise `.opsx-controller/bin/opsx-validate` after a project install,
+    otherwise `~/.local/bin/opsx-validate` after a global install, and
     otherwise `opsx-validate` when it resolves on `PATH`.
 15. Run the validator over the authored document and read its diagnostics.
     A valid document prints nothing and exits zero; a diagnostic names the
     offending section, slug, edge, gate, or split field. Fix each defect the
     diagnostics name and re-run until it exits zero, and report any remaining
     diagnostic as an authoring defect.
-16. When no entry point resolves, report that the markdown document was
-    authored but not validated, and name the entry point you could not find.
+16. When none of those entry points resolves, report that the markdown
+    document was authored but not validated, and name the entry point you
+    could not find.
     Do not claim either a validation pass or a compilation.
 
 The validator proves the mapped obligation partition of a

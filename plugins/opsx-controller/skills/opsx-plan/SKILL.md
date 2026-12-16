@@ -43,14 +43,18 @@ Command namespaces:
 - Upstream OpenSpec provides per-change commands (`/openspec-propose`,
   `/openspec-apply-change`, `/openspec-archive-change`).
 - The `opsx-orchestrator` conducts plan-level work; `opsx-validate` (or
-  `scripts/opsx-validate` from a repository checkout) validates plan structure.
+  `scripts/opsx-validate` from a repository checkout) validates plan
+  structure; an installed global entry point is
+  `~/.local/bin/opsx-validate`.
 
 The authoring result must distinguish between:
 
 - markdown authored and the read-only validator self-check passed
 - markdown authored but not validated because no validator entry point
-  resolved (`opsx-validate` on `PATH` or `scripts/opsx-validate` from a
-  repository checkout)
+  resolved (`scripts/opsx-validate` from a repository checkout,
+  `.opsx-controller/bin/opsx-validate` after a project install,
+  `~/.local/bin/opsx-validate` after a global install, or `opsx-validate` on
+  `PATH`)
 
 Never present markdown authoring as a compile or TOML-manifest result. There is
 no compilation step: no compile adapter, compile client, controller model, or

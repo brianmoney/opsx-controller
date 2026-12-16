@@ -286,10 +286,13 @@ defect: it traps the run in a failure loop that only the `(manual)` marker
 
 ## Validator-Checked Structural Rules
 
-These rules are checked by the read-only structural validator
-(`scripts/opsx-validate <doc>` from a repository checkout, or `opsx-validate
-<doc>` once installed on `PATH`). Follow them exactly — a mis-stated dependency
-line becomes a wrong edge in an unattended automation plan. The validator reads
+These rules are checked by the read-only structural validator: use the first
+entry point that resolves among `scripts/opsx-validate <doc>` from a repository
+checkout, `~/.local/bin/opsx-validate <doc>` after a global install,
+`.opsx-controller/bin/opsx-validate <doc>` after a project install, or
+`opsx-validate <doc>` when the entry point is on `PATH`. Follow them exactly —
+a mis-stated dependency line becomes a wrong edge in an unattended automation
+plan. The validator reads
 the document once, prints one diagnostic per failure as
 `<plan-path>:<line>: <CODE>: <message>`, exits `0` when there is no diagnostic,
 `1` when at least one was printed, and `2` for a usage or I/O error. It writes no
@@ -407,9 +410,11 @@ implementation, archiving completed work.
 opsx-controller provides plan-level orchestration commands:
 
 - **`opsx-validate`** — the read-only structural validator for plan documents.
-  From a repository checkout it is `scripts/opsx-validate <plan>`; after an
-  installer deploys it, it is `opsx-validate <plan>` on `PATH`. It reads one
-  document, prints diagnostics, and exits.
+  From a repository checkout it is `scripts/opsx-validate <plan>`; after a
+  global installer deploys it, it is `~/.local/bin/opsx-validate <plan>` (or
+  `opsx-validate <plan>` when that directory is on `PATH`), and a project
+  installer places it at `.opsx-controller/bin/opsx-validate <plan>`. It reads
+  one document, prints diagnostics, and exits.
 The deterministic `opsx-plan`/`opsx-run` runtime, compiler/manifests, and
 `opsx-watch-plan` are retired. The native OpenCode `opsx-orchestrator` is the
 sole execution authority; markdown plans need no compile or supervisor step.
@@ -711,8 +716,10 @@ Before reporting the plan document as complete:
    authored document, using the entry point that resolves first:
 
    ```bash
-   opsx-validate <doc>              # once the entry point is installed on PATH
-   scripts/opsx-validate <doc>      # from a repository checkout
+   scripts/opsx-validate <doc>                  # from a repository checkout
+   .opsx-controller/bin/opsx-validate <doc>     # after a project install
+   ~/.local/bin/opsx-validate <doc>             # after a global install
+   opsx-validate <doc>                          # when the entry point is on PATH
    ```
 
    A valid document prints no diagnostic and exits `0`. Fix the section, slug,
@@ -720,8 +727,8 @@ Before reporting the plan document as complete:
    and re-run until it exits `0`. No compiler, manifest, model, or run state is
    involved, and the check never writes a file.
 
-4. **Honest unavailable report.** When neither entry point resolves, do not
-   claim the document was validated. State that the Markdown plan was authored
+4. **Honest unavailable report.** When none of those entry points resolves, do
+   not claim the document was validated. State that the Markdown plan was authored
    but not validated, and name the entry point that did not resolve. Exit `2`
    means the check could not run at all — report it as an environment problem,
    never as an authoring defect.

@@ -216,7 +216,8 @@ Then run and record:
 - `git diff --check` and a final tracked-tree scope check;
 - `git rev-parse HEAD` and the selected plan's `sha256`;
 - `opsx-validate <PLAN_PATH>` (or `scripts/opsx-validate <PLAN_PATH>` from the
-  checkout), verifying the validated node set is exactly the chosen nodes, the
+  checkout, or `~/.local/bin/opsx-validate <PLAN_PATH>` after a global
+  install), verifying the validated node set is exactly the chosen nodes, the
   parent is absent, and every edge matches the approved map. If no validator
   entry point resolves, return `blocked` naming the missing entry point; a clean
   node/edge set cannot be bound without the validator.
