@@ -274,7 +274,7 @@ implement may leave it unchecked, review does not flag it, and archive still
 succeeds — recording it as an operator checklist to complete after the change
 is archived.
 
-For a change that will run unattended under `opsx-plan`, keep side-effecting
+For a change that will run unattended under the model-level orchestrator, keep side-effecting
 live-runtime verification out of `tasks.md` entirely. Express operator
 follow-up as prose in the proposal or design, or cover it with automated
 tests. If a manual step must stay a task, mark the task line `(manual)`.
@@ -398,9 +398,10 @@ generated tool-correctly per client by the core profile (OpenSpec 1.7.0+):
 - **OpenCode:** `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change`
 - **Claude Code:** `/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change`
 - **Codex CLI:** `$openspec-propose`, `$openspec-apply-change`, `$openspec-archive-change`
-- **dsh:** none — dsh has no slash commands or agent-selection flag; the
-  upstream per-change operations run via the OpenSpec CLI directly, or through
-  the plan loop.
+- **dsh:** none — dsh has no slash commands; per-change operations run via the
+  OpenSpec CLI directly, or through the selected `OPSX Orchestrator` mode in
+  the plan loop. The DSH support README is installed at
+  `~/.config/opsx-controller/dsh/README.md`.
 
 These operate on a single OpenSpec change — proposing requirements, applying
 implementation, archiving completed work.

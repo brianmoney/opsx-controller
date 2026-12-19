@@ -8,13 +8,16 @@ One canonical source family feeds this generator:
   ``<distribution>/agent-templates/`` that carries only client-specific
   metadata and steps and a single ``{{phase_body}}`` placeholder.
 
-The role set is per spec rather than one list applied to every distribution, so
-a distribution renders exactly the roles it has templates for. Only the OpenCode spec remains, rendering the two retained controller roles
-plus the six native roles: eight canonical bodies, eight templates, and eight
-committed outputs (1 x 8).
+The role set is per distribution rather than one list applied to every
+distribution, so a distribution renders exactly the roles it has templates for.
+The OpenCode distribution renders the eight native roles; the DSH distribution
+renders those eight presets plus the DSH-only read-only explore scout, together
+with the DSH bundle manifest, preset patch, guard module, and bundle README.
+The eight-plus-explore canonical bodies under ``core/phase-agents/`` are the
+single authored source for both clients.
 
-This generator renders the committed phase-agent files from those shared
-inputs.
+This generator renders the committed phase-agent files and DSH mode bundle from
+those shared inputs.
 
 Every generated output starts with a header naming this generator and the
 canonical source. Rendering is deterministic: LF line endings, no timestamps,
@@ -34,7 +37,7 @@ from pathlib import Path
 
 PHASES = ("implementer", "archiver")
 
-#: Roles whose only distribution today is OpenCode.
+#: The eight native roles rendered by OpenCode.
 NATIVE_ROLES = PHASES + (
     "orchestrator",
     "change-writer",
@@ -44,11 +47,18 @@ NATIVE_ROLES = PHASES + (
     "split-materializer",
 )
 
+#: DSH renders the eight native roles plus its own read-only explore scout.
+DSH_ROLES = NATIVE_ROLES + ("explore",)
+
 PLACEHOLDER = "{{phase_body}}"
 
+DSH_PERSONA_OUTPUT = "adapters/dsh/opsx-modes/modes/opsx-{role}.md"
+DSH_PERSONA_TEMPLATE = "adapters/dsh/mode-templates/persona.md.tmpl"
+DSH_ORCHESTRATOR_PREAMBLE = "adapters/dsh/mode-templates/orchestrator-preamble.md"
+
 # (output path, template path, header style, roles) for every generated file.
-# The Codex plugin copy shares the adapter template so it stays byte-identical,
-# and each spec renders only the roles it has templates for.
+# ``roles`` is ``None`` for a static bundle file that is not role-derived. Each
+# distribution renders only the roles it has templates for.
 _SPECS = (
     (
         "adapters/opencode/agents/opsx-{role}.md",
@@ -56,7 +66,36 @@ _SPECS = (
         "yaml",
         NATIVE_ROLES,
     ),
-
+    (
+        DSH_PERSONA_OUTPUT,
+        DSH_PERSONA_TEMPLATE,
+        "html",
+        DSH_ROLES,
+    ),
+    (
+        "adapters/dsh/opsx-modes/cordis.patch.yml",
+        "adapters/dsh/mode-templates/cordis.patch.yml.tmpl",
+        "hash",
+        None,
+    ),
+    (
+        "adapters/dsh/opsx-modes/index.js",
+        "adapters/dsh/mode-templates/index.js.tmpl",
+        "js",
+        None,
+    ),
+    (
+        "adapters/dsh/opsx-modes/package.json",
+        "adapters/dsh/mode-templates/package.json.tmpl",
+        "none",
+        None,
+    ),
+    (
+        "adapters/dsh/opsx-modes/README.md",
+        "adapters/dsh/mode-templates/bundle-README.md.tmpl",
+        "html",
+        None,
+    ),
 )
 
 
@@ -112,19 +151,57 @@ def _insert_header(content: str, style: str, note: str) -> str:
         return f"# {note}\n{content}"
     if style == "html":
         return f"<!-- {note} -->\n\n{content}"
+    if style == "hash":
+        return f"# {note}\n{content}"
+    if style == "js":
+        return f"// {note}\n{content}"
+    if style == "none":
+        return content
     raise GenerateError(f"unknown header style: {style}")
+
+
+def _render_static(root: Path, template_rel: str, style: str) -> str:
+    template_path = root / template_rel
+    if not template_path.is_file():
+        raise GenerateError(f"missing template: {template_path}")
+    content = _read_text(template_path).strip("\n") + "\n"
+    return _insert_header(content, style, _note(template_rel))
+
+
+def _dsh_persona_body(root: Path, role: str, body: str) -> str:
+    """Prefix the DSH orchestrator persona with its client-specific tool map."""
+    if role != "orchestrator":
+        return body
+    preamble_path = root / DSH_ORCHESTRATOR_PREAMBLE
+    if not preamble_path.is_file():
+        raise GenerateError(f"missing DSH orchestrator preamble: {preamble_path}")
+    preamble = _read_text(preamble_path).strip("\n")
+    if not preamble:
+        raise GenerateError(f"empty DSH orchestrator preamble: {preamble_path}")
+    return f"{preamble}\n\n{body}"
 
 
 def render_outputs(root: Path) -> "OrderedDict[str, str]":
     """Return ``{repo-relative output path: rendered text}`` for every file."""
     outputs: "OrderedDict[str, str]" = OrderedDict()
     for output_template, template_rel, style, roles in _SPECS:
+        if roles is None:
+            outputs[output_template] = _render_static(root, template_rel, style)
+            continue
         for role in roles:
             output_rel = output_template.format(role=role)
             template_path = template_rel.format(role=role)
             source_rel = f"core/phase-agents/{role}.md"
             body = _read_canonical(root / source_rel)
-            outputs[output_rel] = _render(root, body, source_rel, template_path, style)
+            if output_template == DSH_PERSONA_OUTPUT:
+                body = _dsh_persona_body(root, role, body)
+            rendered = _render(root, body, source_rel, template_path, style)
+            if output_template == DSH_PERSONA_OUTPUT and "{{" in rendered:
+                raise GenerateError(
+                    f"rendered persona {output_rel} contains a '{{{{' sequence; "
+                    "DSH persona interpolation would fail"
+                )
+            outputs[output_rel] = rendered
     return outputs
 
 

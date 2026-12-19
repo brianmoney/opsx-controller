@@ -1,0 +1,149 @@
+# Spec Delta
+
+## Purpose
+
+Defines the selectable DeepSeek Harness (DSH) OPSX modes: the OPSX Orchestrator
+conductor, its worker presets, their tool and model boundaries, and how the
+generated mode bundle is installed and activated.
+
+## ADDED Requirements
+
+### Requirement: The OPSX Orchestrator mode is selectable
+
+The installed DSH preset bundle SHALL declare an agent preset with id
+`opsx-orchestrator` and display name `OPSX Orchestrator`. Selecting that mode
+SHALL compose the session with the canonical orchestrator body as its persona,
+so the session conducts a named Markdown plan or an already-authored change.
+
+#### Scenario: Operator selects the mode
+
+- **WHEN** the bundle is active in a DSH profile and a user selects the
+  `OPSX Orchestrator` mode for a new session
+- **THEN** the session exposes the orchestrator persona and the mode is offered
+  by the DSH mode picker
+
+### Requirement: The orchestrator mode has no mutation or shell tool
+
+The `opsx-orchestrator` preset SHALL expose file reading, file search, user
+questions, and role delegation only. It SHALL NOT expose file writing, editing,
+shell execution, skill loading, workflow execution, or plugin management.
+
+#### Scenario: Orchestrator cannot edit or run a shell
+
+- **WHEN** a session in `opsx-orchestrator` attempts a file mutation or shell
+  command, including one inherited from the host profile
+- **THEN** the mode's tool guard denies the call before execution
+
+### Requirement: The orchestrator delegates to installed OPSX worker presets
+
+The `opsx-orchestrator` preset SHALL expose one spawn delegation tool per
+worker preset: `opsx-change-writer`, `opsx-review`, `opsx-integration-auditor`,
+`opsx-repo-hygiene`, `opsx-split-materializer`, `opsx-implementer`,
+`opsx-archiver`, and `opsx-explore`. Each tool SHALL fix its child preset, and
+the orchestrator preset SHALL NOT be an allowed child.
+
+#### Scenario: Role dispatch selects the fixed child preset
+
+- **WHEN** the orchestrator calls the delegation tool named for a worker role
+- **THEN** the child starts with that role's preset and no tool can start a
+  child in the orchestrator preset
+
+### Requirement: The explore scout preset is read-only and DSH-only
+
+The DSH distribution SHALL render the canonical body
+`core/phase-agents/explore.md` to preset `opsx-explore`. Its capabilities and
+tool boundary SHALL match the read-only workers, its model SHALL resolve from
+the `controller` role, and OpenCode SHALL install no `opsx-explore` agent.
+
+#### Scenario: Explore scout is available only in DSH
+
+- **WHEN** the generated DSH bundle and OpenCode agent inventory are inspected
+- **THEN** the bundle contains the `opsx-explore` preset rendered from the
+  canonical explore body, and the OpenCode agent directory contains no
+  `opsx-explore.md`
+
+### Requirement: Worker modes have scoped capabilities and cannot delegate
+
+Writer presets (`opsx-change-writer`, `opsx-implementer`, `opsx-archiver`,
+`opsx-repo-hygiene`, `opsx-split-materializer`) SHALL expose file reading,
+search, writing, editing, and shell tools. Read-only presets (`opsx-review`,
+`opsx-integration-auditor`, `opsx-explore`) SHALL expose file reading, search,
+and read-only shell inspection. No worker preset SHALL expose delegation or
+user-question tools.
+
+#### Scenario: Workers cannot delegate
+
+- **WHEN** a worker session attempts to start a subagent
+- **THEN** no delegation tool is available and the mode's guard denies an
+  inherited delegation tool
+
+### Requirement: Read-only shell access is enforced at runtime
+
+For `opsx-orchestrator`, `opsx-review`, `opsx-integration-auditor`, and
+`opsx-explore`, the mode guard SHALL deny shell commands that mutate files,
+the index, branches, or retained evidence, including mutating `git`
+subcommands, file mutation commands, interpreter wrappers, and shell
+redirections. A denial SHALL return a tool error and SHALL NOT execute the
+command.
+
+#### Scenario: Mutating shell command is refused
+
+- **WHEN** a read-only mode's session calls the shell tool with a command that
+  writes a file or rewrites history
+- **THEN** the guard denies the call and reports the denial as the tool result
+
+### Requirement: Worker modes route through resolved DSH role models
+
+Each delegation tool SHALL configure its child model from the resolved
+`[adapters.dsh]` role model for its worker role: `implementer` for
+change-writer, implementer, and split-materializer; `reviewer` for review;
+`archiver` for archiver; `controller` for integration-auditor, repo-hygiene,
+and explore. The `opsx-orchestrator` session SHALL keep the model the operator
+selects in DSH.
+
+#### Scenario: Role model reaches the delegation tool
+
+- **WHEN** the installer resolves `[adapters.dsh].reviewer` to `p/r`
+- **THEN** the review delegation tool carries provider `p` and model `r`
+
+### Requirement: DSH role models carry a provider-qualified identifier
+
+The installer SHALL split each resolved `[adapters.dsh]` role model at the
+first `/` into provider and model and render both into the preset. A required
+role that is unresolved, or a resolved identifier with no `/`, non-empty
+provider, and non-empty model, SHALL fail the install before any write.
+
+#### Scenario: Unqualified model identifier fails closed
+
+- **WHEN** `[adapters.dsh].implementer` resolves to `deepseek-v4-pro` with no
+  provider prefix
+- **THEN** the installer exits non-zero and writes no bundle file
+
+### Requirement: The installer deploys the bundle without editing DSH profiles
+
+The DSH installer SHALL deploy the generated mode bundle, including its
+package manifest, patch, guard module, and support docs, into the scope's DSH
+support directory and SHALL NOT modify a DSH profile manifest or profile patch.
+The operator SHALL activate the bundle through DSH's own profile plugin
+mechanism.
+
+#### Scenario: Install leaves profile configuration untouched
+
+- **WHEN** an operator runs the DSH installer globally or into a project
+- **THEN** the bundle directory is installed under the DSH support directory
+  and no file under `$DSH_HOME/profiles` is changed
+
+### Requirement: Documentation names the mode and its invocation
+
+The DSH adapter documentation SHALL state that a user selects the
+`OPSX Orchestrator` mode, then supplies `PLAN: <path>` for a plan or
+`START_CHANGE: <slug>` (or `CHANGE: <slug>` without `PLAN`) for an
+already-authored change, and SHALL describe the worker roles and bundle
+activation.
+
+#### Scenario: Operator follows the DSH instructions
+
+- **WHEN** an operator reads the DSH adapter documentation after installing
+- **THEN** the document names the mode, the invocation fields, the worker
+  roles, and how to activate the installed bundle
+

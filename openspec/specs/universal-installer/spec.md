@@ -78,8 +78,9 @@ and removes none.
   complete successfully
 - **AND** `~/.local/bin/opsx-validate` and
   `~/.local/lib/opsx-controller/plan_validator.py` are installed
-- **AND** the dsh support directory holds the support README and the
-  `plan-authoring.md` reference and nothing executable
+- **AND** the dsh support directory holds the support README, the
+  `plan-authoring.md` reference, and the generated OPSX mode bundle, and no
+  validator module, `opsx-validate` entry point, or worker shim
 
 #### Scenario: Universal project install deploys every adapter
 
@@ -158,16 +159,18 @@ Claude Code, or Codex CLI adapters performed the install.
 
 ### Requirement: A universal install's dsh subtree carries no executable or validator
 
-The `dsh` adapter installs the support README and the `plan-authoring.md` reference
-only, so a universal install's dsh subtree SHALL carry those two documents and no
-executable and no validator module.
+The `dsh` adapter installs the support README, the `plan-authoring.md` reference,
+and the generated OPSX mode bundle, so a universal install's dsh subtree SHALL
+carry those documents and that bundle and no validator module, no `opsx-validate`
+entry point, and no worker shim.
 
 #### Scenario: The universal install writes no executable into the dsh subtree
 
 - **WHEN** an operator runs `bash install.sh --global` and lists the dsh support
   directory
-- **THEN** it holds the support README and the `plan-authoring.md` reference, and no
-  `plan_validator.py` module, no `opsx-validate` entry point, and no other executable
+- **THEN** it holds the support README, the `plan-authoring.md` reference, and the
+  generated OPSX mode bundle, and no `plan_validator.py` module, no
+  `opsx-validate` entry point, and no worker shim
 
 ### Requirement: A universal install deploys no retired artifact
 

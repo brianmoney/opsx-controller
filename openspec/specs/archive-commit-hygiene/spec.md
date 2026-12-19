@@ -44,22 +44,23 @@ before the move.
 
 Every installed `opsx-archiver` definition SHALL carry the same
 change-directory staging rule, so no supported surface can archive while
-another leaves a dirty tree. The OpenCode native agent is the only installed
-execution archiver, so the definitions covered are
-`adapters/opencode/agents/opsx-archiver.md`, its template
-`adapters/opencode/agent-templates/opsx-archiver.md.tmpl`, and the canonical
-body `core/phase-agents/archiver.md` it is rendered from.
+another leaves a dirty tree. The installed execution archiver definitions are
+the OpenCode native agent (`adapters/opencode/agents/opsx-archiver.md`, rendered
+from its template and the canonical body `core/phase-agents/archiver.md`) and
+the DSH `opsx-archiver` preset generated into the OPSX mode bundle from that
+same canonical body.
 
 #### Scenario: Every adapter archives with a clean tree
 
-- **WHEN** a plan run archives a change through the `opencode` adapter
+- **WHEN** a plan run archives a change through the `opencode` adapter or the
+  DSH `opsx-archiver` preset
 - **THEN** the resulting archive commit contains the change-directory deletion and
   the run can reach `status = done`
 
 #### Scenario: No retired archiver definition remains to drift
 
 - **WHEN** the repository is searched for an installed Claude Code, Codex CLI,
-  plugin, or dsh archiver definition
+  or plugin archiver definition
 - **THEN** none exists, and no requirement asks for parity with a definition that
   is not installed
 
@@ -237,14 +238,10 @@ its absence SHALL NOT block the archive.
 
 ### Requirement: Retired archiver definitions carry no consistency obligation
 
-The Claude Code, Codex CLI, plugin, and dsh archivers are retired with the
-controller-round distribution, including their templates and generator
-entries: `adapters/claude-code/agents/opsx-archiver.md`,
-`adapters/codex-cli/agents/opsx-archiver.toml`,
-`adapters/codex-cli/plugin/agents/opsx-archiver.toml`,
-`plugins/opsx-controller/agents/opsx-archiver.md`, and
-`adapters/dsh/agents/opsx-archiver.md`. No requirement SHALL oblige a retired
-copy to stay consistent.
+No requirement SHALL impose a consistency duty on the retired Claude Code,
+Codex CLI, plugin, or dsh `opsx-archiver` role-file definitions. The generated
+DSH mode-bundle archiver preset is not a retired copy and is owned by
+`dsh-opsx-modes`.
 
 #### Scenario: No retired archiver definition regains a consistency duty
 - **WHEN** the five retired archiver definitions are checked against the requirement set
@@ -253,15 +250,17 @@ copy to stay consistent.
 
 ### Requirement: The retained OpenCode definition is the single archiver definition
 
-The retained OpenCode `opsx-archiver` definition SHALL remain the single
-archiver definition this repository installs, and is the definition every
-other archiver definition was checked against.
+The retained OpenCode `opsx-archiver` agent definition SHALL remain the single
+OpenCode archiver agent definition this repository installs. The DSH
+`opsx-archiver` preset is generated from the same canonical
+`core/phase-agents/archiver.md` body and is not a hand-authored second
+definition.
 
 #### Scenario: A reinstated archiver definition is not a second reference
-- **WHEN** a later change adds a Claude Code, Codex CLI, plugin, or dsh archiver definition beside
+- **WHEN** a later change adds a Claude Code, Codex CLI, or plugin archiver definition beside
   the OpenCode one
-- **THEN** the OpenCode definition remains the single archiver definition this repository installs,
-  and the added file is not a second reference definition
+- **THEN** the OpenCode definition remains the single OpenCode archiver agent definition this
+  repository installs, and the added file is not a second reference definition
 
 ### Requirement: The destination probe decides tracked status before staging
 

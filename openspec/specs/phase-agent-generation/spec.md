@@ -156,13 +156,12 @@ edited by hand.
 
 ### Requirement: Installed generated artifacts are the eight native agents
 
-The installers SHALL deploy the generated agent artifacts as follows: the
-OpenCode adapter SHALL install the eight native agent files generated from
-`core/phase-agents/` (`opsx-orchestrator`, `opsx-change-writer`,
-`opsx-review`, `opsx-integration-auditor`, `opsx-repo-hygiene`,
-`opsx-split-materializer`, `opsx-implementer`, `opsx-archiver`), and SHALL NOT
-install the four supervised agent files or the retired per-change conductor
-agent.
+The installers SHALL deploy the generated artifacts as follows. The OpenCode
+adapter SHALL install the eight native agent files generated from
+`core/phase-agents/`. The DSH installer SHALL install the generated OPSX mode
+bundle containing all eight same-bodied presets plus the read-only explore
+preset. Neither SHALL install the four supervised agent files, the retired
+per-change conductor agent, or any retired role file.
 
 #### Scenario: An OpenCode install deploys exactly the eight native agents
 
@@ -175,8 +174,15 @@ agent.
 
 - **WHEN** an operator runs the Claude Code, Codex CLI, or dsh installer,
   globally or into a project
-- **THEN** none of them installs an implementer, reviewer, or archiver execution
-  agent file, and the Claude install keeps only its `opsx-plan-author` agent
+- **THEN** none of them installs an OpenCode agent or role instruction file, the
+  Claude install keeps only its `opsx-plan-author` agent, and the DSH install
+  deploys only its generated OPSX mode bundle
+
+#### Scenario: The DSH install deploys the mode bundle
+
+- **WHEN** an operator runs `bash adapters/dsh/install.sh --global`
+- **THEN** the dsh support directory contains the generated OPSX mode bundle and
+  no role instruction file, supervised agent, or retired conductor agent
 
 #### Scenario: The installed orchestrator grants no retired skill
 
@@ -187,9 +193,8 @@ agent.
 #### Scenario: Generation still renders the full output set
 
 - **WHEN** the generator's check mode runs after this change
-- **THEN** it reports eight distributed phase-agent files as up to date — the
-  declared output set is exactly the OpenCode native roles, and it renders no
-  controller-round reviewer body and no plugin copy
+- **THEN** it reports the OpenCode role outputs and DSH mode bundle files as up
+  to date, and it renders no controller-round reviewer body and no plugin copy
 
 #### Scenario: The controller-round reviewer is gone from source and output
 
@@ -214,31 +219,30 @@ SHALL receive the change through generation.
 ### Requirement: Role rendering is scoped to each distribution's templates
 
 Each distribution SHALL render only the roles it provides templates for. The
-five non-OpenCode template families SHALL render the three controller-round
-phases, and the OpenCode family SHALL render those three plus the six native
-roles. A distribution SHALL NOT be required to provide a template for a role
-it does not render.
+OpenCode distribution SHALL render the eight native roles, and the DSH
+distribution SHALL render the eight OPSX mode presets plus the read-only
+explore preset from its own templates. A distribution SHALL NOT be required to
+provide a template for a role it does not render.
 
 #### Scenario: A distribution is not asked for a role it does not render
 
 - **WHEN** the generator renders its output set
 - **THEN** each distribution renders exactly the roles it provides templates for,
-  and none is asked for a native-role template it does not have
+  and none is asked for a template for a role it does not render
 
 ### Requirement: Templates preserve each client's metadata and wrapper format
 
-Templates SHALL preserve: OpenCode frontmatter, permissions, and
-`{env:OPSX_*_MODEL}`/`{env:OPSX_*_VARIANT}` tokens; Claude Code `tools`,
-`model: inherit`, and `effort`; Codex CLI `sandbox_mode`, model, and
-`model_reasoning_effort` with the body in `developer_instructions`; and the
-dsh preamble with no frontmatter.
+Templates SHALL preserve OpenCode frontmatter, permissions, and
+`{env:OPSX_*_MODEL}`/`{env:OPSX_*_VARIANT}` tokens, and SHALL render the DSH
+preset YAML with its `@deepseek-ai/dsh-agent-preset` declaration, personas, and
+role tool rows. The DSH bundle's generated files SHALL carry the generator's
+marker comment without altering the YAML or JavaScript semantics.
 
 #### Scenario: Each client's wrapper format survives generation
 
-- **WHEN** the generator renders a Claude Code, Codex CLI, or dsh agent file
-- **THEN** that client's declared metadata keys are byte-preserved, the Codex
-  body stays in `developer_instructions`, and the dsh file keeps its preamble
-  with no frontmatter
+- **WHEN** the generator renders an OpenCode agent file or DSH preset bundle
+- **THEN** OpenCode metadata is byte-preserved, the DSH preset declaration keeps
+  its YAML structure, and the DSH generated files are marked as generated
 
 ### Requirement: Rendered artifacts keep their installed file name and destination
 
@@ -256,18 +260,17 @@ requirement, and this requirement neither adds nor removes an installed file.
 ### Requirement: The generator's output set is the declared per-distribution role set
 
 The generator SHALL select the role set per distribution rather than applying
-one role list to every distribution. Its output set SHALL be exactly the
-distributed phase-agent files: twenty-four outputs, being six distributions
-times three controller-round phases plus the six OpenCode-only native roles.
-It SHALL render no command, slash-command, skill, or other surface family, and
-the retired `/opsx-ship` command specifications SHALL NOT be part of its
-output set or of its drift check.
+one role list to every distribution. Its output set SHALL be the eight OpenCode
+native agent files plus the generated DSH OPSX mode bundle and its support
+files. It SHALL render no command, slash-command, or skill surface, and the
+retired `/opsx-ship` command specifications SHALL NOT be part of its output set
+or drift check.
 
 #### Scenario: A role added to one distribution widens no other
 
 - **WHEN** a role is added to one distribution's template set
-- **THEN** only that distribution's output set gains the role, the count stays
-  the declared twenty-four, and no command or skill surface is rendered
+- **THEN** only that distribution's output set gains the role, the count follows
+  the declaration, and no command or skill surface is rendered
 
 ### Requirement: Documentation states that the native roles are generated, not hand-authored
 
@@ -330,43 +333,45 @@ renders both roles SHALL render them from their own bodies.
 
 ### Requirement: No non-OpenCode distribution installs a generated execution agent
 
-No distribution SHALL install an execution agent other than the OpenCode
-native roles. The Claude Code adapter SHALL install no generated execution
-agent; it keeps the authored `opsx-plan-author` authoring agent. The Codex CLI
-adapter SHALL install no generated `.toml` execution agent and SHALL write
-none, and the committed plugin bundle SHALL carry no agent copy. The dsh
-adapter SHALL install no generated role instruction file.
+No distribution SHALL install an OpenCode agent file other than the eight
+OpenCode native roles. The Claude Code adapter SHALL install no generated
+execution agent and keeps the authored `opsx-plan-author` agent. The Codex CLI
+adapter SHALL install no generated `.toml` execution agent and the committed
+plugin bundle SHALL carry no agent copy. The DSH adapter SHALL install no
+role instruction file and installs its generated presets only as the mode
+bundle.
 
 #### Scenario: A non-OpenCode install writes no execution agent
 
 - **WHEN** an operator runs the Claude Code, Codex CLI, or dsh installer
-- **THEN** no generated execution agent, `.toml` agent, or role instruction file
-  is written, and the Claude install keeps only its `opsx-plan-author` agent
+- **THEN** no OpenCode agent file, `.toml` agent, or role instruction file is
+  written, the Claude install keeps only its `opsx-plan-author` agent, and the
+  DSH install deploys only its generated mode bundle
 
 ### Requirement: The generated output set is exactly the OpenCode native role set
 
-The generated output set SHALL be exactly the OpenCode native role set. There
-SHALL be no controller-round reviewer body, no controller-round distribution
-template, and no plugin execution-agent distribution: the canonical body, its
-templates, and its generated copies are deleted, and the generator's `_SPECS`
-declares the OpenCode distribution only. A role that a distribution does not
-install SHALL therefore not be rendered at all, rather than rendered and left
+The generated output set SHALL consist of the eight OpenCode native role files
+and the generated DSH OPSX mode bundle derived from the same canonical bodies.
+There SHALL be no controller-round reviewer body, controller-round distribution
+template, or plugin execution-agent distribution; the generator's `_SPECS`
+declares the OpenCode and DSH distributions only. A role that a distribution
+does not install SHALL not be rendered at all, rather than rendered and left
 uninstalled.
 
 #### Scenario: No controller-round or plugin agent copy is rendered
 
 - **WHEN** the generator's declared output set is inspected
-- **THEN** it declares the OpenCode distribution only, holds no controller-round
-  reviewer body or template and no plugin execution-agent copy, and renders no
-  role a distribution does not install
+- **THEN** it declares only the OpenCode agent and DSH mode distributions, holds
+  no controller-round reviewer body or template and no plugin execution-agent
+  copy, and renders no role a distribution does not install
 
 ### Requirement: Generation renders and checks eight bodies, templates, and outputs
 
-Generation SHALL render exactly eight canonical bodies through eight templates
-to eight committed outputs, and the generator's drift check SHALL report those
-eight outputs as up to date. The count SHALL be derived from the declared
-distribution and role set, not asserted as a literal that survives a role
-removal.
+Generation SHALL render the eight canonical bodies through the OpenCode
+templates to eight committed agent outputs and through the DSH distribution to
+the committed OPSX mode bundle. The generator's drift check SHALL report every
+committed output as up to date. Counts SHALL be derived from the declared
+distribution and role set, not asserted as literals.
 
 #### Scenario: The eight-output count follows the declaration
 

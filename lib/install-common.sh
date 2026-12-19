@@ -88,6 +88,10 @@ install_agent() {
     for role in "${OPSX_MODEL_ROLES[@]}"; do
       var="OPSX_${role}_MODEL"
       line="${line//\{env:${var}\}/${!var:-}}"
+      provider_var="OPSX_${role}_PROVIDER"
+      line="${line//\{env:${provider_var}\}/${!provider_var:-}}"
+      model_id_var="OPSX_${role}_MODEL_ID"
+      line="${line//\{env:${model_id_var}\}/${!model_id_var:-}}"
       variant_var="OPSX_${role}_VARIANT"
       default_var="OPSX_VARIANT_DEFAULT_${role}"
       variant_value="${!variant_var:-${!default_var:-}}"
@@ -114,8 +118,40 @@ OPSX_ATTRIBUTION_VARIANT_DEFAULT_VERIFIER=high
 # Exact inventories are intentionally data-only; adapters select their surface.
 OPSX_RETAINED_GLOBAL=(".local/lib/opsx-controller/plan_validator.py" ".local/bin/opsx-validate")
 OPSX_RETAINED_PROJECT=(".opsx-controller/lib/plan_validator.py" ".opsx-controller/bin/opsx-validate")
-OPSX_RETAINED_DSH_GLOBAL=(".config/opsx-controller/dsh/README.md" ".config/opsx-controller/dsh/plan-authoring.md")
-OPSX_RETAINED_DSH_PROJECT=(".opsx-controller/dsh/README.md" ".opsx-controller/dsh/plan-authoring.md")
+OPSX_RETAINED_DSH_GLOBAL=(
+  ".config/opsx-controller/dsh/README.md"
+  ".config/opsx-controller/dsh/plan-authoring.md"
+  ".config/opsx-controller/dsh/opsx-modes/package.json"
+  ".config/opsx-controller/dsh/opsx-modes/cordis.patch.yml"
+  ".config/opsx-controller/dsh/opsx-modes/index.js"
+  ".config/opsx-controller/dsh/opsx-modes/README.md"
+  ".config/opsx-controller/dsh/opsx-modes/modes/opsx-orchestrator.md"
+  ".config/opsx-controller/dsh/opsx-modes/modes/opsx-change-writer.md"
+  ".config/opsx-controller/dsh/opsx-modes/modes/opsx-review.md"
+  ".config/opsx-controller/dsh/opsx-modes/modes/opsx-integration-auditor.md"
+  ".config/opsx-controller/dsh/opsx-modes/modes/opsx-repo-hygiene.md"
+  ".config/opsx-controller/dsh/opsx-modes/modes/opsx-split-materializer.md"
+  ".config/opsx-controller/dsh/opsx-modes/modes/opsx-implementer.md"
+  ".config/opsx-controller/dsh/opsx-modes/modes/opsx-archiver.md"
+  ".config/opsx-controller/dsh/opsx-modes/modes/opsx-explore.md"
+)
+OPSX_RETAINED_DSH_PROJECT=(
+  ".opsx-controller/dsh/README.md"
+  ".opsx-controller/dsh/plan-authoring.md"
+  ".opsx-controller/dsh/opsx-modes/package.json"
+  ".opsx-controller/dsh/opsx-modes/cordis.patch.yml"
+  ".opsx-controller/dsh/opsx-modes/index.js"
+  ".opsx-controller/dsh/opsx-modes/README.md"
+  ".opsx-controller/dsh/opsx-modes/modes/opsx-orchestrator.md"
+  ".opsx-controller/dsh/opsx-modes/modes/opsx-change-writer.md"
+  ".opsx-controller/dsh/opsx-modes/modes/opsx-review.md"
+  ".opsx-controller/dsh/opsx-modes/modes/opsx-integration-auditor.md"
+  ".opsx-controller/dsh/opsx-modes/modes/opsx-repo-hygiene.md"
+  ".opsx-controller/dsh/opsx-modes/modes/opsx-split-materializer.md"
+  ".opsx-controller/dsh/opsx-modes/modes/opsx-implementer.md"
+  ".opsx-controller/dsh/opsx-modes/modes/opsx-archiver.md"
+  ".opsx-controller/dsh/opsx-modes/modes/opsx-explore.md"
+)
 # Literal installed-path => source mappings for retired executables.
 declare -A OPSX_RETIRED_SOURCE_GLOBAL=(
 )
