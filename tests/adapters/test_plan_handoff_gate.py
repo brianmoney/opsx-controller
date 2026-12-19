@@ -40,7 +40,11 @@ _ARCHIVER_BODY = _REPO / "core" / "phase-agents" / "archiver.md"
 
 _GENERATED_ARCHIVERS = (
     "adapters/opencode/agents/opsx-archiver.md",
+    "adapters/dsh/opsx-modes/modes/opsx-archiver.md",
 )
+
+_DSH_REVIEW = _REPO / "adapters" / "dsh" / "opsx-modes" / "modes" / "opsx-review.md"
+_REVIEW_BODY = _REPO / "core" / "phase-agents" / "review.md"
 
 #: The exact release-audit check set. The perf/evidence-script check is retired,
 #: and slug plus dependency readiness are one merged item.
@@ -2253,6 +2257,19 @@ class HandoffFixtureBehaviorTests(unittest.TestCase):
                     "repair",
                 ):
                     self.assertIn(key, blocker)
+
+
+class DshPresetBodySourceTests(unittest.TestCase):
+    """The DSH archiver and reviewer presets come from the same canonical bodies."""
+
+    def test_dsh_archiver_and_reviewer_presets_embed_the_canonical_bodies(self) -> None:
+        for preset, canonical in (
+            (_REPO / "adapters/dsh/opsx-modes/modes/opsx-archiver.md", _ARCHIVER_BODY),
+            (_DSH_REVIEW, _REVIEW_BODY),
+        ):
+            with self.subTest(preset=preset.name):
+                body = _text(canonical).strip("\n")
+                self.assertIn(body, _text(preset))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,401 @@
+"""Artifact and behavior tests for the generated DSH OPSX mode bundle.
+
+The patch is parsed with a small reader for the YAML subset the generator
+emits (mappings, sequences, quoted scalars, numbers, booleans, and ``!!js``
+tagged scalars), so the suite keeps the repository's stdlib-only test policy.
+The generated guard module is exercised by the Node test beside this module.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[2]
+_BUNDLE = _ROOT / "adapters" / "dsh" / "opsx-modes"
+_PATCH = _BUNDLE / "cordis.patch.yml"
+_CANONICAL = _ROOT / "core" / "phase-agents"
+_NODE_TEST = Path(__file__).with_name("dsh_mode_guard.test.mjs")
+
+_ORCHESTRATOR = "opsx-orchestrator"
+_READ_ONLY = {"opsx-review", "opsx-integration-auditor", "opsx-explore"}
+_WRITERS = {
+    "opsx-change-writer",
+    "opsx-implementer",
+    "opsx-split-materializer",
+    "opsx-repo-hygiene",
+    "opsx-archiver",
+}
+_DELEGATION = {
+    "delegate_change_writer": ("opsx-change-writer", "IMPLEMENTER"),
+    "delegate_implementer": ("opsx-implementer", "IMPLEMENTER"),
+    "delegate_review": ("opsx-review", "REVIEWER"),
+    "delegate_archiver": ("opsx-archiver", "ARCHIVER"),
+    "delegate_integration_auditor": ("opsx-integration-auditor", "CONTROLLER"),
+    "delegate_repo_hygiene": ("opsx-repo-hygiene", "CONTROLLER"),
+    "delegate_split_materializer": ("opsx-split-materializer", "IMPLEMENTER"),
+    "delegate_explore": ("opsx-explore", "CONTROLLER"),
+}
+_DISPLAY_NAMES = {
+    "opsx-orchestrator": "OPSX Orchestrator",
+    "opsx-change-writer": "OPSX Change Writer",
+    "opsx-review": "OPSX Review",
+    "opsx-integration-auditor": "OPSX Integration Auditor",
+    "opsx-repo-hygiene": "OPSX Repo Hygiene",
+    "opsx-split-materializer": "OPSX Split Materializer",
+    "opsx-implementer": "OPSX Implementer",
+    "opsx-archiver": "OPSX Archiver",
+    "opsx-explore": "OPSX Explore",
+}
+
+
+def _scalar(value: str):
+    value = value.strip()
+    if value.startswith("!!js "):
+        return value[len("!!js ") :]
+    if value.startswith('"') and value.endswith('"'):
+        return json.loads(value)
+    if value.startswith("'") and value.endswith("'"):
+        return value[1:-1].replace("''", "'")
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    if re.fullmatch(r"-?\d+", value):
+        return int(value)
+    return value
+
+
+def _split_key(line: str):
+    key, separator, rest = line.partition(":")
+    if not separator:
+        return None, None, None
+    return key.strip(), separator, rest.strip()
+
+
+def _parse_yaml(text: str):
+    entries = []
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        entries.append((len(raw) - len(raw.lstrip(" ")), raw.strip()))
+    value, index = _parse_node(entries, 0, entries[0][0])
+    assert index == len(entries), "unconsumed YAML lines"
+    return value
+
+
+def _parse_node(entries, index, indent):
+    if entries[index][1].startswith("-"):
+        return _parse_sequence(entries, index, indent)
+    return _parse_mapping(entries, index, indent)
+
+
+def _parse_mapping(entries, index, indent):
+    mapping = {}
+    while index < len(entries) and entries[index][0] == indent:
+        line = entries[index][1]
+        if line.startswith("-"):
+            break
+        key, separator, rest = _split_key(line)
+        assert separator is not None, f"expected a mapping entry: {line!r}"
+        index += 1
+        if rest:
+            mapping[key] = _scalar(rest)
+        elif index < len(entries) and entries[index][0] > indent:
+            child, index = _parse_node(entries, index, entries[index][0])
+            mapping[key] = child
+        else:
+            mapping[key] = None
+    return mapping, index
+
+
+def _parse_sequence(entries, index, indent):
+    items = []
+    while (
+        index < len(entries)
+        and entries[index][0] == indent
+        and entries[index][1].startswith("-")
+    ):
+        content = entries[index][1][1:].strip()
+        index += 1
+        if not content:
+            child, index = _parse_node(entries, index, entries[index][0])
+            items.append(child)
+            continue
+        key, separator, rest = _split_key(content)
+        if separator is not None:
+            mapping = {}
+            if rest:
+                mapping[key] = _scalar(rest)
+            elif index < len(entries) and entries[index][0] > indent:
+                child, index = _parse_node(entries, index, entries[index][0])
+                mapping[key] = child
+            else:
+                mapping[key] = None
+            while index < len(entries) and entries[index][0] > indent:
+                extra, index = _parse_mapping(entries, index, entries[index][0])
+                mapping.update(extra)
+            items.append(mapping)
+        else:
+            items.append(_scalar(content))
+    return items, index
+
+
+def _plugins(preset: dict) -> list[dict]:
+    return preset["plugins"]
+
+
+def _plugin_map(preset: dict) -> dict[str, dict]:
+    return {row["id"]: row for row in _plugins(preset) if isinstance(row, dict)}
+
+
+class DshModeBundleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.patch = _parse_yaml(_PATCH.read_text(encoding="utf-8"))
+        cls.rows = cls.patch[0]["insert"]
+        cls.presets = {
+            row["config"]["id"]: row["config"]
+            for row in cls.rows
+            if row.get("name") == "@deepseek-ai/dsh-agent-preset"
+        }
+
+    def test_bundle_files_and_markers_exist(self) -> None:
+        expected = {
+            "package.json",
+            "cordis.patch.yml",
+            "index.js",
+            "README.md",
+            "modes/opsx-orchestrator.md",
+            "modes/opsx-change-writer.md",
+            "modes/opsx-review.md",
+            "modes/opsx-integration-auditor.md",
+            "modes/opsx-repo-hygiene.md",
+            "modes/opsx-split-materializer.md",
+            "modes/opsx-implementer.md",
+            "modes/opsx-archiver.md",
+            "modes/opsx-explore.md",
+        }
+        actual = {
+            path.relative_to(_BUNDLE).as_posix()
+            for path in _BUNDLE.rglob("*")
+            if path.is_file()
+        }
+        self.assertEqual(actual, expected)
+        for relative in expected - {"package.json"}:
+            text = (_BUNDLE / relative).read_text(encoding="utf-8")
+            self.assertIn("generate-phase-agents.py", text.splitlines()[0], relative)
+        manifest = json.loads((_BUNDLE / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["dsh"]["bundle"]["patch"], "./cordis.patch.yml")
+        self.assertEqual(manifest["type"], "module")
+        self.assertEqual(manifest["exports"]["."], "./index.js")
+        self.assertIn("modes/*.md", manifest["files"])
+
+    def test_patch_declares_nine_presets_with_expected_ids_and_names(self) -> None:
+        self.assertEqual(len(self.rows), 9)
+        self.assertEqual(set(self.presets), set(_DISPLAY_NAMES))
+        for preset_id, config in self.presets.items():
+            with self.subTest(preset=preset_id):
+                self.assertEqual(config["id"], preset_id)
+                self.assertEqual(config["name"], _DISPLAY_NAMES[preset_id])
+                self.assertTrue(config["description"])
+                self.assertIsInstance(config["order"], int)
+                persona = _plugin_map(config)["persona"]
+                self.assertEqual(persona["name"], "@deepseek-ai/dsh-persona")
+                prefix = persona["config"]["prefix"]
+                self.assertIsInstance(prefix, str)
+                self.assertIn(f"modes/opsx-{preset_id.removeprefix('opsx-')}.md", prefix)
+                self.assertNotIn("{{", prefix)
+                guard_row = _plugin_map(config)["mode-guard"]
+                self.assertEqual(guard_row["name"], "./index.js")
+                self.assertEqual(guard_row["config"]["mode"], preset_id)
+
+    def test_orchestrator_tool_boundary_and_delegation(self) -> None:
+        plugins = _plugin_map(self.presets[_ORCHESTRATOR])
+        self.assertIn("tool-fs", plugins)
+        self.assertIn("tool-fs-search", plugins)
+        self.assertIn("tool-ask-user", plugins)
+        self.assertIn("delegation", plugins)
+        self.assertIn("compaction", plugins)
+        for absent in (
+            "tool-bash",
+            "tool-pwsh",
+            "tool-skill",
+            "skill-filesystem",
+            "tool-workflow",
+            "workflow-ptc",
+            "tool-plugin-manager",
+            "tool-todo",
+            "present",
+        ):
+            self.assertNotIn(absent, plugins)
+        fs = plugins["tool-fs"]["config"]
+        self.assertTrue(fs["read"])
+        self.assertTrue(fs["readImage"])
+        self.assertFalse(fs["write"])
+        self.assertFalse(fs["edit"])
+        self.assertFalse(fs["applyPatch"])
+        delegation_rows = plugins["delegation"]["config"]
+        self.assertEqual(len(delegation_rows), 8)
+        tools = {row["config"]["toolName"]: row["config"] for row in delegation_rows}
+        self.assertEqual(set(tools), set(_DELEGATION))
+        for tool_name, (child, _role) in _DELEGATION.items():
+            with self.subTest(tool=tool_name):
+                config = tools[tool_name]
+                self.assertEqual(config["provider"], "spawn")
+                self.assertEqual(config["agentPreset"], child)
+                self.assertNotEqual(config["agentPreset"], _ORCHESTRATOR)
+                self.assertNotIn("allowedAgentPresets", config)
+                self.assertNotIn("modelSelection", config)
+
+    def test_worker_tool_boundaries_and_no_delegation(self) -> None:
+        for preset_id in _WRITERS | _READ_ONLY:
+            with self.subTest(preset=preset_id):
+                plugins = _plugin_map(self.presets[preset_id])
+                self.assertIn("tool-bash", plugins)
+                self.assertNotIn("delegation", plugins)
+                self.assertNotIn("tool-ask-user", plugins)
+                self.assertNotIn("tool-subagent", plugins)
+                self.assertNotIn("tool-skill", plugins)
+                self.assertNotIn("skill-filesystem", plugins)
+                for row in _plugins(self.presets[preset_id]):
+                    if isinstance(row, dict) and row.get("name") == "@deepseek-ai/dsh-tool-subagent":
+                        self.fail(f"{preset_id} mounts a delegation row: {row}")
+                fs = plugins["tool-fs"]["config"]
+                self.assertTrue(fs["read"])
+                self.assertTrue(fs["readImage"])
+                if preset_id in _WRITERS:
+                    self.assertTrue(fs["write"])
+                    self.assertTrue(fs["edit"])
+                else:
+                    self.assertFalse(fs["write"])
+                    self.assertFalse(fs["edit"])
+                self.assertFalse(fs["applyPatch"])
+
+    def test_delegation_rows_fix_child_presets_and_role_models(self) -> None:
+        delegation_rows = _plugin_map(self.presets[_ORCHESTRATOR])["delegation"]["config"]
+        for row in delegation_rows:
+            config = row["config"]
+            tool_name = config["toolName"]
+            child, role = _DELEGATION[tool_name]
+            with self.subTest(tool=tool_name):
+                self.assertEqual(config["agentPreset"], child)
+                options = config["agentOptions"]
+                self.assertEqual(options["provider"], f"{{env:OPSX_{role}_PROVIDER}}")
+                self.assertEqual(options["model"], f"{{env:OPSX_{role}_MODEL_ID}}")
+                self.assertEqual(
+                    options["reasoningEffort"], f"{{env:OPSX_{role}_VARIANT}}"
+                )
+        self.assertNotIn(_ORCHESTRATOR, {c["agentPreset"] for c in
+                                       (r["config"] for r in delegation_rows)})
+
+    def test_personas_are_generated_from_canonical_bodies(self) -> None:
+        for preset_id in self.presets:
+            role = preset_id.removeprefix("opsx-")
+            canonical = (_CANONICAL / f"{role}.md").read_text(encoding="utf-8").strip("\n")
+            preset = (_BUNDLE / "modes" / f"opsx-{role}.md").read_text(encoding="utf-8")
+            with self.subTest(role=role):
+                self.assertTrue(
+                    preset.startswith(
+                        f"<!-- Generated by scripts/generate-phase-agents.py from core/phase-agents/{role}.md; do not edit by hand. -->"
+                    )
+                )
+                self.assertIn(canonical, preset)
+        self.assertFalse((_ROOT / "adapters/opencode/agents/opsx-explore.md").exists())
+        self.assertTrue((_CANONICAL / "explore.md").is_file())
+        explore = (_BUNDLE / "modes/opsx-explore.md").read_text(encoding="utf-8")
+        self.assertIn("preflight packet", explore.lower())
+        self.assertIn("status packet", explore.lower())
+        self.assertIn("no edit", explore.lower())
+        self.assertIn("delegation", explore.lower())
+
+    def test_guard_behavior_runs_under_node(self) -> None:
+        self.assertIsNotNone(
+            shutil.which("node"), "node is required to run the generated guard tests"
+        )
+        proc = subprocess.run(
+            ["node", "--test", str(_NODE_TEST)],
+            cwd=_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("pass 6", proc.stdout)
+
+
+class DshDocumentationTests(unittest.TestCase):
+    """Live operator docs describe DSH execution instead of the retired claim."""
+
+    _LIVE_DOCS = (
+        "README.md",
+        "AGENTS.md",
+        "core/README.md",
+        "core/plan-authoring.md",
+        "docs/adapters.md",
+        "docs/org-chart.html",
+        "skills/opsx-controller/SKILL.md",
+        "skills/opsx-controller/references/adapters.md",
+        "adapters/dsh/support/opsx-controller-state-README.md",
+        "adapters/dsh/templates/project/AGENTS.snippet.md",
+    )
+    _RETIRED_DSH_CLAIMS = (
+        "authoring only",
+        "authoring-only",
+        "documentation only",
+        "documentation pair",
+        "unsupported for execution",
+        "no agent-selection flag",
+        "no executable and no validator",
+    )
+
+    def test_no_live_document_calls_dsh_authoring_only(self) -> None:
+        for relative in self._LIVE_DOCS:
+            text = (_ROOT / relative).read_text(encoding="utf-8")
+            for line_number, line in enumerate(text.splitlines(), 1):
+                lowered = line.lower()
+                if "dsh" not in lowered and "dsh" not in relative.lower():
+                    continue
+                for claim in self._RETIRED_DSH_CLAIMS:
+                    with self.subTest(path=relative, line=line_number, claim=claim):
+                        self.assertNotIn(
+                            claim,
+                            lowered,
+                            f"{relative}:{line_number} still calls DSH {claim!r}: {line}",
+                        )
+
+    def test_adapter_docs_name_modes_invocations_activation_models_and_version(self) -> None:
+        text = (_ROOT / "docs/adapters.md").read_text(encoding="utf-8")
+        for token in (
+            "OPSX Orchestrator",
+            "opsx-orchestrator",
+            "opsx-explore",
+            "dsh plugin --profile <profile> add",
+            "Plugins > Add plugin",
+            "PLAN: <path>",
+            "START_CHANGE: <slug>",
+            "CHANGE: <slug>",
+            "[adapters.dsh]",
+            "0.2.2-rc.5",
+            "no validator",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, text)
+        for role in (
+            "change-writer",
+            "implementer",
+            "split-materializer",
+            "review",
+            "integration-auditor",
+            "repo-hygiene",
+            "archiver",
+        ):
+            with self.subTest(role=role):
+                self.assertIn(role, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

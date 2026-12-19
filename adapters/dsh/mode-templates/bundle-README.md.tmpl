@@ -1,0 +1,26 @@
+# OPSX Modes for DSH
+
+This generated bundle installs the OPSX modes as DSH agent presets:
+
+- `OPSX Orchestrator` (`opsx-orchestrator`) — the plan-level conductor;
+- `OPSX Change Writer`, `OPSX Implementer`, `OPSX Split Materializer`,
+  `OPSX Review`, `OPSX Integration Auditor`, `OPSX Repo Hygiene`,
+  `OPSX Archiver` — the worker roles; and
+- `OPSX Explore` (`opsx-explore`) — the read-only scout rendered only for DSH.
+
+Activate the installed bundle through DSH's own profile mechanism, for example:
+
+```sh
+dsh plugin --profile <profile> add <bundle-dir>
+```
+
+or use **Plugins > Add plugin** in the DSH Web client. The installer never
+edits a DSH profile. After activation, select `OPSX Orchestrator` in the mode
+picker and send `PLAN: <path>` for a named plan or `START_CHANGE: <slug>` (or
+`CHANGE: <slug>` without `PLAN`) for an already-authored change.
+
+Worker presets are reached only through the orchestrator's fixed delegation
+tools. Role models are rendered from the installer's `[adapters.dsh]`
+configuration; edit `models.toml` and rerun the installer to change them. The
+mode guard denies tools outside each preset's allowlist and denies mutating
+shell commands in read-only modes.

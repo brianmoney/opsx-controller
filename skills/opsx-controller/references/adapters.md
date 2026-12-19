@@ -1,6 +1,7 @@
 # Adapter and execution model
 
-The native OpenCode `opsx-orchestrator` is the sole execution authority and
+The `opsx-orchestrator` role is the sole execution authority, rendered as the
+native OpenCode agent and as the DSH `OPSX Orchestrator` mode preset, and
 conducts markdown plans directly. The deterministic `opsx-plan`/`opsx-run`
 runtime, TOML compiler/manifests, autopilot/watcher, supervised-service
 runtime, controller-round distribution, and DSH dispatch shim are retired. No
@@ -16,9 +17,11 @@ propose/apply/archive/verify remain upstream OpenSpec operations.
 
 ## Adapter boundary
 
-OpenCode executes. Claude Code and Codex CLI are authoring only; DSH is
-authoring only and unsupported for execution. The support matrix, installed
-surfaces, and execution status for each adapter are in `docs/adapters.md`.
+OpenCode and DSH execute through `opsx-orchestrator`: OpenCode uses its native
+agent, and DSH selects the generated `OPSX Orchestrator` mode preset after
+activating its `opsx-modes/` bundle. Claude Code and Codex CLI are authoring
+only. The support matrix, installed surfaces, activation command, and execution
+status for each adapter are in `docs/adapters.md`.
 
 ## Model configuration and installs
 

@@ -38,6 +38,8 @@ installer from the source repository. Client integrations should map the same
 native orchestrator and upstream OpenSpec workflow to their client-native
 commands, skills, or agents.
 
-OpenCode executes; Claude Code and Codex CLI are authoring only; DSH is
-authoring only and unsupported for execution. See `docs/adapters.md` for the
-adapter boundary, model configuration, and installer cleanup details.
+OpenCode and DSH execute through `opsx-orchestrator`: OpenCode uses its native
+agent, and DSH selects the generated `OPSX Orchestrator` mode preset from its
+`opsx-modes/` bundle. Claude Code and Codex CLI are authoring only. See
+`docs/adapters.md` for the adapter boundary, DSH activation, model
+configuration, and installer cleanup details.

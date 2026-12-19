@@ -2,9 +2,9 @@
 
 ## Project and execution model
 
-`opsx-controller` supplies OpenSpec plan-level model conduction through the native OpenCode `opsx-orchestrator`. This is the sole execution authority. The deterministic `opsx-plan`/`opsx-run` runtime, TOML compiler/manifests, single-change runner, autopilot/watcher, supervised-service runtime, controller-round distribution, and DSH dispatch shim have been retired. No compile, manifest, supervisor, or DSH dispatch step is needed. Per-change propose/apply/archive/verify remains upstream OpenSpec work.
+`opsx-controller` supplies OpenSpec plan-level model conduction through the `opsx-orchestrator` role, rendered as the native OpenCode agent and as the DSH `OPSX Orchestrator` mode preset. This is the sole execution authority. The deterministic `opsx-plan`/`opsx-run` runtime, TOML compiler/manifests, single-change runner, autopilot/watcher, supervised-service runtime, controller-round distribution, and DSH dispatch shim have been retired. No compile, manifest, supervisor, or DSH dispatch step is needed. Per-change propose/apply/archive/verify remains upstream OpenSpec work.
 
-Plans are authored in markdown using `core/plan-authoring.md`; standalone already-authored changes use the orchestrator's `START_CHANGE: <slug>` (or `CHANGE` without `PLAN`) invocation. Human gates and exact split authority remain in force. A split requires exact authorization or permission from plan rules and an authorized materializer. The native OpenCode roles are orchestrator, change-writer, review, integration-auditor, repo-hygiene, split-materializer, implementer, and archiver.
+Plans are authored in markdown using `core/plan-authoring.md`; standalone already-authored changes use the orchestrator's `START_CHANGE: <slug>` (or `CHANGE` without `PLAN`) invocation. Human gates and exact split authority remain in force. A split requires exact authorization or permission from plan rules and an authorized materializer. The native roles are orchestrator, change-writer, review, integration-auditor, repo-hygiene, split-materializer, implementer, and archiver; OpenCode renders them as native agents and DSH renders them as mode presets, plus the DSH-only read-only `explore` scout.
 
 Model configuration uses `~/.config/opsx-controller/models.toml` and
 `<repo>/.opsx-plan/models.toml` (repository-local only inside Git). Precedence
@@ -30,7 +30,7 @@ Run `python3 -m unittest discover -t . -s tests` from the repository root. OpenS
 
 ## Phase-agent authoring
 
-The eight canonical instruction bodies live in `core/phase-agents/`; the eight thin templates and eight committed outputs are native OpenCode only. Edit canonical bodies/templates and run `python3 scripts/generate-phase-agents.py`; never hand-edit generated agent copies. Use `--check` to detect drift.
+The canonical instruction bodies live in `core/phase-agents/` (the eight native roles plus the DSH-only `explore.md` scout). OpenCode renders eight thin templates to eight native agent outputs; DSH renders those eight roles plus `explore` to its generated `opsx-modes/` preset bundle. Edit canonical bodies/templates and run `python3 scripts/generate-phase-agents.py`; never hand-edit generated agent or bundle copies. Use `--check` to detect drift.
 
 ## Review, evidence, and safety
 

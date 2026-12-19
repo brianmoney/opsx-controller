@@ -322,10 +322,36 @@ clean.
 | **OpenCode** | Eight native agents, the `/opsx-plan` authoring command, the `opsx-controller` skill, support docs, and the shared validator pair. | Executes through `opsx-orchestrator`. |
 | **Claude Code** | `opsx-plan-author`, the `opsx-plan` and `opsx-controller` skills, and support docs. | **Authoring only**; does not dispatch plan execution. |
 | **Codex CLI** | Plugin/skill bundle and support docs. | **Authoring only**; does not dispatch plan execution. |
-| **DSH** | Authoring documentation only. | Unsupported; no executable and no validator. |
+| **DSH** | The selectable `OPSX Orchestrator` mode, seven worker presets, a read-only `opsx-explore` scout, and support docs in the generated `opsx-modes/` bundle. | Executes through the selected `OPSX Orchestrator` mode. |
 
 Full inventory, installer behaviour, and upgrade cleanup are in
 [the adapter reference](docs/adapters.md).
+
+### DSH OPSX modes
+
+DSH selects execution through agent presets shown as modes in the session
+picker. The generated `opsx-modes/` bundle declares `OPSX Orchestrator`
+(`opsx-orchestrator`), the worker presets (`opsx-change-writer`,
+`opsx-implementer`, `opsx-split-materializer`, `opsx-review`,
+`opsx-integration-auditor`, `opsx-repo-hygiene`, `opsx-archiver`), and the
+DSH-only read-only `opsx-explore` scout. The orchestrator has read/search tools,
+`ask_user_question`, and fixed-preset delegation tools only; workers cannot
+delegate, and read-only modes refuse mutating shell commands. DSH installs no
+validator and edits no profile.
+
+Activate the installed bundle with DSH's own profile mechanism:
+
+```sh
+dsh plugin --profile <profile> add ~/.config/opsx-controller/dsh/opsx-modes
+```
+
+or **Plugins > Add plugin** in DSH Web. Then select `OPSX Orchestrator` in the
+mode picker and supply `PLAN: <path>` for a plan or `START_CHANGE: <slug>`
+(or `CHANGE: <slug>` without `PLAN`) for a standalone already-authored change;
+for example `PLAN: docs/plans/example-plan.md` or
+`START_CHANGE: example-change`. Tested with DSH `0.2.2-rc.5`; see the
+[adapter reference](docs/adapters.md#dsh-opsx-modes) for the full mode, guard,
+model-mapping, and activation contract.
 
 ## Model configuration
 
@@ -344,14 +370,14 @@ The files are `~/.config/opsx-controller/models.toml` (user-global) and
 repository). The four required roles are `controller`, `implementer`,
 `reviewer`, and `archiver`.
 
-The eight agents bind to those four roles:
+The agents and DSH presets bind to those four roles:
 
-| Role | Agents |
-|---|---|
-| `controller` | `opsx-orchestrator`, `opsx-integration-auditor`, `opsx-repo-hygiene` |
-| `implementer` | `opsx-implementer`, `opsx-change-writer`, `opsx-split-materializer` |
-| `reviewer` | `opsx-review` |
-| `archiver` | `opsx-archiver` |
+| Role | OpenCode agents | DSH presets |
+|---|---|---|
+| `controller` | `opsx-orchestrator`, `opsx-integration-auditor`, `opsx-repo-hygiene` | `opsx-integration-auditor`, `opsx-repo-hygiene`, `opsx-explore`; the orchestrator session keeps the model selected in DSH |
+| `implementer` | `opsx-implementer`, `opsx-change-writer`, `opsx-split-materializer` | `opsx-implementer`, `opsx-change-writer`, `opsx-split-materializer` |
+| `reviewer` | `opsx-review` | `opsx-review` |
+| `archiver` | `opsx-archiver` | `opsx-archiver` |
 
 For the same role, a configuration-file value outranks its ambient environment
 variable. On a first run with no file, the installer seeds only the four base
@@ -421,8 +447,9 @@ bash install.sh --global --verify # inspect the installed inventory and report g
 `--project <path>` installs into a project instead, `--only <adapters>` selects a
 subset, and `--dry-run` previews without writing. OpenCode, Claude Code, and
 Codex CLI project installs write `bin/`, `lib/`, and a `.gitignore` under
-`<path>/.opsx-controller/`; DSH adds its docs there. Commit that `.gitignore`
-(and any DSH docs you want tracked); `bin/` and `lib/` are ignored. See
+`<path>/.opsx-controller/`; DSH adds its support docs and `opsx-modes/` bundle
+there. Commit that `.gitignore` (and any DSH support files you want tracked);
+`bin/` and `lib/` are ignored. See
 [installer inventory, verification, and manual upgrade cleanup](docs/adapters.md#install).
 
 ## Tests

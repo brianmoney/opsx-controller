@@ -136,9 +136,13 @@ class GeneratorRetirementTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertNotIn(token, text)
 
-    def test_rendered_output_set_is_the_twenty_four_phase_agents(self) -> None:
+    def test_rendered_output_set_is_the_declared_phase_agents_and_dsh_bundle(self) -> None:
         rendered = self.generator.render_outputs(_ROOT)
-        self.assertEqual(len(rendered), 8)
+        declared = sum(
+            1 if roles is None else len(roles)
+            for _output, _template, _style, roles in self.generator._SPECS
+        )
+        self.assertEqual(len(rendered), declared)
         self.assertEqual(
             [path for path in rendered if "ship" in path],
             [],

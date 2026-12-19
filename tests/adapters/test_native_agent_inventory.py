@@ -288,6 +288,21 @@ class NativeRoleInventoryTests(unittest.TestCase):
                 path = _AGENTS / f"{role}.md"
                 self.assertTrue(path.is_file(), f"missing native role file {path}")
 
+    def test_explore_scout_is_dsh_only_not_an_opencode_native_role(self) -> None:
+        self.assertNotIn("opsx-explore", NATIVE_ROLES)
+        self.assertFalse(
+            (_AGENTS / "opsx-explore.md").exists(),
+            "OpenCode installs no opsx-explore agent",
+        )
+        dsh_explore = (
+            _REPO / "adapters/dsh/opsx-modes/modes/opsx-explore.md"
+        )
+        self.assertTrue(dsh_explore.is_file(), "DSH must render the explore scout")
+        self.assertIn(
+            (_REPO / "core/phase-agents/explore.md").read_text(encoding="utf-8").strip("\n"),
+            dsh_explore.read_text(encoding="utf-8"),
+        )
+
     def test_every_role_opens_with_frontmatter_delimiters(self) -> None:
         for role in NATIVE_ROLES:
             with self.subTest(role=role):

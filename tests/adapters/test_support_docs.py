@@ -19,6 +19,7 @@ SUPPORT_DOCS = (
     _ROOT / "adapters/opencode/support/opsx-controller-state-README.md",
     _ROOT / "adapters/claude-code/support/opsx-controller-state-README.md",
     _ROOT / "adapters/codex-cli/support/opsx-controller-state-README.md",
+    _ROOT / "adapters/dsh/support/opsx-controller-state-README.md",
 )
 
 #: Strings that only make sense for the retired per-change controller state.
@@ -34,6 +35,16 @@ RETIRED_STATE_TOKENS = (
 
 class SupportDocTests(unittest.TestCase):
     """The installed support docs match the native execution contract."""
+
+    def test_dsh_support_doc_describes_modes_and_activation(self) -> None:
+        text = (
+            _ROOT / "adapters/dsh/support/opsx-controller-state-README.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("opsx-orchestrator", text)
+        self.assertIn(".opsx-run/", text)
+        self.assertIn("plan-authoring.md", text)
+        self.assertIn("dsh plugin --profile", text)
+        self.assertIn("OPSX Orchestrator", text)
 
     def test_support_docs_exist(self) -> None:
         for path in SUPPORT_DOCS:

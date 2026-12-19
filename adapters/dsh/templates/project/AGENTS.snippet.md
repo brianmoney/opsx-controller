@@ -7,16 +7,28 @@ convention: `.opsx-controller/dsh/plan-authoring.md` (project-first) or
 
 ### Upstream OpenSpec (per-change)
 
-Upstream OpenSpec provides per-change operations. The dsh adapter installs no
-worker shim or execution roles, so run per-change operations with the upstream
-OpenSpec CLI directly.
+Upstream OpenSpec provides per-change operations. The dsh adapter installs a
+generated OPSX mode bundle, not a worker shim or execution runtime; run
+per-change operations with the upstream OpenSpec CLI directly.
 
 ### opsx-controller (plan-level)
 
-The dsh adapter provides plan-authoring guidance only:
+Select the `OPSX Orchestrator` (`opsx-orchestrator`) mode in DSH to conduct a
+plan or an already-authored change. The installer deploys the `opsx-modes/`
+bundle under
+`.opsx-controller/dsh/` (or `~/.config/opsx-controller/dsh/` globally) and
+prints the activation command:
 
-- Follow the shared `plan-authoring.md` reference to write a plan. The dsh
-  adapter does not install a plan runtime or dispatch workers.
+```sh
+dsh plugin --profile <profile> add <bundle-dir>
+```
+
+or activate it through **Plugins > Add plugin** in DSH Web. The orchestrator
+takes `PLAN: <path>` for a plan, or `START_CHANGE: <slug>` / `CHANGE: <slug>`
+(without `PLAN`) for a standalone change, for example
+`START_CHANGE: example-change`, and delegates to the installed worker presets.
+Run state lives under `.opsx-run/`. Follow the shared
+`plan-authoring.md` reference to write a plan.
 
 dsh reads this `AGENTS.md` from the working directory natively and merges it
 with the stable startup file in `DSH_HOME`.

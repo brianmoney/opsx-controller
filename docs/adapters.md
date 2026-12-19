@@ -1,8 +1,10 @@
 # Adapter Reference
 
-The OpenCode `opsx-orchestrator` is the sole execution authority. It conducts
-plans and already-authored changes; upstream OpenSpec owns per-change propose,
-apply, archive, and verify. See [plan authoring](../core/plan-authoring.md).
+The `opsx-orchestrator` role is the sole execution authority and is rendered in
+both clients: as the OpenCode native agent and as the DSH `OPSX Orchestrator`
+mode preset. It conducts plans and already-authored changes; upstream OpenSpec
+owns per-change propose, apply, archive, and verify. See
+[plan authoring](../core/plan-authoring.md).
 
 ## Adapter support
 
@@ -11,7 +13,72 @@ apply, archive, and verify. See [plan authoring](../core/plan-authoring.md).
 | OpenCode | Supported execution adapter: eight native agents, `opsx-plan` authoring command, `opsx-controller` skill, shared validator pair. | Executes through `opsx-orchestrator`. |
 | Claude Code | **Authoring only**: `opsx-plan-author`, `opsx-plan` and `opsx-controller` skills, and support docs. | Does not dispatch plan execution. |
 | Codex CLI | **Authoring only**: plugin/skill bundle and support docs. | Does not dispatch plan execution. |
-| DSH | Authoring documentation only: global `~/.config/opsx-controller/dsh/{README.md,plan-authoring.md}`, project `.opsx-controller/dsh/`. | Unsupported; no executable and no validator. |
+| DSH | Supported execution adapter: the selectable `OPSX Orchestrator` mode, seven worker presets, a read-only `opsx-explore` scout, and support docs in the generated `opsx-modes/` bundle. | Executes through the selected `OPSX Orchestrator` mode. |
+
+## DSH OPSX modes
+
+DSH executes plan-level and standalone change work through agent presets shown
+as modes in the session picker. The installed bundle declares:
+
+- `OPSX Orchestrator` (`opsx-orchestrator`) — the plan-level conductor, with
+  read/search tools, `ask_user_question`, and fixed-preset delegation tools;
+- `OPSX Change Writer`, `OPSX Implementer`, `OPSX Split Materializer`,
+  `OPSX Review`, `OPSX Integration Auditor`, `OPSX Repo Hygiene`, and
+  `OPSX Archiver` — the worker presets; and
+- `OPSX Explore` (`opsx-explore`) — the read-only scout, rendered only for DSH.
+
+The bundle is generated from the same canonical bodies as the OpenCode agents
+under `core/phase-agents/`. The mode guard denies tools outside each preset's
+allowlist, denies worker delegation, and denies mutating shell commands in
+read-only modes. Read-only shell access permits only a narrow allowlist of
+inspection commands and refuses redirection, metacharacters, and wrappers. The
+orchestrator has no write or shell tool; its session keeps the model selected
+in DSH. Each delegation tool fixes its child preset and carries the resolved
+`[adapters.dsh]` role model: `implementer` for change-writer, implementer, and
+split-materializer; `reviewer` for review; `archiver` for archiver; and
+`controller` for integration-auditor, repo-hygiene, and explore. DSH installs
+no validator and edits no profile file.
+
+The adapter installs the bundle under the scope's support directory:
+
+```text
+~/.config/opsx-controller/dsh/          # --global
+.opsx-controller/dsh/                   # --project <path>
+  README.md
+  plan-authoring.md
+  opsx-modes/
+    package.json
+    cordis.patch.yml
+    index.js
+    modes/opsx-*.md
+    README.md
+```
+
+Activate it through DSH's own profile mechanism:
+
+```sh
+dsh plugin --profile <profile> add ~/.config/opsx-controller/dsh/opsx-modes
+```
+
+or use **Plugins > Add plugin** in DSH Web. The installer never edits
+`$DSH_HOME/profiles/*`. Once the bundle is active, select `OPSX Orchestrator`
+in the Web mode picker. Supply `PLAN: <path>` for a named plan:
+
+```text
+PLAN: docs/plans/example-plan.md
+ACCEPTANCE: phase
+```
+
+or `START_CHANGE: <slug>` for a standalone already-authored change
+(`CHANGE: <slug>` without `PLAN` is the alternate standalone form):
+
+```text
+START_CHANGE: example-change
+```
+
+Worker presets are used through the orchestrator's fixed delegation tools, not
+the picker. The change was tested against DSH `0.2.2-rc.5`; change
+`models.toml` and rerun the installer to update baked role models.
 
 ## OpenSpec CLI baseline
 
@@ -37,10 +104,11 @@ hosts not yet migrated. Its `external_directory` map allows
 
 ## Native agent generation
 
-Eight native OpenCode roles are generated from canonical bodies in
-`core/phase-agents/`, templates, and committed outputs. Edit the canonical
-bodies/templates and use `python3 scripts/generate-phase-agents.py`; `--check`
-detects drift.
+The eight native OpenCode roles and the nine DSH mode presets are generated
+from the canonical bodies in `core/phase-agents/` (the eight native bodies plus
+the DSH-only `explore.md`) through their per-client templates. Edit the
+canonical bodies/templates and use `python3 scripts/generate-phase-agents.py`;
+`--check` detects drift across the OpenCode agents and the DSH bundle.
 
 ## Install
 
@@ -52,7 +120,8 @@ background server, resolve the installed global entry point directly at
 `~/.local/bin/opsx-validate`; the validator's own shim resolves its module
 from that location. OpenCode also
 retains its eight agents, `opsx-controller` skill, `opsx-plan` command, and
-support files. DSH retains only its documentation pair listed above.
+support files. DSH retains its support README, `plan-authoring.md`, and the
+generated `opsx-modes/` bundle, with no validator pair.
 
 Retired artifacts are removed only when attributable, using two tiers in order:
 byte-for-byte comparison against re-rendered source, then the generated marker

@@ -79,10 +79,10 @@ the read-only validator module `plan_validator.py`, at
 
 - **WHEN** an operator runs `bash adapters/dsh/install.sh --global` or
   `bash adapters/dsh/install.sh --project <path>`
-- **THEN** the dsh support directory holds the support README and the
-  `plan-authoring.md` reference and nothing else, and that install creates
-  neither the `plan_validator.py` module nor the `opsx-validate` entry point at
-  either scope
+- **THEN** the dsh support directory holds the support README, the
+  `plan-authoring.md` reference, and the OPSX mode bundle and nothing else, and
+  that install creates neither the `plan_validator.py` module nor the
+  `opsx-validate` entry point at either scope
 
 #### Scenario: The installed entry point validates outside a checkout
 
@@ -315,27 +315,28 @@ point resolves the installed module with no source checkout and no code change.
 
 ### Requirement: The authoring-only dsh install is the one exception to the shared payload
 
-The `dsh` adapter is the one exception, and `dsh-adapter` owns that half of the rule:
-its install is authoring-only, deploying the support README and the `plan-authoring.md`
-reference and nothing executable. A dsh install therefore SHALL NOT deploy a worker
-shim, a role agent file, the `plan_validator.py` module, the `opsx-validate` entry
-point, or any executable at all.
+The `dsh` adapter remains the exception to the shared validator payload and
+`dsh-adapter` owns that rule: its install deploys the support README,
+`plan-authoring.md`, and the generated OPSX mode bundle, and SHALL NOT deploy a
+worker shim, a role instruction file, `plan_validator.py`, the `opsx-validate`
+entry point, or any other executable outside the generated mode bundle.
 
 #### Scenario: The dsh install and the shared-payload installs agree on what they do not ship
 
 - **WHEN** an operator compares a global dsh install with a global OpenCode, Claude
   Code, or Codex CLI install
-- **THEN** the dsh support directory holds the support README and the
-  `plan-authoring.md` reference only, and the three adapters' shared payload paths in
-  `~/.local/lib/opsx-controller` and `~/.local/bin` are identical to each other
+- **THEN** the dsh support directory holds the support README, the
+  `plan-authoring.md` reference, and the OPSX mode bundle only, and the three
+  adapters' shared payload paths in `~/.local/lib/opsx-controller` and
+  `~/.local/bin` are identical to each other
 
 ### Requirement: Verification identifies the installed validator pair and smoke-tests it
 
 For an install made by one of the shared-payload adapters, verification SHALL
 identify the validator module path, the entry point path and its executable bit, and
 the plan-authoring reference path and its installation status, and SHALL run the
-installed entry point from outside the checkout as its smoke check; the authoring-only
-dsh adapter verifies its own two documents and no validator.
+installed entry point from outside the checkout as its smoke check; the dsh adapter
+verifies its own documents and mode bundle and no validator.
 
 #### Scenario: A verification report names the executable bit
 

@@ -1313,5 +1313,335 @@ class ModelConfigurationWiringTests(unittest.TestCase):
             )
 
 
+
+class DshModeBundleInstallerTests(unittest.TestCase):
+    """DSH deploys, renders, verifies, and retires the generated mode bundle."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.project = self.root / "project"
+        self.project.mkdir()
+        self.dsh_home = self.root / "dsh-home"
+        (self.dsh_home / "profiles" / "default").mkdir(parents=True)
+        (self.dsh_home / "profiles" / "default" / "package.json").write_text(
+            '{"name":"profile-default"}\n', encoding="utf-8"
+        )
+        (self.dsh_home / "profiles" / "default" / "cordis.patch.yml").write_text(
+            "[]\n", encoding="utf-8"
+        )
+        self.env = {
+            **_model_env(),
+            "HOME": str(self.home),
+            "DSH_HOME": str(self.dsh_home),
+        }
+
+    @staticmethod
+    def tree_manifest(root: Path):
+        if not root.exists():
+            return None
+        return {
+            path.relative_to(root).as_posix(): (
+                "dir" if path.is_dir() else path.read_bytes()
+            )
+            for path in root.rglob("*")
+        }
+
+    def run_dsh(self, *args: str, env: dict[str, str | None] | None = None, cwd: Path = _REPO):
+        merged = {**os.environ, **self.env}
+        for key, value in (env or {}).items():
+            if value is None:
+                merged.pop(key, None)
+            else:
+                merged[key] = value
+        return subprocess.run(
+            ["bash", str(_DSH_INSTALLER), *args],
+            cwd=cwd,
+            env=merged,
+            capture_output=True,
+            text=True,
+        )
+
+    def write_user_models(self, text: str) -> Path:
+        path = self.home / ".config" / "opsx-controller" / "models.toml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def assert_bundle_installed(self, support: Path) -> None:
+        self.assertEqual(
+            (support / "README.md").read_bytes(),
+            (_REPO / "adapters/dsh/support/opsx-controller-state-README.md").read_bytes(),
+        )
+        self.assertEqual(
+            (support / "plan-authoring.md").read_bytes(),
+            (_REPO / "core/plan-authoring.md").read_bytes(),
+        )
+        bundle = support / "opsx-modes"
+        for path in (_REPO / "adapters/dsh/opsx-modes").rglob("*"):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(_REPO / "adapters/dsh/opsx-modes")
+            target = bundle / relative
+            with self.subTest(bundle_file=str(relative)):
+                self.assertTrue(target.is_file(), f"missing {target}")
+                if relative.as_posix() == "cordis.patch.yml":
+                    patch = target.read_text(encoding="utf-8")
+                    self.assertNotIn("{env:", patch)
+                    self.assertIn('provider: "test-provider"', patch)
+                    self.assertIn('reasoningEffort: "high"', patch)
+                else:
+                    self.assertEqual(target.read_bytes(), path.read_bytes())
+
+    def test_global_install_deploys_bundle_without_profile_writes(self) -> None:
+        before_profiles = self.tree_manifest(self.dsh_home)
+        proc = self.run_dsh("--global")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        support = self.home / ".config/opsx-controller/dsh"
+        self.assert_bundle_installed(support)
+        self.assertIn(
+            f"dsh plugin --profile <profile> add {support / 'opsx-modes'}",
+            proc.stdout,
+        )
+        self.assertEqual(self.tree_manifest(self.dsh_home), before_profiles)
+        self.assertFalse((self.home / ".local/bin/opsx-validate").exists())
+        self.assertFalse(
+            (self.home / ".local/lib/opsx-controller/plan_validator.py").exists()
+        )
+
+    def test_project_install_deploys_bundle_without_profile_writes(self) -> None:
+        before_profiles = self.tree_manifest(self.dsh_home)
+        proc = self.run_dsh("--project", str(self.project))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        support = self.project / ".opsx-controller/dsh"
+        self.assert_bundle_installed(support)
+        self.assertIn(
+            f"dsh plugin --profile <profile> add {support / 'opsx-modes'}",
+            proc.stdout,
+        )
+        self.assertEqual(self.tree_manifest(self.dsh_home), before_profiles)
+        self.assertFalse((self.project / ".opsx-controller/bin/opsx-validate").exists())
+        self.assertFalse(
+            (self.project / ".opsx-controller/lib/plan_validator.py").exists()
+        )
+
+    def test_models_render_from_adapters_dsh_table_and_default_variants(self) -> None:
+        self.write_user_models(
+            "\n".join(
+                (
+                    "[adapters.dsh]",
+                    'controller = "dsh-provider/dsh-controller"',
+                    'implementer = "dsh-provider/dsh-implementer"',
+                    'reviewer = "dsh-provider/dsh-reviewer"',
+                    'reviewer_variant = "max"',
+                    'archiver = "dsh-provider/dsh-archiver"',
+                    "",
+                )
+            )
+        )
+        proc = self.run_dsh("--global", env={})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        patch = (
+            self.home / ".config/opsx-controller/dsh/opsx-modes/cordis.patch.yml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("{env:", patch)
+        self.assertIn('provider: "dsh-provider"', patch)
+        for model in (
+            "dsh-controller",
+            "dsh-implementer",
+            "dsh-reviewer",
+            "dsh-archiver",
+        ):
+            self.assertIn(f'model: "{model}"', patch)
+        # The configured reviewer variant is baked; unconfigured roles keep high.
+        review_block = patch.split("delegate_review", 1)[1].split("delegate_archiver", 1)[0]
+        self.assertIn('reasoningEffort: "max"', review_block)
+        self.assertIn('reasoningEffort: "high"', patch)
+
+    def test_unqualified_model_fails_closed_before_any_destination_write(self) -> None:
+        self.write_user_models(
+            "\n".join(
+                (
+                    "[adapters.dsh]",
+                    'controller = "p/controller"',
+                    'implementer = "deepseek-v4-pro"',
+                    'reviewer = "p/reviewer"',
+                    'archiver = "p/archiver"',
+                    "",
+                )
+            )
+        )
+        support = self.home / ".config/opsx-controller/dsh"
+        support.mkdir(parents=True)
+        (support / "sentinel.txt").write_text("operator-owned\n", encoding="utf-8")
+        before = self.tree_manifest(support)
+        proc = self.run_dsh("--global", env={})
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("must be provider/model", proc.stderr)
+        self.assertEqual(self.tree_manifest(support), before)
+
+    def test_unresolved_role_fails_closed_before_any_destination_write(self) -> None:
+        self.write_user_models(
+            "\n".join(
+                (
+                    "[adapters.dsh]",
+                    'controller = "p/controller"',
+                    'implementer = "p/implementer"',
+                    'reviewer = "p/reviewer"',
+                    "",
+                )
+            )
+        )
+        support = self.home / ".config/opsx-controller/dsh"
+        support.mkdir(parents=True)
+        (support / "sentinel.txt").write_text("operator-owned\n", encoding="utf-8")
+        before = self.tree_manifest(support)
+        proc = self.run_dsh(
+            "--global",
+            env={
+                "OPSX_CONTROLLER_MODEL": None,
+                "OPSX_IMPLEMENTER_MODEL": None,
+                "OPSX_REVIEWER_MODEL": None,
+                "OPSX_ARCHIVER_MODEL": None,
+                "OPSX_CONTROLLER_VARIANT": None,
+                "OPSX_IMPLEMENTER_VARIANT": None,
+                "OPSX_REVIEWER_VARIANT": None,
+                "OPSX_ARCHIVER_VARIANT": None,
+            },
+        )
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("unresolved", proc.stderr)
+        self.assertEqual(self.tree_manifest(support), before)
+
+    def test_verify_succeeds_and_detects_missing_diverged_and_unrendered_files(self) -> None:
+        self.assertEqual(self.run_dsh("--global").returncode, 0)
+        support = self.home / ".config/opsx-controller/dsh"
+        bundle = support / "opsx-modes"
+        verify = self.run_dsh("--global", "--verify", env={})
+        self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+
+        def assert_verify_fails(relative: str, mutate, expected: str) -> None:
+            target = bundle / relative
+            original = target.read_bytes()
+            mutate(target)
+            try:
+                proc = self.run_dsh("--global", "--verify", env={})
+            finally:
+                target.write_bytes(original)
+            self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn(expected, proc.stdout + proc.stderr)
+
+        assert_verify_fails(
+            "modes/opsx-review.md",
+            lambda target: target.write_text(
+                target.read_text(encoding="utf-8") + "\ndrift\n", encoding="utf-8"
+            ),
+            "content differs",
+        )
+        assert_verify_fails(
+            "modes/opsx-explore.md",
+            lambda target: target.unlink(),
+            "opsx-explore.md",
+        )
+        assert_verify_fails(
+            "package.json",
+            lambda target: target.write_text(
+                target.read_text(encoding="utf-8") + "\n", encoding="utf-8"
+            ),
+            "content differs",
+        )
+        assert_verify_fails(
+            "cordis.patch.yml",
+            lambda target: target.write_text(
+                target.read_text(encoding="utf-8").replace(
+                    "id: opsx-archiver", "id: opsx-archiver-missing", 1
+                ),
+                encoding="utf-8",
+            ),
+            "missing preset opsx-archiver",
+        )
+        assert_verify_fails(
+            "cordis.patch.yml",
+            lambda target: target.write_text(
+                target.read_text(encoding="utf-8").replace(
+                    'provider: "test-provider"',
+                    'provider: "{env:OPSX_REVIEWER_PROVIDER}"',
+                    1,
+                ),
+                encoding="utf-8",
+            ),
+            "unresolved model placeholder",
+        )
+
+    def test_verify_and_dry_run_are_write_free_and_do_not_resolve_models(self) -> None:
+        fresh_home = self.root / "fresh-home"
+        fresh_home.mkdir()
+        env = {
+            "HOME": str(fresh_home),
+            "DSH_HOME": str(self.dsh_home),
+        }
+        for args in (("--global", "--dry-run"), ("--global", "--verify")):
+            with self.subTest(args=args):
+                before = self.tree_manifest(fresh_home)
+                proc = self.run_dsh(*args, env=env)
+                self.assertEqual(self.tree_manifest(fresh_home), before)
+                if "--dry-run" in args:
+                    self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                    self.assertIn(
+                        str(fresh_home / ".config/opsx-controller/dsh/opsx-modes"),
+                        proc.stdout,
+                    )
+                else:
+                    self.assertNotEqual(proc.returncode, 0)
+                self.assertFalse(
+                    (fresh_home / ".config/opsx-controller/models.toml").exists()
+                )
+
+    def test_retired_agents_are_attributed_per_file_and_bundle_is_retained(self) -> None:
+        self.assertEqual(self.run_dsh("--global").returncode, 0)
+        support = self.home / ".config/opsx-controller/dsh"
+        agents = support / "agents"
+        agents.mkdir()
+        attributed = agents / "opsx-orchestrator.md"
+        attributed.write_text(
+            "<!-- Generated by scripts/generate-phase-agents.py from "
+            "core/phase-agents/orchestrator.md; do not edit by hand. -->\n\n"
+            "old role file\n",
+            encoding="utf-8",
+        )
+        shim = agents / "opsx-dsh-worker"
+        shim.write_text("legacy shim\n", encoding="utf-8")
+        verify = self.run_dsh("--global", "--verify", env={})
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        output = verify.stdout + verify.stderr
+        self.assertIn(f"Verify: retired artifact present {attributed}", output)
+        self.assertIn(f"Verify: unattributable, kept {shim}", output)
+        self.assertTrue(shim.exists())
+        proc = self.run_dsh("--global")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        output = proc.stdout + proc.stderr
+        self.assertFalse(attributed.exists())
+        self.assertTrue(shim.exists())
+        self.assertIn(f"Removed attributed: {attributed}", output)
+        self.assertIn(f"Unattributed; keeping: {shim}", output)
+        clean_verify = self.run_dsh("--global", "--verify", env={})
+        self.assertEqual(clean_verify.returncode, 0, clean_verify.stdout + clean_verify.stderr)
+        self.assertIn(
+            f"Verify: unattributable, kept {shim}",
+            clean_verify.stdout + clean_verify.stderr,
+        )
+        for path in (
+            "opsx-modes/package.json",
+            "opsx-modes/cordis.patch.yml",
+            "opsx-modes/index.js",
+            "opsx-modes/README.md",
+            "opsx-modes/modes/opsx-orchestrator.md",
+        ):
+            self.assertTrue((support / path).is_file(), path)
+
+
 if __name__ == "__main__":
     unittest.main()

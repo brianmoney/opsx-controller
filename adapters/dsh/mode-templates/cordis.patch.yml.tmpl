@@ -1,0 +1,509 @@
+# Insert the OPSX modes as DSH agent presets. The installer substitutes the
+# role model tokens from [adapters.dsh] before deploying this bundle.
+- insert:
+    - id: preset-opsx-orchestrator
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: opsx-orchestrator
+        name: OPSX Orchestrator
+        description: Plan-level OpenSpec conduction through fixed worker presets.
+        order: 100
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/opsx-modes/package.json')), 'modes/opsx-orchestrator.md'), 'utf8')
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: delegation
+            name: cordis:group
+            group: true
+            config:
+              - id: delegate-change-writer
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: delegate_change_writer
+                  agentPreset: opsx-change-writer
+                  agentOptions:
+                    provider: "{env:OPSX_IMPLEMENTER_PROVIDER}"
+                    model: "{env:OPSX_IMPLEMENTER_MODEL_ID}"
+                    reasoningEffort: "{env:OPSX_IMPLEMENTER_VARIANT}"
+              - id: delegate-implementer
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: delegate_implementer
+                  agentPreset: opsx-implementer
+                  agentOptions:
+                    provider: "{env:OPSX_IMPLEMENTER_PROVIDER}"
+                    model: "{env:OPSX_IMPLEMENTER_MODEL_ID}"
+                    reasoningEffort: "{env:OPSX_IMPLEMENTER_VARIANT}"
+              - id: delegate-review
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: delegate_review
+                  agentPreset: opsx-review
+                  agentOptions:
+                    provider: "{env:OPSX_REVIEWER_PROVIDER}"
+                    model: "{env:OPSX_REVIEWER_MODEL_ID}"
+                    reasoningEffort: "{env:OPSX_REVIEWER_VARIANT}"
+              - id: delegate-archiver
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: delegate_archiver
+                  agentPreset: opsx-archiver
+                  agentOptions:
+                    provider: "{env:OPSX_ARCHIVER_PROVIDER}"
+                    model: "{env:OPSX_ARCHIVER_MODEL_ID}"
+                    reasoningEffort: "{env:OPSX_ARCHIVER_VARIANT}"
+              - id: delegate-integration-auditor
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: delegate_integration_auditor
+                  agentPreset: opsx-integration-auditor
+                  agentOptions:
+                    provider: "{env:OPSX_CONTROLLER_PROVIDER}"
+                    model: "{env:OPSX_CONTROLLER_MODEL_ID}"
+                    reasoningEffort: "{env:OPSX_CONTROLLER_VARIANT}"
+              - id: delegate-repo-hygiene
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: delegate_repo_hygiene
+                  agentPreset: opsx-repo-hygiene
+                  agentOptions:
+                    provider: "{env:OPSX_CONTROLLER_PROVIDER}"
+                    model: "{env:OPSX_CONTROLLER_MODEL_ID}"
+                    reasoningEffort: "{env:OPSX_CONTROLLER_VARIANT}"
+              - id: delegate-split-materializer
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: delegate_split_materializer
+                  agentPreset: opsx-split-materializer
+                  agentOptions:
+                    provider: "{env:OPSX_IMPLEMENTER_PROVIDER}"
+                    model: "{env:OPSX_IMPLEMENTER_MODEL_ID}"
+                    reasoningEffort: "{env:OPSX_IMPLEMENTER_VARIANT}"
+              - id: delegate-explore
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: delegate_explore
+                  agentPreset: opsx-explore
+                  agentOptions:
+                    provider: "{env:OPSX_CONTROLLER_PROVIDER}"
+                    model: "{env:OPSX_CONTROLLER_MODEL_ID}"
+                    reasoningEffort: "{env:OPSX_CONTROLLER_VARIANT}"
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: mode-guard
+            name: ./index.js
+            config:
+              mode: opsx-orchestrator
+
+    - id: preset-opsx-change-writer
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: opsx-change-writer
+        name: OPSX Change Writer
+        description: Authors and validates OpenSpec change artifacts.
+        order: 101
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/opsx-modes/package.json')), 'modes/opsx-change-writer.md'), 'utf8')
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: true
+              edit: true
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: mode-guard
+            name: ./index.js
+            config:
+              mode: opsx-change-writer
+
+    - id: preset-opsx-review
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: opsx-review
+        name: OPSX Review
+        description: Independently reviews a change and owns its coverage matrix.
+        order: 102
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/opsx-modes/package.json')), 'modes/opsx-review.md'), 'utf8')
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: mode-guard
+            name: ./index.js
+            config:
+              mode: opsx-review
+
+    - id: preset-opsx-integration-auditor
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: opsx-integration-auditor
+        name: OPSX Integration Auditor
+        description: Performs the fresh read-only integration audit.
+        order: 103
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/opsx-modes/package.json')), 'modes/opsx-integration-auditor.md'), 'utf8')
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: mode-guard
+            name: ./index.js
+            config:
+              mode: opsx-integration-auditor
+
+    - id: preset-opsx-repo-hygiene
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: opsx-repo-hygiene
+        name: OPSX Repo Hygiene
+        description: Performs scoped local repository hygiene and handoff repairs.
+        order: 104
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/opsx-modes/package.json')), 'modes/opsx-repo-hygiene.md'), 'utf8')
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: true
+              edit: true
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: mode-guard
+            name: ./index.js
+            config:
+              mode: opsx-repo-hygiene
+
+    - id: preset-opsx-split-materializer
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: opsx-split-materializer
+        name: OPSX Split Materializer
+        description: Materializes an authorized split replacement.
+        order: 105
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/opsx-modes/package.json')), 'modes/opsx-split-materializer.md'), 'utf8')
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: true
+              edit: true
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: mode-guard
+            name: ./index.js
+            config:
+              mode: opsx-split-materializer
+
+    - id: preset-opsx-implementer
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: opsx-implementer
+        name: OPSX Implementer
+        description: Implements the change tasks and returns the output contract.
+        order: 106
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/opsx-modes/package.json')), 'modes/opsx-implementer.md'), 'utf8')
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: true
+              edit: true
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: mode-guard
+            name: ./index.js
+            config:
+              mode: opsx-implementer
+
+    - id: preset-opsx-archiver
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: opsx-archiver
+        name: OPSX Archiver
+        description: Archives an accepted change with a clean-HEAD record.
+        order: 107
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/opsx-modes/package.json')), 'modes/opsx-archiver.md'), 'utf8')
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: true
+              edit: true
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: mode-guard
+            name: ./index.js
+            config:
+              mode: opsx-archiver
+
+    - id: preset-opsx-explore
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: opsx-explore
+        name: OPSX Explore
+        description: Read-only scout returning preflight and status evidence packets.
+        order: 108
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: !!js process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/opsx-modes/package.json')), 'modes/opsx-explore.md'), 'utf8')
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+          - id: mode-guard
+            name: ./index.js
+            config:
+              mode: opsx-explore
