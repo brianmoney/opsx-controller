@@ -40,6 +40,8 @@ commands, skills, or agents.
 
 OpenCode and DSH execute through `opsx-orchestrator`: OpenCode uses its native
 agent, and DSH selects the generated `OPSX Orchestrator` mode preset from its
-`opsx-modes/` bundle. Claude Code and Codex CLI are authoring only. See
-`docs/adapters.md` for the adapter boundary, DSH activation, model
-configuration, and installer cleanup details.
+`opsx-modes/` bundle. DSH also installs the `/opsx-plan` user skill alongside
+this skill in its DSH skill root.
+Claude Code and Codex CLI are authoring only. See `docs/adapters.md` for the
+adapter boundary, DSH activation, model configuration, and installer cleanup
+details.

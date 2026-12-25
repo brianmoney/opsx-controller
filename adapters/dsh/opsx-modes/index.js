@@ -12,6 +12,7 @@ const FILE_READ_TOOLS = ['read', 'read_image', 'glob', 'grep'];
 const WRITE_TOOLS = ['write', 'edit'];
 const SHELL_TOOLS = ['bash', 'pwsh'];
 const USER_QUESTION_TOOLS = ['ask_user_question'];
+const ORCHESTRATOR_META_TOOLS = ['skill', 'list_subagent_models'];
 const ORCHESTRATOR_DELEGATION_TOOLS = [
   'delegate_change_writer',
   'delegate_implementer',
@@ -36,6 +37,7 @@ export const MODE_ALLOWLISTS = Object.freeze({
     ...FILE_READ_TOOLS,
     ...USER_QUESTION_TOOLS,
     ...ORCHESTRATOR_DELEGATION_TOOLS,
+    ...ORCHESTRATOR_META_TOOLS,
   ]),
   'opsx-change-writer': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS]),
   'opsx-review': Object.freeze([...FILE_READ_TOOLS, ...SHELL_TOOLS]),

@@ -26,6 +26,7 @@ usage() {
     '  bash install.sh --project /path/to/project --verify' \
     '  bash install.sh --project /path/to/project --dry-run' \
     '  bash install.sh --project /path/to/project --only codex-cli' \
+    '  bash install.sh --global --only dsh --dsh-profile web' \
     '  bash install.sh --help' \
     '' \
     'Installs every supported adapter (opencode, claude-code, codex-cli, dsh).' \
@@ -42,6 +43,11 @@ usage() {
     '  --only <adapters>     Comma-separated subset of adapters to install.' \
     '                        Defaults to all adapters when omitted.' \
     '                        Valid adapters: opencode, claude-code, codex-cli, dsh' \
+    '  --dsh-profile <name>  DSH profile to activate the mode bundle in; forwarded' \
+    '                        only to the dsh adapter. Defaults to DSH_PROFILE, then' \
+    '                        a single initialized profile for --global installs.' \
+    '  --no-activate         Install DSH files and skills without activating a' \
+    '                        DSH profile (forwarded only to the dsh adapter).' \
     '  --dry-run             Preview retained and retired inventory decisions.' \
     '  --help                Show this help.' \
     'No deterministic runtime, watcher, supervisor, or systemd packaging is installed.'
@@ -54,6 +60,8 @@ PROJECT_DIR=""
 VERIFY=false
 DRY_RUN=false
 ONLY=()
+DSH_PROFILE_ARG=""
+NO_ACTIVATE=false
 
 # Parse flags. --verify and --only may appear in any order; the mode
 # (--global / --project) must be present exactly once.
@@ -80,6 +88,15 @@ while (($#)); do
       [[ $# -ge 2 ]] || { usage >&2; exit 1; }
       ONLY+=("$2")
       shift
+      ;;
+    --dsh-profile)
+      [[ $# -ge 2 ]] || { usage >&2; exit 1; }
+      [[ -n "$2" ]] || { usage >&2; exit 1; }
+      DSH_PROFILE_ARG="$2"
+      shift
+      ;;
+    --no-activate)
+      NO_ACTIVATE=true
       ;;
     -h|--help)
       usage
@@ -131,6 +148,18 @@ else
   done
 fi
 
+if [[ -n "$DSH_PROFILE_ARG" || "$NO_ACTIVATE" == true ]]; then
+  dsh_selected=false
+  for name in "${SELECTED[@]}"; do
+    if [[ "$name" == "dsh" ]]; then dsh_selected=true; fi
+  done
+  if [[ "$dsh_selected" != true ]]; then
+    printf '%s\n' 'Error: --dsh-profile and --no-activate require the dsh adapter to be selected.' >&2
+    usage >&2
+    exit 1
+  fi
+fi
+
 MODE_ARGS=()
 if [[ "$MODE" == "--global" ]]; then
   MODE_ARGS=(--global)
@@ -152,7 +181,12 @@ FAILED_ADAPTERS=()
 COMPLETED_ADAPTERS=()
 run_adapter() {
   local adapter="$1"
-  if bash "$ROOT_DIR/adapters/$adapter/install.sh" "${MODE_ARGS[@]}"; then
+  local -a adapter_args=("${MODE_ARGS[@]}")
+  if [[ "$adapter" == "dsh" ]]; then
+    if [[ -n "$DSH_PROFILE_ARG" ]]; then adapter_args+=(--profile "$DSH_PROFILE_ARG"); fi
+    if $NO_ACTIVATE; then adapter_args+=(--no-activate); fi
+  fi
+  if bash "$ROOT_DIR/adapters/$adapter/install.sh" "${adapter_args[@]}"; then
     COMPLETED_ADAPTERS+=("$adapter")
     printf '%s\n' "[install] $adapter: OK"
   else

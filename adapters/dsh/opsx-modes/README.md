@@ -10,19 +10,37 @@ This generated bundle installs the OPSX modes as DSH agent presets:
   `OPSX Archiver` — the worker roles; and
 - `OPSX Explore` (`opsx-explore`) — the read-only scout rendered only for DSH.
 
-Activate the installed bundle through DSH's own profile mechanism, for example:
+The installer normally activates the bundle in the selected DSH profile with
+DSH's own plugin command:
 
 ```sh
-dsh plugin --profile <profile> add <bundle-dir>
+dsh plugin --profile <profile> add link:<bundle-dir>
 ```
 
-or use **Plugins > Add plugin** in the DSH Web client. The installer never
-edits a DSH profile. After activation, select `OPSX Orchestrator` in the mode
-picker and send `PLAN: <path>` for a named plan or `START_CHANGE: <slug>` (or
-`CHANGE: <slug>` without `PLAN`) for an already-authored change.
+It selects an explicit profile, `DSH_PROFILE`, or the single initialized
+profile available to a global install. Use `--no-activate` or the command above
+as a fallback; **Plugins > Add plugin** in the DSH Web client works too. After
+activation, start a new DSH session if the profile does not reload live, select
+`OPSX Orchestrator` in the mode picker, and send `PLAN: <path>` for a named plan
+or `START_CHANGE: <slug>` (or `CHANGE: <slug>` without `PLAN`) for an
+already-authored change.
 
 Worker presets are reached only through the orchestrator's fixed delegation
 tools. Role models are rendered from the installer's `[adapters.dsh]`
 configuration; edit `models.toml` and rerun the installer to change them. The
-mode guard denies tools outside each preset's allowlist and denies mutating
-shell commands in read-only modes.
+orchestrator mounts the skill tool and loads `opsx-subagent-orchestration`
+before worker dispatch; it can list authorized sub-agent routes with
+`list_subagent_models` and pass optional provider/model choices to the fixed
+delegation tools, whose defaults remain the configured role models. The mode
+guard denies tools outside each preset's allowlist and denies mutating shell
+commands in read-only modes.
+
+If the bundle is enabled but no OPSX mode appears in the picker, a preset has
+failed DSH's mount audit and is filtered out as `broken` (check Settings >
+Agent Presets for the reason). The mode-guard row must stay
+`name: '@local/opsx-modes'` — a relative `./index.js` name resolves against
+the profile directory at mount, and a `!!js` name fails the registry's
+string-name validation. After changing the bundle, redeploy and restart the
+DSH host: preset definitions are composed at boot, so a bundle toggle alone
+does not refresh them. See the DSH OPSX modes troubleshooting section in the
+adapter reference for the full diagnostic probe.

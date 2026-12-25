@@ -13,7 +13,7 @@ owns per-change propose, apply, archive, and verify. See
 | OpenCode | Supported execution adapter: eight native agents, `opsx-plan` authoring command, `opsx-controller` skill, shared validator pair. | Executes through `opsx-orchestrator`. |
 | Claude Code | **Authoring only**: `opsx-plan-author`, `opsx-plan` and `opsx-controller` skills, and support docs. | Does not dispatch plan execution. |
 | Codex CLI | **Authoring only**: plugin/skill bundle and support docs. | Does not dispatch plan execution. |
-| DSH | Supported execution adapter: the selectable `OPSX Orchestrator` mode, seven worker presets, a read-only `opsx-explore` scout, and support docs in the generated `opsx-modes/` bundle. | Executes through the selected `OPSX Orchestrator` mode. |
+| DSH | Supported execution adapter: the selectable `OPSX Orchestrator` mode, seven worker presets, a read-only `opsx-explore` scout, support docs in the generated `opsx-modes/` bundle, and the `opsx-controller` and `opsx-plan` user skills. | Executes through the selected `OPSX Orchestrator` mode. |
 
 ## DSH OPSX modes
 
@@ -34,12 +34,26 @@ read-only modes. Read-only shell access permits only a narrow allowlist of
 inspection commands and refuses redirection, metacharacters, and wrappers. The
 orchestrator has no write or shell tool; its session keeps the model selected
 in DSH. Each delegation tool fixes its child preset and carries the resolved
-`[adapters.dsh]` role model: `implementer` for change-writer, implementer, and
-split-materializer; `reviewer` for review; `archiver` for archiver; and
-`controller` for integration-auditor, repo-hygiene, and explore. DSH installs
-no validator and edits no profile file.
+`[adapters.dsh]` role model as its default: `implementer` for change-writer,
+implementer, and split-materializer; `reviewer` for review; `archiver` for
+archiver; and `controller` for integration-auditor, repo-hygiene, and explore.
+Each delegation tool also accepts optional `provider`, `model`, and
+`reasoning_effort` fields; the configured role model is used when they are
+omitted. `delegate_implementer` registers `list_subagent_models`, so the
+orchestrator can ask for the Session's authorized routes. The orchestrator
+preset mounts `skill-filesystem` and `tool-skill`, and its guard allows the
+`skill` and `list_subagent_models` tools; the orchestrator loads the
+`opsx-subagent-orchestration` skill before worker dispatch and follows it for
+route selection and performance reporting. A provided provider/model choice is
+limited to those authorized routes. The part before the first `/` of a
+configured role model must be a provider route registered in the selected DSH
+profile (for example `commandcode`, `openscale`, or `deepseek-official`); a bare
+model prefix such as `deepseek/...` fails worker delegation when no such route is
+registered. DSH installs no validator, and it leaves DSH profile writes to DSH's
+own plugin command.
 
-The adapter installs the bundle under the scope's support directory:
+The adapter installs the bundle under the scope's support directory and the
+DSH user skills under the DSH skill root:
 
 ```text
 ~/.config/opsx-controller/dsh/          # --global
@@ -52,17 +66,88 @@ The adapter installs the bundle under the scope's support directory:
     index.js
     modes/opsx-*.md
     README.md
+
+$DSH_HOME/skills/                       # --global (default ~/.dsh/skills)
+  opsx-controller/
+  opsx-plan/
+  opsx-subagent-orchestration/
+<project>/.dsh/skills/                  # --project <path>
+  opsx-controller/
+  opsx-plan/
+  opsx-subagent-orchestration/
 ```
 
-Activate it through DSH's own profile mechanism:
+The installer activates the bundle with DSH's own plugin command:
 
 ```sh
-dsh plugin --profile <profile> add ~/.config/opsx-controller/dsh/opsx-modes
+dsh plugin --profile <profile> add link:<bundle-dir>
 ```
 
-or use **Plugins > Add plugin** in DSH Web. The installer never edits
-`$DSH_HOME/profiles/*`. Once the bundle is active, select `OPSX Orchestrator`
-in the Web mode picker. Supply `PLAN: <path>` for a named plan:
+The selected profile is `--profile <name>` (top-level `--dsh-profile <name>`),
+then `DSH_PROFILE`, then, for a global install only, the single initialized
+profile under `$DSH_HOME/profiles`. Multiple initialized profiles with no
+selection fail before any write; a project install without a selected profile
+deploys files and skills but does not choose a profile. `--no-activate` skips
+activation entirely; **Plugins > Add plugin** in DSH Web is the manual
+fallback. The installer does not hand-edit `$DSH_HOME/profiles/*`; DSH's plugin
+command owns the manifest dependency and bundle selection. One OPSX bundle is
+active per profile because every installed copy shares the package name
+`@local/opsx-modes`.
+
+#### Troubleshooting: presets installed but missing from the picker
+
+If the bundle is linked and enabled yet no OPSX mode appears in the session
+picker, the presets have almost certainly failed DSH's mount audit. The
+picker silently filters any preset with a `broken` diagnostic (Settings >
+Agent Presets still lists it with a “Load failed” badge and the reason), the
+preset plugin fibers still report `active`, and the failure does not reach
+the host journal — so `install.sh --verify` passing proves nothing about
+mount health.
+
+The mode-guard row is the historically fragile spot. Its `name` must be the
+**string** `@local/opsx-modes` (the bundle package main, `exports "."` ->
+`./index.js`). Two other forms fail:
+
+- `name: ./index.js` — DSH anchors relative names only for top-level patch
+  rows, not rows inside a preset's `config.plugins`, so it resolves against
+  the profile directory at mount and the import fails.
+- `name: !!js …` — the preset registry validates that every row name is a
+  string before mounting (`row N names no plugin`), and `!!js` names arrive
+  as unevaluated expression objects.
+
+Get the exact `broken` reason by booting a throwaway host instance with a
+diagnostic plugin (separate port; the live service is untouched):
+
+```sh
+mkdir -p /tmp/preset-probe
+cat > /tmp/preset-probe/probe-plugin.mjs <<'EOF'
+export const name = 'preset-probe'
+export const inject = ['agentPresets']
+export async function apply(ctx) {
+  ctx.effect(() => {
+    setTimeout(async () => {
+      for (const p of await ctx.agentPresets.list())
+        console.log('PRESET', p.id, '| broken:', p.broken ?? '(none)')
+      process.exit(0)
+    }, 8000)
+  }, 'preset-probe')
+}
+EOF
+printf -- '- insert:\n    - id: preset-probe\n      name: file:///tmp/preset-probe/probe-plugin.mjs\n' \
+  > /tmp/preset-probe/probe.patch.yml
+dsh --profile <profile> --patch /tmp/preset-probe/probe.patch.yml \
+  --no-open --host 127.0.0.1 --port 4199
+```
+
+After fixing the bundle, redeploy (`bash install.sh --global --only dsh`),
+then restart the DSH host that serves the GUI (e.g.
+`sudo systemctl restart omd.service`): preset definitions are composed at
+boot, and toggling the bundle in the plugin manager updates the profile
+manifest without re-composing the running host's definitions.
+
+Once the bundle is active, start a new DSH session if the profile does not
+reload live, then select `OPSX Orchestrator` in the Web mode picker. Supply
+`PLAN: <path>` for a named plan:
 
 ```text
 PLAN: docs/plans/example-plan.md
@@ -77,8 +162,16 @@ START_CHANGE: example-change
 ```
 
 Worker presets are used through the orchestrator's fixed delegation tools, not
-the picker. The change was tested against DSH `0.2.2-rc.5`; change
-`models.toml` and rerun the installer to update baked role models.
+the picker. The `/opsx-plan` and `/opsx-controller` DSH skills are invoked as user skills;
+`/opsx-plan <request>` authors one phased plan and checks it with the read-only
+validator when one resolves. `opsx-subagent-orchestration` is model-invocable in
+the orchestrator and user-invocable as a reference; it covers authorized
+sub-agent route discovery, adaptive provider/model selection, and the
+performance summary, and it keeps the one-writer, fresh-review, human-gate, and
+split-authority rules. Upstream OpenSpec 2.x workflow skills live in
+`.agents/skills` and are discovered by DSH without an adapter copy. The change
+was tested against DSH `0.2.2-rc.5`; change `models.toml` and rerun the
+installer to update baked role models.
 
 ## OpenSpec CLI baseline
 
@@ -120,8 +213,11 @@ background server, resolve the installed global entry point directly at
 `~/.local/bin/opsx-validate`; the validator's own shim resolves its module
 from that location. OpenCode also
 retains its eight agents, `opsx-controller` skill, `opsx-plan` command, and
-support files. DSH retains its support README, `plan-authoring.md`, and the
-generated `opsx-modes/` bundle, with no validator pair.
+support files. DSH retains its support README, `plan-authoring.md`, the
+generated `opsx-modes/` bundle, and the `opsx-controller` and `opsx-plan`
+skills under its DSH skill root, with no validator pair. `--verify` also checks
+the selected profile's `@local/opsx-modes` dependency, bundle selection, and
+local link against the installed bundle when activation is in effect.
 
 Retired artifacts are removed only when attributable, using two tiers in order:
 byte-for-byte comparison against re-rendered source, then the generated marker

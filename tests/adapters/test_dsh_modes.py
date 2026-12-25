@@ -211,7 +211,12 @@ class DshModeBundleTests(unittest.TestCase):
                 self.assertIn(f"modes/opsx-{preset_id.removeprefix('opsx-')}.md", prefix)
                 self.assertNotIn("{{", prefix)
                 guard_row = _plugin_map(config)["mode-guard"]
-                self.assertEqual(guard_row["name"], "./index.js")
+                # The guard must resolve through the bundle package: a
+                # relative ./index.js name resolves against the profile
+                # directory at preset mount, and a !!js name fails the
+                # registry's string-name validation. The package main
+                # (exports "." -> ./index.js) is the string form that works.
+                self.assertEqual(guard_row["name"], "@local/opsx-modes")
                 self.assertEqual(guard_row["config"]["mode"], preset_id)
 
     def test_orchestrator_tool_boundary_and_delegation(self) -> None:
@@ -219,13 +224,17 @@ class DshModeBundleTests(unittest.TestCase):
         self.assertIn("tool-fs", plugins)
         self.assertIn("tool-fs-search", plugins)
         self.assertIn("tool-ask-user", plugins)
+        self.assertIn("skill-filesystem", plugins)
+        self.assertIn("tool-skill", plugins)
         self.assertIn("delegation", plugins)
         self.assertIn("compaction", plugins)
+        self.assertEqual(
+            plugins["skill-filesystem"]["name"], "@deepseek-ai/dsh-skill-filesystem"
+        )
+        self.assertEqual(plugins["tool-skill"]["name"], "@deepseek-ai/dsh-tool-skill")
         for absent in (
             "tool-bash",
             "tool-pwsh",
-            "tool-skill",
-            "skill-filesystem",
             "tool-workflow",
             "workflow-ptc",
             "tool-plugin-manager",
@@ -250,7 +259,11 @@ class DshModeBundleTests(unittest.TestCase):
                 self.assertEqual(config["agentPreset"], child)
                 self.assertNotEqual(config["agentPreset"], _ORCHESTRATOR)
                 self.assertNotIn("allowedAgentPresets", config)
-                self.assertNotIn("modelSelection", config)
+                self.assertTrue(config["modelSelection"])
+                if tool_name == "delegate_implementer":
+                    self.assertTrue(config["modelDiscovery"])
+                else:
+                    self.assertNotIn("modelDiscovery", config)
 
     def test_worker_tool_boundaries_and_no_delegation(self) -> None:
         for preset_id in _WRITERS | _READ_ONLY:
@@ -381,6 +394,15 @@ class DshDocumentationTests(unittest.TestCase):
             "[adapters.dsh]",
             "0.2.2-rc.5",
             "no validator",
+            "opsx-plan",
+            "opsx-controller",
+            "opsx-subagent-orchestration",
+            "list_subagent_models",
+            "DSH skill root",
+            "$DSH_HOME/skills",
+            "--dsh-profile",
+            "--no-activate",
+            "DSH_PROFILE",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, text)
@@ -395,6 +417,102 @@ class DshDocumentationTests(unittest.TestCase):
         ):
             with self.subTest(role=role):
                 self.assertIn(role, text)
+
+
+class DshSkillTests(unittest.TestCase):
+    """DSH installs the repository skills in a shape DSH itself discovers."""
+
+    _PLAN_SKILL = _ROOT / "adapters" / "dsh" / "skills" / "opsx-plan" / "SKILL.md"
+    _CONTROLLER_SKILL = _ROOT / "skills" / "opsx-controller" / "SKILL.md"
+    _BUNDLE_README = _BUNDLE / "README.md"
+
+    @staticmethod
+    def _frontmatter(path: Path) -> tuple[dict[str, str], str]:
+        text = path.read_text(encoding="utf-8")
+        if not text.startswith("---\n"):
+            raise AssertionError(f"{path} has no YAML frontmatter")
+        block, _sep, _body = text[4:].partition("\n---\n")
+        fields: dict[str, str] = {}
+        for line in block.splitlines():
+            if not line.strip() or line.startswith((" ", "\t")):
+                continue
+            key, separator, value = line.partition(":")
+            if not separator:
+                raise AssertionError(f"unexpected frontmatter line: {line!r}")
+            fields[key.strip()] = value.strip().strip('"').strip("'")
+        return fields, text
+
+    def test_dsh_plan_skill_has_valid_dsh_frontmatter_and_dsh_paths(self) -> None:
+        self.assertTrue(self._PLAN_SKILL.is_file(), "missing DSH opsx-plan skill")
+        fields, text = self._frontmatter(self._PLAN_SKILL)
+        self.assertEqual(fields.get("name"), "opsx-plan")
+        self.assertTrue(fields.get("description"))
+        self.assertEqual(fields.get("disable-model-invocation"), "true")
+        for token in (
+            ".opsx-controller/dsh/plan-authoring.md",
+            "~/.config/opsx-controller/dsh/plan-authoring.md",
+            "scripts/opsx-validate",
+            ".opsx-controller/bin/opsx-validate",
+            "~/.local/bin/opsx-validate",
+            "opsx-validate",
+            "/opsx-plan",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, text)
+        for retired in ("$0", "$ARGUMENTS", "opsx-plan-author", "OpenCode"):
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, text)
+
+    def test_dsh_controller_skill_has_the_required_dsh_frontmatter(self) -> None:
+        fields, text = self._frontmatter(self._CONTROLLER_SKILL)
+        self.assertEqual(fields.get("name"), "opsx-controller")
+        self.assertTrue(fields.get("description"))
+        self.assertIn("opsx-orchestrator", text)
+
+    def test_generated_bundle_readme_describes_automatic_activation(self) -> None:
+        text = self._BUNDLE_README.read_text(encoding="utf-8")
+        for token in (
+            "installer normally activates",
+            "dsh plugin --profile <profile> add link:<bundle-dir>",
+            "--no-activate",
+            "new DSH session",
+            "opsx-subagent-orchestration",
+            "list_subagent_models",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, text)
+
+    def test_subagent_orchestration_skill_is_model_and_user_invocable(self) -> None:
+        path = (
+            _ROOT
+            / "adapters"
+            / "dsh"
+            / "skills"
+            / "opsx-subagent-orchestration"
+            / "SKILL.md"
+        )
+        self.assertTrue(path.is_file(), "missing DSH orchestration skill")
+        fields, text = self._frontmatter(path)
+        self.assertEqual(fields.get("name"), "opsx-subagent-orchestration")
+        self.assertTrue(fields.get("description"))
+        self.assertNotEqual(fields.get("disable-model-invocation"), "true")
+        for token in (
+            "list_subagent_models",
+            "provider",
+            "model",
+            "reasoning_effort",
+            "not reported",
+            "Quality (1–5)",
+            "never run two writers against the same worktree",
+            "workers must not spawn their own sub-agents",
+            "authorized routes",
+            "human gates",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, text)
+        for token in ("$0", "$ARGUMENTS", "opsx-plan-author"):
+            with self.subTest(retired=token):
+                self.assertNotIn(token, text)
 
 
 if __name__ == "__main__":
