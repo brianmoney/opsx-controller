@@ -45,6 +45,13 @@ class SupportDocTests(unittest.TestCase):
         self.assertIn("plan-authoring.md", text)
         self.assertIn("dsh plugin --profile", text)
         self.assertIn("OPSX Orchestrator", text)
+        self.assertIn("DSH_PROFILE", text)
+        self.assertIn("--no-activate", text)
+        self.assertIn("$DSH_HOME/skills", text)
+        self.assertIn(".dsh/skills", text)
+        self.assertIn("opsx-plan", text)
+        self.assertIn("opsx-subagent-orchestration", text)
+        self.assertIn("list_subagent_models", text)
 
     def test_support_docs_exist(self) -> None:
         for path in SUPPORT_DOCS:

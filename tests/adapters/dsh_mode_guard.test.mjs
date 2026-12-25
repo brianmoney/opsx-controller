@@ -36,7 +36,7 @@ test('all nine presets register a guard and deny unknown tools', () => {
 
 test('orchestrator exposes read/search, user question, and fixed delegation only', () => {
   const guardFn = install('opsx-orchestrator');
-  for (const name of ['read', 'read_image', 'glob', 'grep', 'ask_user_question']) {
+  for (const name of ['read', 'read_image', 'glob', 'grep', 'ask_user_question', 'skill', 'list_subagent_models']) {
     assert.equal(allowed(guardFn, name), true, name);
   }
   for (const name of [
@@ -51,7 +51,7 @@ test('orchestrator exposes read/search, user question, and fixed delegation only
   ]) {
     assert.equal(allowed(guardFn, name), true, name);
   }
-  for (const name of ['write', 'edit', 'bash', 'pwsh', 'subagent', 'subagent_fork', 'skill', 'run_code']) {
+  for (const name of ['write', 'edit', 'bash', 'pwsh', 'subagent', 'subagent_fork', 'run_code']) {
     assert.equal(allowed(guardFn, name), false, name);
   }
   assert.equal(allowed(guardFn, 'bash', 'git status'), false);
@@ -78,6 +78,8 @@ test('workers cannot delegate and see only their scoped capabilities', () => {
       'delegate_review',
       'delegate_explore',
       'ask_user_question',
+      'skill',
+      'list_subagent_models',
       'plugin_manager',
     ]) {
       assert.equal(allowed(guardFn, name), false, `${mode}:${name}`);

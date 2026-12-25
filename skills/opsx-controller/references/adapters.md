@@ -18,9 +18,13 @@ propose/apply/archive/verify remain upstream OpenSpec operations.
 ## Adapter boundary
 
 OpenCode and DSH execute through `opsx-orchestrator`: OpenCode uses its native
-agent, and DSH selects the generated `OPSX Orchestrator` mode preset after
-activating its `opsx-modes/` bundle. Claude Code and Codex CLI are authoring
-only. The support matrix, installed surfaces, activation command, and execution
+agent, and DSH selects the generated `OPSX Orchestrator` mode preset after the
+installer activates its `opsx-modes/` bundle in a selected DSH profile, or
+after manual activation in DSH. DSH also installs `/opsx-plan`,
+`/opsx-controller`, and the model-invocable `opsx-subagent-orchestration` skill;
+the last governs the orchestrator's authorized sub-agent route selection and
+performance reporting. Claude Code and Codex CLI are authoring only. The support
+matrix, installed surfaces, activation command and defaults, and execution
 status for each adapter are in `docs/adapters.md`.
 
 ## Model configuration and installs

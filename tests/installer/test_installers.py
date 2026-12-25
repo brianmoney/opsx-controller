@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import importlib.util
 import os
 import shutil
@@ -32,6 +33,19 @@ _CODEX_INSTALLER = _REPO / "adapters" / "codex-cli" / "install.sh"
 _DSH_INSTALLER = _REPO / "adapters" / "dsh" / "install.sh"
 _UNIVERSAL_INSTALLER = _REPO / "install.sh"
 _LEGACY_BASE_COMMIT = "c09e72ca78b0d579b57e56620ca820de02650122"
+
+
+def _clean_environ() -> dict[str, str]:
+    """Return the process environment without ambient DSH profile selection.
+
+    A developer's real ``DSH_HOME``/``DSH_PROFILE`` must not leak into an
+    installer fixture whose ``HOME`` points at a temporary directory. Tests that
+    exercise DSH pass those variables explicitly in their own ``env`` mapping.
+    """
+    env = dict(os.environ)
+    env.pop("DSH_HOME", None)
+    env.pop("DSH_PROFILE", None)
+    return env
 
 
 def _bundle_snapshot(plugin_dir: Path) -> dict[str, str]:
@@ -64,7 +78,7 @@ def _run_installer(installer: Path, home: Path, env: dict[str, str]) -> subproce
     return subprocess.run(
         ["bash", str(installer), "--global"],
         cwd=_REPO,
-        env={**os.environ, **env},
+        env={**_clean_environ(), **env},
         check=True,
         capture_output=True,
         text=True,
@@ -81,7 +95,7 @@ def _run_installer_project(
     return subprocess.run(
         ["bash", str(installer), "--project", str(project)],
         cwd=_REPO,
-        env={**os.environ, **env},
+        env={**_clean_environ(), **env},
         check=True,
         capture_output=True,
         text=True,
@@ -99,7 +113,7 @@ def _run_installer_verify(
     return subprocess.run(
         ["bash", str(installer), "--global", "--verify"],
         cwd=_REPO,
-        env={**os.environ, **env},
+        env={**_clean_environ(), **env},
         capture_output=True,
         text=True,
     )
@@ -118,7 +132,7 @@ def _run_universal(
     return subprocess.run(
         ["bash", str(_UNIVERSAL_INSTALLER), *args],
         cwd=_REPO,
-        env={**os.environ, **env},
+        env={**_clean_environ(), **env},
         capture_output=True,
         text=True,
     )
@@ -137,7 +151,7 @@ class SharedInstallerHelperTests(unittest.TestCase):
                  "install-agent-test", str(_REPO / "lib/install-common.sh"),
                  str(source), str(destination)],
                 cwd=_REPO,
-                env={**os.environ, "HOME": str(home), "OPSX_CONTROLLER_ROOT": str(_REPO)},
+                env={**_clean_environ(), "HOME": str(home), "OPSX_CONTROLLER_ROOT": str(_REPO)},
                 capture_output=True,
                 text=True,
             )
@@ -198,7 +212,7 @@ class InstallerAttributionTests(unittest.TestCase):
 
     def run_installer(self, installer=_OPENCODE_INSTALLER, *args, env=None):
         return subprocess.run(["bash", str(installer), "--global", *args], cwd=_REPO,
-                              env={**os.environ, **self.env, **(env or {})},
+                              env={**_clean_environ(), **self.env, **(env or {})},
                               capture_output=True, text=True)
 
     def test_preview_pristine_home_is_write_free(self):
@@ -257,7 +271,7 @@ class InstallerAttributionTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         plan = _REPO / "openspec/plans/archived/agent-first-architecture-overhaul-plan.md"
         outside = subprocess.run([str(self.home / ".local/bin/opsx-validate"), str(plan)],
-                                 cwd="/tmp", env={**os.environ, "HOME": str(self.home)},
+                                 cwd="/tmp", env={**_clean_environ(), "HOME": str(self.home)},
                                  capture_output=True, text=True)
         self.assertEqual(outside.returncode, 0, outside.stdout + outside.stderr)
 
@@ -266,7 +280,7 @@ class InstallerAttributionTests(unittest.TestCase):
         for installer in (_OPENCODE_INSTALLER, _CLAUDE_INSTALLER, _CODEX_INSTALLER):
             home = self.home / installer.parent.name; home.mkdir()
             proc = subprocess.run(["bash", str(installer), "--global"], cwd=_REPO,
-                                  env={**os.environ, **_model_env(), "HOME": str(home)},
+                                  env={**_clean_environ(), **_model_env(), "HOME": str(home)},
                                   capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             digests.append(tuple(hashlib.sha256((home / path).read_bytes()).hexdigest() for path in
@@ -412,7 +426,7 @@ class InstallerAttributionTests(unittest.TestCase):
             ).stdout
             with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as bundle:
                 bundle.extractall(legacy_tree)
-            env = {**os.environ, **_model_env(), "HOME": str(home)}
+            env = {**_clean_environ(), **_model_env(), "HOME": str(home)}
             seeded = subprocess.run(
                 ["bash", str(legacy_tree / "install.sh"), "--global"],
                 cwd=legacy_tree, env=env, capture_output=True, text=True,
@@ -479,7 +493,7 @@ class InstallerAttributionTests(unittest.TestCase):
             archive = subprocess.run(["git", "archive", _LEGACY_BASE_COMMIT], cwd=_REPO, capture_output=True, check=True).stdout
             with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as bundle:
                 bundle.extractall(legacy_tree)
-            env = {**os.environ, **_model_env(), "HOME": str(home)}
+            env = {**_clean_environ(), **_model_env(), "HOME": str(home)}
             seeded = subprocess.run(["bash", str(legacy_tree / "install.sh"), "--project", str(project)], cwd=legacy_tree, env=env, capture_output=True, text=True)
             self.assertEqual(seeded.returncode, 0, seeded.stdout + seeded.stderr)
             for installer in (_OPENCODE_INSTALLER, _CLAUDE_INSTALLER):
@@ -871,7 +885,7 @@ class HandoffGateAgentInstallerTests(unittest.TestCase):
             subprocess.run(
                 ["bash", str(adapter / "install.sh"), "--plugin"],
                 cwd=_REPO,
-                env={**os.environ, **self.env},
+                env={**_clean_environ(), **self.env},
                 check=True,
                 capture_output=True,
                 text=True,
@@ -1350,8 +1364,10 @@ class DshModeBundleInstallerTests(unittest.TestCase):
             for path in root.rglob("*")
         }
 
-    def run_dsh(self, *args: str, env: dict[str, str | None] | None = None, cwd: Path = _REPO):
-        merged = {**os.environ, **self.env}
+    def run_dsh(self, *args: str, env: dict[str, str | None] | None = None, cwd: Path | None = None):
+        if cwd is None:
+            cwd = self.root
+        merged = {**_clean_environ(), **self.env}
         for key, value in (env or {}).items():
             if value is None:
                 merged.pop(key, None)
@@ -1397,36 +1413,45 @@ class DshModeBundleInstallerTests(unittest.TestCase):
                     self.assertEqual(target.read_bytes(), path.read_bytes())
 
     def test_global_install_deploys_bundle_without_profile_writes(self) -> None:
-        before_profiles = self.tree_manifest(self.dsh_home)
+        before_profiles = self.tree_manifest(self.dsh_home / "profiles")
         proc = self.run_dsh("--global")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         support = self.home / ".config/opsx-controller/dsh"
         self.assert_bundle_installed(support)
         self.assertIn(
-            f"dsh plugin --profile <profile> add {support / 'opsx-modes'}",
+            f"dsh plugin --profile <profile> add link:{support / 'opsx-modes'}",
             proc.stdout,
         )
-        self.assertEqual(self.tree_manifest(self.dsh_home), before_profiles)
+        self.assertEqual(self.tree_manifest(self.dsh_home / "profiles"), before_profiles)
         self.assertFalse((self.home / ".local/bin/opsx-validate").exists())
         self.assertFalse(
             (self.home / ".local/lib/opsx-controller/plan_validator.py").exists()
         )
+        for name in ("opsx-controller", "opsx-plan", "opsx-subagent-orchestration"):
+            self.assertTrue(
+                (self.dsh_home / "skills" / name / "SKILL.md").is_file(), name
+            )
 
     def test_project_install_deploys_bundle_without_profile_writes(self) -> None:
-        before_profiles = self.tree_manifest(self.dsh_home)
+        before_profiles = self.tree_manifest(self.dsh_home / "profiles")
         proc = self.run_dsh("--project", str(self.project))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         support = self.project / ".opsx-controller/dsh"
         self.assert_bundle_installed(support)
         self.assertIn(
-            f"dsh plugin --profile <profile> add {support / 'opsx-modes'}",
+            f"dsh plugin --profile <profile> add link:{support / 'opsx-modes'}",
             proc.stdout,
         )
-        self.assertEqual(self.tree_manifest(self.dsh_home), before_profiles)
+        self.assertEqual(self.tree_manifest(self.dsh_home / "profiles"), before_profiles)
         self.assertFalse((self.project / ".opsx-controller/bin/opsx-validate").exists())
         self.assertFalse(
             (self.project / ".opsx-controller/lib/plan_validator.py").exists()
         )
+        for name in ("opsx-controller", "opsx-plan", "opsx-subagent-orchestration"):
+            self.assertTrue(
+                (self.project / ".dsh" / "skills" / name / "SKILL.md").is_file(),
+                name,
+            )
 
     def test_models_render_from_adapters_dsh_table_and_default_variants(self) -> None:
         self.write_user_models(
@@ -1641,6 +1666,255 @@ class DshModeBundleInstallerTests(unittest.TestCase):
             "opsx-modes/modes/opsx-orchestrator.md",
         ):
             self.assertTrue((support / path).is_file(), path)
+
+    def write_profile(self, name: str) -> Path:
+        directory = self.dsh_home / "profiles" / name
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "package.json").write_text(
+            json.dumps(
+                {
+                    "name": f"dsh-profile-{name}",
+                    "dependencies": {},
+                    "dsh": {"profile": {"bundles": ["@deepseek-ai/dsh-base"]}},
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        return directory
+
+    def fake_dsh(self) -> tuple[Path, Path]:
+        bin_dir = self.root / "fake-bin"
+        bin_dir.mkdir(exist_ok=True)
+        log = self.root / "fake-dsh.log"
+        script = bin_dir / "dsh"
+        script.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            "args = sys.argv[1:]\n"
+            "with open(os.environ['FAKE_DSH_LOG'], 'a', encoding='utf-8') as handle:\n"
+            "    handle.write(' '.join(args) + '\\n')\n"
+            "if not args or args[0] != 'plugin':\n"
+            "    sys.exit(2)\n"
+            "args = args[1:]\n"
+            "if len(args) != 4 or args[0] != '--profile' or args[2] != 'add':\n"
+            "    sys.exit(3)\n"
+            "profile, spec = args[1], args[3]\n"
+            "profile_dir = os.path.join(os.environ['DSH_HOME'], 'profiles', profile)\n"
+            "manifest_path = os.path.join(profile_dir, 'package.json')\n"
+            "with open(manifest_path, encoding='utf-8') as handle:\n"
+            "    manifest = json.load(handle)\n"
+            "manifest.setdefault('dependencies', {})['@local/opsx-modes'] = spec\n"
+            "bundles = manifest.setdefault('dsh', {}).setdefault('profile', {}).setdefault('bundles', [])\n"
+            "if '@local/opsx-modes' not in bundles:\n"
+            "    bundles.append('@local/opsx-modes')\n"
+            "with open(manifest_path, 'w', encoding='utf-8') as handle:\n"
+            "    json.dump(manifest, handle, indent=2)\n"
+            "    handle.write('\\n')\n"
+            "path = spec.split(':', 1)[1] if spec.startswith(('link:', 'file:')) else spec\n"
+            "target = os.path.join(profile_dir, 'node_modules', '@local')\n"
+            "os.makedirs(target, exist_ok=True)\n"
+            "link = os.path.join(target, 'opsx-modes')\n"
+            "if os.path.lexists(link):\n"
+            "    os.remove(link)\n"
+            "os.symlink(path, link)\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+        return bin_dir, log
+
+    @staticmethod
+    def fake_env(bin_dir: Path, log: Path) -> dict[str, str]:
+        return {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+            "FAKE_DSH_LOG": str(log),
+        }
+
+    def test_global_install_auto_activates_single_profile_and_verify_checks_it(self) -> None:
+        profile = self.write_profile("work")
+        bin_dir, log = self.fake_dsh()
+        env = self.fake_env(bin_dir, log)
+        proc = self.run_dsh("--global", env=env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        support = self.home / ".config/opsx-controller/dsh"
+        bundle = support / "opsx-modes"
+        self.assertTrue(log.exists())
+        self.assertIn(
+            f"plugin --profile work add link:{bundle}",
+            log.read_text(encoding="utf-8"),
+        )
+        manifest = json.loads((profile / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest["dependencies"]["@local/opsx-modes"], f"link:{bundle}"
+        )
+        self.assertIn("@local/opsx-modes", manifest["dsh"]["profile"]["bundles"])
+        self.assertTrue(
+            (profile / "node_modules" / "@local" / "opsx-modes" / "package.json").is_file()
+        )
+        verify = self.run_dsh("--global", "--verify", env=env)
+        self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+
+        manifest["dsh"]["profile"]["bundles"].remove("@local/opsx-modes")
+        (profile / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+        verify = self.run_dsh("--global", "--verify", env=env)
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        self.assertIn(
+            "does not select @local/opsx-modes", verify.stdout + verify.stderr
+        )
+
+        manifest["dsh"]["profile"]["bundles"].append("@local/opsx-modes")
+        (profile / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+        skill = self.dsh_home / "skills" / "opsx-plan" / "SKILL.md"
+        skill.write_text(skill.read_text(encoding="utf-8") + "\ndrift\n", encoding="utf-8")
+        verify = self.run_dsh("--global", "--verify", env=env)
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        self.assertIn(f"Verify: content differs {skill}", verify.stdout + verify.stderr)
+
+        skill.unlink()
+        verify = self.run_dsh("--global", "--verify", env=env)
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        self.assertIn(f"Verify: MISSING {skill}", verify.stdout + verify.stderr)
+
+        manifest["dependencies"].pop("@local/opsx-modes")
+        (profile / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+        verify = self.run_dsh("--global", "--verify", env=env)
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        self.assertIn(
+            "not active: missing dependency @local/opsx-modes",
+            verify.stdout + verify.stderr,
+        )
+
+    def test_multiple_profiles_fail_closed_and_env_selects_one(self) -> None:
+        one = self.write_profile("one")
+        two = self.write_profile("two")
+        bin_dir, log = self.fake_dsh()
+        env = self.fake_env(bin_dir, log)
+        before = self.tree_manifest(self.dsh_home / "profiles")
+        proc = self.run_dsh("--global", env=env)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        output = proc.stdout + proc.stderr
+        self.assertIn("multiple initialized DSH profiles", output)
+        self.assertIn("one", output)
+        self.assertIn("two", output)
+        self.assertEqual(self.tree_manifest(self.dsh_home / "profiles"), before)
+        self.assertFalse((self.home / ".config/opsx-controller/dsh").exists())
+        self.assertFalse(log.exists())
+
+        proc = self.run_dsh("--global", env={**env, "DSH_PROFILE": "two"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("--profile two", log.read_text(encoding="utf-8"))
+        manifest_one = json.loads((one / "package.json").read_text(encoding="utf-8"))
+        manifest_two = json.loads((two / "package.json").read_text(encoding="utf-8"))
+        self.assertNotIn("@local/opsx-modes", manifest_one["dependencies"])
+        self.assertIn("@local/opsx-modes", manifest_two["dependencies"])
+
+    def test_project_install_defers_activation_and_explicit_profile_activates(self) -> None:
+        profile = self.write_profile("work")
+        bin_dir, log = self.fake_dsh()
+        env = self.fake_env(bin_dir, log)
+        proc = self.run_dsh("--project", str(self.project), env=env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(log.exists())
+        self.assertIn("Activate the mode bundle with", proc.stdout)
+        project_bundle = self.project / ".opsx-controller/dsh/opsx-modes"
+        verify = self.run_dsh("--project", str(self.project), "--verify", env=env)
+        self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+
+        proc = self.run_dsh("--project", str(self.project), "--profile", "work", env=env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(
+            f"plugin --profile work add link:{project_bundle}",
+            log.read_text(encoding="utf-8"),
+        )
+        manifest = json.loads((profile / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest["dependencies"]["@local/opsx-modes"], f"link:{project_bundle}"
+        )
+        verify = self.run_dsh(
+            "--project", str(self.project), "--profile", "work", "--verify", env=env
+        )
+        self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+
+        self.assertEqual(self.run_dsh("--global", "--no-activate", env=env).returncode, 0)
+        mismatch = self.run_dsh(
+            "--global", "--verify", env={**env, "DSH_PROFILE": "work"}
+        )
+        self.assertNotEqual(mismatch.returncode, 0, mismatch.stdout + mismatch.stderr)
+        self.assertIn("links", mismatch.stdout + mismatch.stderr)
+
+    def test_missing_dsh_or_profile_fails_before_writing_and_no_activate_skips(self) -> None:
+        self.write_profile("work")
+        path_without_dsh = os.pathsep.join(
+            part
+            for part in os.environ.get("PATH", "").split(os.pathsep)
+            if part and not (Path(part) / "dsh").exists()
+        )
+        env_without_dsh = {"PATH": path_without_dsh}
+        proc = self.run_dsh("--global", env=env_without_dsh)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("was not found on PATH", proc.stdout + proc.stderr)
+        support = self.home / ".config/opsx-controller/dsh"
+        self.assertFalse(support.exists())
+        self.assertFalse((self.dsh_home / "skills").exists())
+
+        proc = self.run_dsh("--global", "--no-activate", env=env_without_dsh)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue((support / "opsx-modes" / "package.json").is_file())
+        self.assertTrue((self.dsh_home / "skills" / "opsx-plan" / "SKILL.md").is_file())
+
+        fresh_home = self.root / "fresh-home"
+        fresh_home.mkdir()
+        bin_dir, log = self.fake_dsh()
+        env = {**self.fake_env(bin_dir, log), "HOME": str(fresh_home)}
+        proc = self.run_dsh("--global", "--profile", "missing", env=env)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("does not exist", proc.stdout + proc.stderr)
+        self.assertFalse((fresh_home / ".config/opsx-controller/dsh").exists())
+        self.assertFalse(log.exists())
+
+    def test_dry_run_reports_activation_without_calling_dsh(self) -> None:
+        self.write_profile("work")
+        bin_dir, log = self.fake_dsh()
+        env = self.fake_env(bin_dir, log)
+        proc = self.run_dsh("--global", "--dry-run", env=env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("Would activate DSH profile: work", proc.stdout)
+        self.assertFalse(log.exists())
+        self.assertFalse((self.home / ".config/opsx-controller/dsh").exists())
+        proc = self.run_dsh("--global", "--dry-run", "--no-activate", env=env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("Would not activate a DSH profile: --no-activate", proc.stdout)
+
+    def test_universal_installer_forwards_dsh_profile_and_no_activate(self) -> None:
+        profile = self.write_profile("work")
+        bin_dir, log = self.fake_dsh()
+        env = {
+            **_model_env(),
+            "HOME": str(self.home),
+            "DSH_HOME": str(self.dsh_home),
+            **self.fake_env(bin_dir, log),
+        }
+        proc = _run_universal(
+            self.home, env, "--global", "--only", "dsh", "--dsh-profile", "work"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("--profile work", log.read_text(encoding="utf-8"))
+        manifest = json.loads((profile / "package.json").read_text(encoding="utf-8"))
+        self.assertIn("@local/opsx-modes", manifest["dependencies"])
+
+        proc = _run_universal(
+            self.home, env, "--global", "--only", "opencode", "--dsh-profile", "work"
+        )
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("require the dsh adapter", proc.stdout + proc.stderr)
+
+        log.unlink()
+        proc = _run_universal(
+            self.home, env, "--global", "--only", "dsh", "--no-activate"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(log.exists())
 
 
 if __name__ == "__main__":

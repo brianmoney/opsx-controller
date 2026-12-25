@@ -276,7 +276,7 @@ the OpenCode adapter installs them.
 - **`opsx-controller`** — the plan-level workflow skill, sourced from
   `skills/opsx-controller/`.
 - **`opsx-plan`** — the authoring entrypoint that writes a phased Markdown plan
-  (OpenCode command, plus Claude Code and Codex CLI skills).
+  (OpenCode command, plus Claude Code, Codex CLI, and DSH skills).
 - **`opsx-validate`** — the read-only structural validator for plan documents.
   Run `scripts/opsx-validate <plan>` from a checkout, `~/.local/bin/opsx-validate
   <plan>` after a global install, `.opsx-controller/bin/opsx-validate <plan>`
@@ -313,7 +313,8 @@ Migrate a checkout in this order:
 `openspec/config.yaml` is the authority for the scope answer: it must carry
 `skillsScope: project` under `schema: spec-driven`. 2.x's own skills are
 ignored through `/.agents/`, so a project-scope update leaves `git status`
-clean.
+clean. DSH scans `.agents/skills` natively, so its `openspec-*` skills need no
+adapter copy.
 
 ## Adapters
 
@@ -322,7 +323,7 @@ clean.
 | **OpenCode** | Eight native agents, the `/opsx-plan` authoring command, the `opsx-controller` skill, support docs, and the shared validator pair. | Executes through `opsx-orchestrator`. |
 | **Claude Code** | `opsx-plan-author`, the `opsx-plan` and `opsx-controller` skills, and support docs. | **Authoring only**; does not dispatch plan execution. |
 | **Codex CLI** | Plugin/skill bundle and support docs. | **Authoring only**; does not dispatch plan execution. |
-| **DSH** | The selectable `OPSX Orchestrator` mode, seven worker presets, a read-only `opsx-explore` scout, and support docs in the generated `opsx-modes/` bundle. | Executes through the selected `OPSX Orchestrator` mode. |
+| **DSH** | The selectable `OPSX Orchestrator` mode, seven worker presets, a read-only `opsx-explore` scout, support docs in the generated `opsx-modes/` bundle, and the `opsx-controller`, `opsx-plan`, and `opsx-subagent-orchestration` user skills. | Executes through the selected `OPSX Orchestrator` mode. |
 
 Full inventory, installer behaviour, and upgrade cleanup are in
 [the adapter reference](docs/adapters.md).
@@ -335,23 +336,36 @@ picker. The generated `opsx-modes/` bundle declares `OPSX Orchestrator`
 `opsx-implementer`, `opsx-split-materializer`, `opsx-review`,
 `opsx-integration-auditor`, `opsx-repo-hygiene`, `opsx-archiver`), and the
 DSH-only read-only `opsx-explore` scout. The orchestrator has read/search tools,
-`ask_user_question`, and fixed-preset delegation tools only; workers cannot
-delegate, and read-only modes refuse mutating shell commands. DSH installs no
-validator and edits no profile.
+`ask_user_question`, the `skill` and `list_subagent_models` tools, and
+fixed-preset delegation tools only; workers cannot delegate, and read-only
+modes refuse mutating shell commands. Its fixed delegation tools accept
+optional authorized provider/model choices, with the `[adapters.dsh]` role
+models as defaults. DSH installs no validator. The `/opsx-plan`,
+`/opsx-controller`, and `opsx-subagent-orchestration` skills are installed into
+DSH's own skill root (`$DSH_HOME/skills` globally or `.dsh/skills` in a
+project); upstream OpenSpec 2.x skills stay in `.agents/skills`, which DSH
+discovers. The orchestrator loads `opsx-subagent-orchestration` for authorized
+route allocation and performance reporting; it never overrides worker presets,
+human gates, split authority, fresh review, or the one-writer rule.
 
-Activate the installed bundle with DSH's own profile mechanism:
+The installer activates the generated bundle through DSH's own plugin command
+in the selected profile:
 
 ```sh
-dsh plugin --profile <profile> add ~/.config/opsx-controller/dsh/opsx-modes
+dsh plugin --profile <profile> add link:$HOME/.config/opsx-controller/dsh/opsx-modes
 ```
 
-or **Plugins > Add plugin** in DSH Web. Then select `OPSX Orchestrator` in the
-mode picker and supply `PLAN: <path>` for a plan or `START_CHANGE: <slug>`
+Select the profile with `--dsh-profile <name>` or `DSH_PROFILE`; a global
+install uses the single initialized profile when only one exists and fails
+when the choice is ambiguous. A project install activates only when a profile
+is selected. `--no-activate` performs a file-only install, and **Plugins > Add
+plugin** in DSH Web is the manual fallback. Then select `OPSX Orchestrator` in
+the mode picker and supply `PLAN: <path>` for a plan or `START_CHANGE: <slug>`
 (or `CHANGE: <slug>` without `PLAN`) for a standalone already-authored change;
 for example `PLAN: docs/plans/example-plan.md` or
 `START_CHANGE: example-change`. Tested with DSH `0.2.2-rc.5`; see the
 [adapter reference](docs/adapters.md#dsh-opsx-modes) for the full mode, guard,
-model-mapping, and activation contract.
+model-mapping, activation, and skill contract.
 
 ## Model configuration
 
@@ -448,8 +462,10 @@ bash install.sh --global --verify # inspect the installed inventory and report g
 subset, and `--dry-run` previews without writing. OpenCode, Claude Code, and
 Codex CLI project installs write `bin/`, `lib/`, and a `.gitignore` under
 `<path>/.opsx-controller/`; DSH adds its support docs and `opsx-modes/` bundle
-there. Commit that `.gitignore` (and any DSH support files you want tracked);
-`bin/` and `lib/` are ignored. See
+there, plus `opsx-controller` and `opsx-plan` skills under `<path>/.dsh/skills`.
+Select a DSH profile for activation with `--dsh-profile <name>` or
+`DSH_PROFILE`; `--no-activate` skips activation. Commit that `.gitignore` (and
+any DSH support files you want tracked); `bin/` and `lib/` are ignored. See
 [installer inventory, verification, and manual upgrade cleanup](docs/adapters.md#install).
 
 ## Tests

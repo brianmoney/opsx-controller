@@ -34,6 +34,10 @@
               sampleOverCapGlobResults: false
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
           - id: delegation
             name: cordis:group
             group: true
@@ -44,6 +48,7 @@
                   provider: spawn
                   toolName: delegate_change_writer
                   agentPreset: opsx-change-writer
+                  modelSelection: true
                   agentOptions:
                     provider: "{env:OPSX_IMPLEMENTER_PROVIDER}"
                     model: "{env:OPSX_IMPLEMENTER_MODEL_ID}"
@@ -54,6 +59,8 @@
                   provider: spawn
                   toolName: delegate_implementer
                   agentPreset: opsx-implementer
+                  modelSelection: true
+                  modelDiscovery: true
                   agentOptions:
                     provider: "{env:OPSX_IMPLEMENTER_PROVIDER}"
                     model: "{env:OPSX_IMPLEMENTER_MODEL_ID}"
@@ -64,6 +71,7 @@
                   provider: spawn
                   toolName: delegate_review
                   agentPreset: opsx-review
+                  modelSelection: true
                   agentOptions:
                     provider: "{env:OPSX_REVIEWER_PROVIDER}"
                     model: "{env:OPSX_REVIEWER_MODEL_ID}"
@@ -74,6 +82,7 @@
                   provider: spawn
                   toolName: delegate_archiver
                   agentPreset: opsx-archiver
+                  modelSelection: true
                   agentOptions:
                     provider: "{env:OPSX_ARCHIVER_PROVIDER}"
                     model: "{env:OPSX_ARCHIVER_MODEL_ID}"
@@ -84,6 +93,7 @@
                   provider: spawn
                   toolName: delegate_integration_auditor
                   agentPreset: opsx-integration-auditor
+                  modelSelection: true
                   agentOptions:
                     provider: "{env:OPSX_CONTROLLER_PROVIDER}"
                     model: "{env:OPSX_CONTROLLER_MODEL_ID}"
@@ -94,6 +104,7 @@
                   provider: spawn
                   toolName: delegate_repo_hygiene
                   agentPreset: opsx-repo-hygiene
+                  modelSelection: true
                   agentOptions:
                     provider: "{env:OPSX_CONTROLLER_PROVIDER}"
                     model: "{env:OPSX_CONTROLLER_MODEL_ID}"
@@ -104,6 +115,7 @@
                   provider: spawn
                   toolName: delegate_split_materializer
                   agentPreset: opsx-split-materializer
+                  modelSelection: true
                   agentOptions:
                     provider: "{env:OPSX_IMPLEMENTER_PROVIDER}"
                     model: "{env:OPSX_IMPLEMENTER_MODEL_ID}"
@@ -114,6 +126,7 @@
                   provider: spawn
                   toolName: delegate_explore
                   agentPreset: opsx-explore
+                  modelSelection: true
                   agentOptions:
                     provider: "{env:OPSX_CONTROLLER_PROVIDER}"
                     model: "{env:OPSX_CONTROLLER_MODEL_ID}"
@@ -129,7 +142,7 @@
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
           - id: mode-guard
-            name: ./index.js
+            name: '@local/opsx-modes'
             config:
               mode: opsx-orchestrator
 
@@ -176,7 +189,7 @@
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
           - id: mode-guard
-            name: ./index.js
+            name: '@local/opsx-modes'
             config:
               mode: opsx-change-writer
 
@@ -223,7 +236,7 @@
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
           - id: mode-guard
-            name: ./index.js
+            name: '@local/opsx-modes'
             config:
               mode: opsx-review
 
@@ -270,7 +283,7 @@
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
           - id: mode-guard
-            name: ./index.js
+            name: '@local/opsx-modes'
             config:
               mode: opsx-integration-auditor
 
@@ -317,7 +330,7 @@
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
           - id: mode-guard
-            name: ./index.js
+            name: '@local/opsx-modes'
             config:
               mode: opsx-repo-hygiene
 
@@ -364,7 +377,7 @@
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
           - id: mode-guard
-            name: ./index.js
+            name: '@local/opsx-modes'
             config:
               mode: opsx-split-materializer
 
@@ -411,7 +424,7 @@
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
           - id: mode-guard
-            name: ./index.js
+            name: '@local/opsx-modes'
             config:
               mode: opsx-implementer
 
@@ -458,7 +471,7 @@
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
           - id: mode-guard
-            name: ./index.js
+            name: '@local/opsx-modes'
             config:
               mode: opsx-archiver
 
@@ -505,6 +518,6 @@
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
           - id: mode-guard
-            name: ./index.js
+            name: '@local/opsx-modes'
             config:
               mode: opsx-explore
