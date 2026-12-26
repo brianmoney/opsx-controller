@@ -42,11 +42,13 @@ Parallelize only where the opsx contract allows it:
 2. Discover the live catalog: call `list_subagent_models` with no arguments,
    then `provider`, then `provider` + `model` for efforts. The catalog
    changes; never rely on a remembered route.
-3. Pick the route the policy's rules select for this worker's class
-   (cheapest capable route with effort `high` for writers; a different model
-   family at least the writer's tier for review; cheapest/fastest with
-   effort `low` for read-only roles). Even when only one route is authorized,
-   pass it explicitly — never omit because there was no choice.
+3. Pick the route the policy's rules select for this worker's class. The
+   policy ranks routes on two separate axes — capability tier first (never
+   dispatch below the role's required tier, however cheap), then cost
+   preference within the tier (DSH exposes no prices; the policy file is
+   the operator-maintained ranking). Effort: `high` for writers, `low` for
+   read-only roles. Even when only one route is authorized, pass it
+   explicitly — never omit because there was no choice.
 4. Pass `provider`, `model`, and `reasoning_effort` explicitly in the
    `delegate_*` call. `reasoning_effort` requires `provider` and `model`;
    omitting the effort on an explicit route uses that model's own default
@@ -58,7 +60,7 @@ Parallelize only where the opsx contract allows it:
       move the implementer to a stronger route.
    3. Review independence: prefer a different model family from the writer,
       if it is at least as capable.
-   4. Low-risk read-only work: use a cheaper or faster route.
+   4. Low-risk read-only work: use the cheapest route that meets the tier.
 - Never override to balance load or gather samples.
 - Do not switch for spec defects, environment failures, or flaky gates.
 
