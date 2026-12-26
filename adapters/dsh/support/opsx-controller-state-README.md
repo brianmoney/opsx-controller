@@ -1,9 +1,10 @@
 # Opsx Controller Guidance (dsh)
 
 The dsh adapter installs this `README.md`, the shared `plan-authoring.md`
-reference, and the generated `opsx-modes/` bundle under the scope's support
-directory (`~/.config/opsx-controller/dsh` globally or
-`.opsx-controller/dsh` project-locally). It also installs the
+reference, the `sub-agent-models.md` sub-agent route-selection policy, and
+the generated `opsx-modes/` bundle under the scope's support directory
+(`~/.config/opsx-controller/dsh` globally or `.opsx-controller/dsh`
+project-locally). It also installs the
 `opsx-controller`, `opsx-plan`, and `opsx-subagent-orchestration` skills under
 the DSH skill root (`$DSH_HOME/skills` globally or `<project>/.dsh/skills`). It
 installs no worker shim, `plan_validator.py` module, or `opsx-validate` entry
@@ -47,14 +48,16 @@ activates only when a profile is selected. `--no-activate` skips activation,
 and **Plugins > Add plugin** in the DSH Web client is the manual fallback.
 
 After activation, start a new DSH session if the profile does not reload live;
-`OPSX Orchestrator` and each worker appear in the Web mode picker. Role models
-come from the resolved `[adapters.dsh]` model configuration; the provider part
-before the first `/` must be a provider route registered in the selected DSH
-profile. Edit `models.toml` and rerun the installer to change them. The
-orchestrator loads `opsx-subagent-orchestration` before worker dispatch and can
-ask `list_subagent_models` for the Session's authorized routes; each fixed
-delegation tool accepts optional authorized provider/model choices, with the
-configured role model as its default. The installed `/opsx-plan` and
+`OPSX Orchestrator` and each worker appear in the Web mode picker. The
+delegation tools carry no baked model definitions, and `[adapters.dsh]` role
+models are not read by this adapter: omitted route fields would silently
+inherit the orchestrator session's own route, so every dispatch must pass an
+explicit authorized `provider` and `model`. The orchestrator loads
+`opsx-subagent-orchestration` before worker dispatch, reads the
+`sub-agent-models.md` policy under this support directory (a project
+`.opsx-controller/dsh/sub-agent-models.md` overrides it), and discovers the
+live authorized routes with `list_subagent_models`; the mode guard denies
+route-less delegation calls. The installed `/opsx-plan` and
 `/opsx-controller` user skills invoke the same plan-authoring and workflow
 guidance. Per-change proposal, implementation, and archive work remains
 upstream OpenSpec work.

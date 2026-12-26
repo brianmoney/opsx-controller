@@ -48,10 +48,6 @@
                   toolName: delegate_change_writer
                   agentPreset: opsx-change-writer
                   modelSelection: true
-                  agentOptions:
-                    provider: "{env:OPSX_IMPLEMENTER_PROVIDER}"
-                    model: "{env:OPSX_IMPLEMENTER_MODEL_ID}"
-                    reasoningEffort: "{env:OPSX_IMPLEMENTER_VARIANT}"
               - id: delegate-implementer
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
@@ -60,10 +56,6 @@
                   agentPreset: opsx-implementer
                   modelSelection: true
                   modelDiscovery: true
-                  agentOptions:
-                    provider: "{env:OPSX_IMPLEMENTER_PROVIDER}"
-                    model: "{env:OPSX_IMPLEMENTER_MODEL_ID}"
-                    reasoningEffort: "{env:OPSX_IMPLEMENTER_VARIANT}"
               - id: delegate-review
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
@@ -71,10 +63,6 @@
                   toolName: delegate_review
                   agentPreset: opsx-review
                   modelSelection: true
-                  agentOptions:
-                    provider: "{env:OPSX_REVIEWER_PROVIDER}"
-                    model: "{env:OPSX_REVIEWER_MODEL_ID}"
-                    reasoningEffort: "{env:OPSX_REVIEWER_VARIANT}"
               - id: delegate-archiver
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
@@ -82,10 +70,6 @@
                   toolName: delegate_archiver
                   agentPreset: opsx-archiver
                   modelSelection: true
-                  agentOptions:
-                    provider: "{env:OPSX_ARCHIVER_PROVIDER}"
-                    model: "{env:OPSX_ARCHIVER_MODEL_ID}"
-                    reasoningEffort: "{env:OPSX_ARCHIVER_VARIANT}"
               - id: delegate-integration-auditor
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
@@ -93,10 +77,6 @@
                   toolName: delegate_integration_auditor
                   agentPreset: opsx-integration-auditor
                   modelSelection: true
-                  agentOptions:
-                    provider: "{env:OPSX_CONTROLLER_PROVIDER}"
-                    model: "{env:OPSX_CONTROLLER_MODEL_ID}"
-                    reasoningEffort: "{env:OPSX_CONTROLLER_VARIANT}"
               - id: delegate-repo-hygiene
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
@@ -104,10 +84,6 @@
                   toolName: delegate_repo_hygiene
                   agentPreset: opsx-repo-hygiene
                   modelSelection: true
-                  agentOptions:
-                    provider: "{env:OPSX_CONTROLLER_PROVIDER}"
-                    model: "{env:OPSX_CONTROLLER_MODEL_ID}"
-                    reasoningEffort: "{env:OPSX_CONTROLLER_VARIANT}"
               - id: delegate-split-materializer
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
@@ -115,10 +91,6 @@
                   toolName: delegate_split_materializer
                   agentPreset: opsx-split-materializer
                   modelSelection: true
-                  agentOptions:
-                    provider: "{env:OPSX_IMPLEMENTER_PROVIDER}"
-                    model: "{env:OPSX_IMPLEMENTER_MODEL_ID}"
-                    reasoningEffort: "{env:OPSX_IMPLEMENTER_VARIANT}"
               - id: delegate-explore
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
@@ -126,10 +98,6 @@
                   toolName: delegate_explore
                   agentPreset: opsx-explore
                   modelSelection: true
-                  agentOptions:
-                    provider: "{env:OPSX_CONTROLLER_PROVIDER}"
-                    model: "{env:OPSX_CONTROLLER_MODEL_ID}"
-                    reasoningEffort: "{env:OPSX_CONTROLLER_VARIANT}"
           - id: compaction
             name: cordis:group
             group: true

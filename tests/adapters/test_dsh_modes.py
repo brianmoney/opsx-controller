@@ -289,20 +289,18 @@ class DshModeBundleTests(unittest.TestCase):
                     self.assertFalse(fs["edit"])
                 self.assertFalse(fs["applyPatch"])
 
-    def test_delegation_rows_fix_child_presets_and_role_models(self) -> None:
+    def test_delegation_rows_fix_child_presets_without_baked_models(self) -> None:
         delegation_rows = _plugin_map(self.presets[_ORCHESTRATOR])["delegation"]["config"]
         for row in delegation_rows:
             config = row["config"]
             tool_name = config["toolName"]
-            child, role = _DELEGATION[tool_name]
+            child, _role = _DELEGATION[tool_name]
             with self.subTest(tool=tool_name):
                 self.assertEqual(config["agentPreset"], child)
-                options = config["agentOptions"]
-                self.assertEqual(options["provider"], f"{{env:OPSX_{role}_PROVIDER}}")
-                self.assertEqual(options["model"], f"{{env:OPSX_{role}_MODEL_ID}}")
-                self.assertEqual(
-                    options["reasoningEffort"], f"{{env:OPSX_{role}_VARIANT}}"
-                )
+                # No baked sub-agent model definitions: omitting route
+                # fields defers to DSH's own sub-agent model assignment.
+                self.assertNotIn("agentOptions", config)
+                self.assertTrue(config["modelSelection"])
         self.assertNotIn(_ORCHESTRATOR, {c["agentPreset"] for c in
                                        (r["config"] for r in delegation_rows)})
 
@@ -337,7 +335,7 @@ class DshModeBundleTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("pass 6", proc.stdout)
+        self.assertIn("pass 8", proc.stdout)
 
 
 class DshDocumentationTests(unittest.TestCase):
@@ -502,15 +500,35 @@ class DshSkillTests(unittest.TestCase):
             "model",
             "reasoning_effort",
             "not reported",
-            "Quality (1–5)",
+            "Outcome record",
+            "failure cause",
             "never run two writers against the same worktree",
             "workers must not spawn their own sub-agents",
-            "authorized routes",
+            "only one route is authorized",
             "human gates",
+            # Explicit-route mandate: omission forbidden, discovery required,
+            # policy file named. The guard denies route-less calls.
+            "MUST always pass an explicit authorized",
+            "never omit them",
+            "sub-agent-models.md",
+            "mode guard denies a route-less",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, text)
-        for token in ("$0", "$ARGUMENTS", "opsx-plan-author"):
+        for token in (
+            "$0",
+            "$ARGUMENTS",
+            "opsx-plan-author",
+            "Quality (1–5)",
+            "workload distribution",
+            "Adaptive workload allocation",
+            "rolling assessment",
+            # Retired omit-by-default policy: omission must never be the
+            # documented default again.
+            "Default: omit route fields",
+            "use the configured role model",
+            "omitting them uses DSH's default sub-agent",
+        ):
             with self.subTest(retired=token):
                 self.assertNotIn(token, text)
 

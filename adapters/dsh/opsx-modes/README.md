@@ -26,14 +26,16 @@ or `START_CHANGE: <slug>` (or `CHANGE: <slug>` without `PLAN`) for an
 already-authored change.
 
 Worker presets are reached only through the orchestrator's fixed delegation
-tools. Role models are rendered from the installer's `[adapters.dsh]`
-configuration; edit `models.toml` and rerun the installer to change them. The
-orchestrator mounts the skill tool and loads `opsx-subagent-orchestration`
-before worker dispatch; it can list authorized sub-agent routes with
-`list_subagent_models` and pass optional provider/model choices to the fixed
-delegation tools, whose defaults remain the configured role models. The mode
-guard denies tools outside each preset's allowlist and denies mutating shell
-commands in read-only modes.
+tools. The delegation tools carry no baked model definitions: omitted route
+fields would silently inherit the orchestrator session's own route, so the
+orchestrator must pass an explicit authorized `provider` and `model` on every
+dispatch. It mounts the skill tool, loads `opsx-subagent-orchestration`
+before worker dispatch, reads the `sub-agent-models.md` selection policy
+(installed under the scope's support directory; a project
+`.opsx-controller/dsh/sub-agent-models.md` overrides it), and discovers the
+live authorized routes with `list_subagent_models`. The mode guard denies
+tools outside each preset's allowlist, denies route-less delegation calls in
+the orchestrator, and denies mutating shell commands in read-only modes.
 
 If the bundle is enabled but no OPSX mode appears in the picker, a preset has
 failed DSH's mount audit and is filtered out as `broken` (check Settings >

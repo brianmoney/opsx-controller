@@ -13,6 +13,7 @@ const WRITE_TOOLS = ['write', 'edit'];
 const SHELL_TOOLS = ['bash', 'pwsh'];
 const USER_QUESTION_TOOLS = ['ask_user_question'];
 const ORCHESTRATOR_META_TOOLS = ['skill', 'list_subagent_models'];
+const ORCHESTRATOR_MODE = 'opsx-orchestrator';
 const ORCHESTRATOR_DELEGATION_TOOLS = [
   'delegate_change_writer',
   'delegate_implementer',
@@ -23,6 +24,11 @@ const ORCHESTRATOR_DELEGATION_TOOLS = [
   'delegate_split_materializer',
   'delegate_explore',
 ];
+const ROUTE_ARGUMENT_TOOLS = new Set([
+  'subagent',
+  'subagent_fork',
+  ...ORCHESTRATOR_DELEGATION_TOOLS,
+]);
 const ALL_DELEGATION_TOOLS = new Set([
   'subagent',
   'subagent_fork',
@@ -323,6 +329,18 @@ export function guardExecution(mode, execution) {
       return `${mode}: delegation tool ${JSON.stringify(name)} is not available in this mode`;
     }
     return `${mode}: tool ${JSON.stringify(name)} is not allowed in this mode`;
+  }
+  // Workers must receive an explicitly chosen authorized route: omitting
+  // provider/model silently inherits the orchestrator session's own route.
+  // Deny-only, and checked for every route-bearing tool name so a future
+  // delegation mount in any mode is covered, not just the current eight.
+  if (
+    mode === ORCHESTRATOR_MODE
+    && ROUTE_ARGUMENT_TOOLS.has(name)
+    && (typeof args.provider !== 'string' || args.provider.trim() === ''
+      || typeof args.model !== 'string' || args.model.trim() === '')
+  ) {
+    return `${mode}: refused ${name} without an explicit provider and model; omitting them silently inherits the orchestrator's own route. Discover authorized routes with list_subagent_models (retry with provider, model, and reasoning_effort from the opsx-subagent-orchestration skill and sub-agent-models.md policy)`;
   }
   return undefined;
 }

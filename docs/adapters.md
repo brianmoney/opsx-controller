@@ -33,24 +33,36 @@ allowlist, denies worker delegation, and denies mutating shell commands in
 read-only modes. Read-only shell access permits only a narrow allowlist of
 inspection commands and refuses redirection, metacharacters, and wrappers. The
 orchestrator has no write or shell tool; its session keeps the model selected
-in DSH. Each delegation tool fixes its child preset and carries the resolved
-`[adapters.dsh]` role model as its default: `implementer` for change-writer,
-implementer, and split-materializer; `reviewer` for review; `archiver` for
-archiver; and `controller` for integration-auditor, repo-hygiene, and explore.
-Each delegation tool also accepts optional `provider`, `model`, and
-`reasoning_effort` fields; the configured role model is used when they are
-omitted. `delegate_implementer` registers `list_subagent_models`, so the
-orchestrator can ask for the Session's authorized routes. The orchestrator
+in DSH. Each delegation tool fixes its child preset (`delegate_change_writer`
+-> `opsx-change-writer`, `delegate_implementer` -> `opsx-implementer`,
+`delegate_split_materializer` -> `opsx-split-materializer`,
+`delegate_review` -> `opsx-review`, `delegate_integration_auditor` ->
+`opsx-integration-auditor`, `delegate_repo_hygiene` -> `opsx-repo-hygiene`,
+`delegate_archiver` -> `opsx-archiver`, `delegate_explore` -> `opsx-explore`)
+and carries **no baked model definition**: the tools omit `agentOptions`, and
+omitting the optional `provider`, `model`, and `reasoning_effort` fields
+would silently inherit the orchestrator Session's own route — which is why
+the guard **denies any delegation call without an explicit `provider` and
+`model`** in the orchestrator mode. `[adapters.dsh]` role models are not read
+by the DSH installer; route choice is a per-dispatch decision, not a pinned
+mapping, because the authorized catalog churns. `delegate_implementer`
+registers `list_subagent_models`, so the orchestrator discovers the
+Session's authorized routes live at every dispatch. The orchestrator
 preset mounts `skill-filesystem` and `tool-skill`, and its guard allows the
 `skill` and `list_subagent_models` tools; the orchestrator loads the
-`opsx-subagent-orchestration` skill before worker dispatch and follows it for
-route selection and performance reporting. A provided provider/model choice is
-limited to those authorized routes. The part before the first `/` of a
-configured role model must be a provider route registered in the selected DSH
-profile (for example `commandcode`, `openscale`, or `deepseek-official`); a bare
-model prefix such as `deepseek/...` fails worker delegation when no such route is
-registered. DSH installs no validator, and it leaves DSH profile writes to DSH's
-own plugin command.
+`opsx-subagent-orchestration` skill before worker dispatch, reads the
+`sub-agent-models.md` selection policy (installed under the scope's support
+directory; a project `.opsx-controller/dsh/sub-agent-models.md` overrides
+it), and follows them for route selection and outcome reporting. The policy
+file holds stable selection rules by role class, not model names, so it
+survives catalog churn without edits; the installer seeds it once and never
+overwrites operator edits. A provided provider/model choice is limited to
+those authorized routes (Settings > Subagent model selection must enable at
+least one route, or explicit non-parent picks are rejected at runtime).
+Omitting `reasoning_effort` on an explicit provider/model is safe — it uses
+that model's default effort — but omitting `provider`/`model` never is. DSH
+installs no validator, and it leaves DSH profile writes to DSH's own plugin
+command.
 
 The adapter installs the bundle under the scope's support directory and the
 DSH user skills under the DSH skill root:
@@ -165,13 +177,17 @@ Worker presets are used through the orchestrator's fixed delegation tools, not
 the picker. The `/opsx-plan` and `/opsx-controller` DSH skills are invoked as user skills;
 `/opsx-plan <request>` authors one phased plan and checks it with the read-only
 validator when one resolves. `opsx-subagent-orchestration` is model-invocable in
-the orchestrator and user-invocable as a reference; it covers authorized
-sub-agent route discovery, adaptive provider/model selection, and the
-performance summary, and it keeps the one-writer, fresh-review, human-gate, and
-split-authority rules. Upstream OpenSpec 2.x workflow skills live in
-`.agents/skills` and are discovered by DSH without an adapter copy. The change
-was tested against DSH `0.2.2-rc.5`; change `models.toml` and rerun the
-installer to update baked role models.
+the orchestrator and user-invocable as a reference; it requires an explicit
+authorized `provider`/`model` on every dispatch (the guard denies omission),
+covers when a stronger or different-family route is warranted, and defines
+the per-run outcome record, while keeping the one-writer, fresh-review,
+human-gate, and split-authority rules. The companion `sub-agent-models.md`
+policy (support directory; project override under `.opsx-controller/dsh/`)
+holds the per-role-class selection rules. Upstream OpenSpec 2.x workflow
+skills live in `.agents/skills` and are discovered by DSH without an adapter
+copy. The change was tested against DSH `0.2.2-rc.5`; the DSH adapter bakes
+no role models, so there is no `models.toml` knob for DSH worker routes —
+route choice is governed by `sub-agent-models.md` plus live discovery.
 
 ## OpenSpec CLI baseline
 

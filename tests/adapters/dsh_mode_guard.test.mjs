@@ -34,11 +34,13 @@ test('all nine presets register a guard and deny unknown tools', () => {
   }
 });
 
-test('orchestrator exposes read/search, user question, and fixed delegation only', () => {
+test('orchestrator exposures read/search, user question, and fixed delegation only', () => {
   const guardFn = install('opsx-orchestrator');
   for (const name of ['read', 'read_image', 'glob', 'grep', 'ask_user_question', 'skill', 'list_subagent_models']) {
     assert.equal(allowed(guardFn, name), true, name);
   }
+  // Delegation requires an explicit authorized route; route-less calls are
+  // denied (covered by the dedicated route test below).
   for (const name of [
     'delegate_change_writer',
     'delegate_implementer',
@@ -49,7 +51,12 @@ test('orchestrator exposes read/search, user question, and fixed delegation only
     'delegate_split_materializer',
     'delegate_explore',
   ]) {
-    assert.equal(allowed(guardFn, name), true, name);
+    assert.equal(
+      guardFn({ name, arguments: { provider: 'p', model: 'm' } }),
+      undefined,
+      `${name} with explicit route`,
+    );
+    assert.notEqual(allowed(guardFn, name), true, `${name} without route`);
   }
   for (const name of ['write', 'edit', 'bash', 'pwsh', 'subagent', 'subagent_fork', 'run_code']) {
     assert.equal(allowed(guardFn, name), false, name);
@@ -169,6 +176,63 @@ test('read-only shell mode allows only narrow inspection commands', () => {
     assert.equal(allowed(guardFn, 'bash', command), false, command);
     const denial = guardFn({ name: 'bash', arguments: { command } });
     assert.match(denial, /opsx-review/, command);
+  }
+});
+
+test('orchestrator delegation without an explicit route is denied', () => {
+  const guardFn = install('opsx-orchestrator');
+  const deniedArgs = [
+    {},
+    { provider: 'p' },
+    { model: 'm' },
+    { provider: '', model: 'm' },
+    { provider: 'p', model: '  ' },
+    { provider: 42, model: 'm' },
+    { reasoning_effort: 'high' },
+  ];
+  for (const name of [
+    'delegate_change_writer',
+    'delegate_implementer',
+    'delegate_review',
+    'delegate_archiver',
+    'delegate_integration_auditor',
+    'delegate_repo_hygiene',
+    'delegate_split_materializer',
+    'delegate_explore',
+  ]) {
+    for (const args of deniedArgs) {
+      const denial = guardFn({ name, arguments: args });
+      assert.notEqual(denial, undefined, `${name} ${JSON.stringify(args)}`);
+      assert.match(denial, /explicit/, `${name} ${JSON.stringify(args)}`);
+      assert.match(denial, /list_subagent_models/, `${name} ${JSON.stringify(args)}`);
+    }
+    assert.equal(
+      guardFn({ name, arguments: { provider: 'p', model: 'm' } }),
+      undefined,
+      `${name} with explicit route`,
+    );
+    assert.equal(
+      guardFn({ name, arguments: { provider: 'p', model: 'm', reasoning_effort: 'high' } }),
+      undefined,
+      `${name} with explicit route and effort`,
+    );
+  }
+  // The generic subagent tools are not mounted in the orchestrator at all;
+  // the route check covers their names if a future mount adds them.
+  for (const name of ['subagent', 'subagent_fork']) {
+    assert.match(guardFn({ name, arguments: {} }), /not available in this mode/, name);
+  }
+  // The denial names the orchestrator mode, like every guard refusal.
+  assert.match(guardFn({ name: 'delegate_explore', arguments: {} }), /opsx-orchestrator/);
+});
+
+test('route requirement does not leak into worker modes', () => {
+  // Workers mount no delegation tools at all; the route check only ever
+  // fires in the orchestrator, where delegation is allowed.
+  for (const mode of ['opsx-implementer', 'opsx-review', 'opsx-explore']) {
+    const guardFn = install(mode);
+    assert.equal(guardFn({ name: 'delegate_implementer', arguments: {} }) !== undefined, true, mode);
+    assert.equal(guardFn({ name: 'delegate_implementer', arguments: { provider: 'p', model: 'm' } }) !== undefined, true, mode);
   }
 });
 
