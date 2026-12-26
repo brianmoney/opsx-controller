@@ -52,8 +52,9 @@ the orchestrator preset SHALL NOT be an allowed child.
 
 The DSH distribution SHALL render the canonical body
 `core/phase-agents/explore.md` to preset `opsx-explore`. Its capabilities and
-tool boundary SHALL match the read-only workers, its model SHALL resolve from
-the `controller` role, and OpenCode SHALL install no `opsx-explore` agent.
+tool boundary SHALL match the read-only workers, its route SHALL be chosen
+per dispatch under the read-only role class like every other worker, and
+OpenCode SHALL install no `opsx-explore` agent.
 
 #### Scenario: Explore scout is available only in DSH
 
@@ -92,32 +93,72 @@ command.
   writes a file or rewrites history
 - **THEN** the guard denies the call and reports the denial as the tool result
 
-### Requirement: Worker modes route through resolved DSH role models
+### Requirement: Worker dispatches name an explicit authorized route
 
-Each delegation tool SHALL configure its child model from the resolved
-`[adapters.dsh]` role model for its worker role: `implementer` for
-change-writer, implementer, and split-materializer; `reviewer` for review;
-`archiver` for archiver; `controller` for integration-auditor, repo-hygiene,
-and explore. The `opsx-orchestrator` session SHALL keep the model the operator
-selects in DSH.
+Each delegation call SHALL pass an explicit authorized `provider` and
+`model` chosen at dispatch time; omission is forbidden because it silently
+inherits the orchestrator session's route. No worker model SHALL be baked
+into the delegation tools (`agentOptions` absent), and `[adapters.dsh]`
+role models SHALL NOT be read by the DSH installer. The
+`opsx-orchestrator` session SHALL keep the model the operator selects in
+DSH.
 
-#### Scenario: Role model reaches the delegation tool
+#### Scenario: Route-less delegation is denied
 
-- **WHEN** the installer resolves `[adapters.dsh].reviewer` to `p/r`
-- **THEN** the review delegation tool carries provider `p` and model `r`
+- **WHEN** the orchestrator calls `delegate_implementer` without
+  `provider` and `model`
+- **THEN** the guard denies the call and names live discovery
+  (`list_subagent_models`) and the skill/policy as the retry path, and no
+  child starts on the orchestrator's route
 
-### Requirement: DSH role models carry a provider-qualified identifier
+#### Scenario: Explicit authorized route dispatches
 
-The installer SHALL split each resolved `[adapters.dsh]` role model at the
-first `/` into provider and model and render both into the preset. A required
-role that is unresolved, or a resolved identifier with no `/`, non-empty
-provider, and non-empty model, SHALL fail the install before any write.
+- **WHEN** the orchestrator calls `delegate_review` with an explicit
+  authorized `provider` and `model` from the live catalog
+- **THEN** the guard allows the call and the child runs on that route
 
-#### Scenario: Unqualified model identifier fails closed
+### Requirement: Route choice follows the skill and policy rules
 
-- **WHEN** `[adapters.dsh].implementer` resolves to `deepseek-v4-pro` with no
-  provider prefix
-- **THEN** the installer exits non-zero and writes no bundle file
+Route selection SHALL follow the `opsx-subagent-orchestration` skill and
+the `sub-agent-models.md` policy: stable rules by role class applied to
+the live catalog. Writers SHALL take the cheapest capable authorized
+route; review SHALL take a different model family at least the writer's
+tier; read-only roles SHALL take the cheapest or fastest route.
+
+#### Scenario: Policy picks the route, not a pinned name
+
+- **WHEN** the authorized catalog changes between runs
+- **THEN** the same policy rules select the new cheapest capable routes
+  with no installer or policy-file edit
+
+### Requirement: Capability failure escalates the route
+
+When the same blocker survives two corrective rounds, the worker SHALL
+move to the strongest authorized route. The mode guard SHALL deny a
+delegation call in the orchestrator mode that lacks a non-empty
+`provider` or `model`. Omitting `reasoning_effort` on an explicit route
+MAY use that model's default effort.
+
+#### Scenario: Escalation after two corrective rounds
+
+- **WHEN** an implementer hits the same blocker twice
+- **THEN** the next dispatch names the strongest authorized route with an
+  explicit effort
+
+### Requirement: The sub-agent model policy is seeded once and never overwritten
+
+The installer SHALL deploy `sub-agent-models.md` (selection rules by role
+class) into the scope's support directory on first install, SHALL NOT
+overwrite an existing file on reinstall, and `--verify` SHALL require its
+presence without flagging operator edits as drift. A project
+`.opsx-controller/dsh/sub-agent-models.md` MAY override the user policy.
+
+#### Scenario: Operator policy edits survive reinstall
+
+- **WHEN** the operator edits the support `sub-agent-models.md` and
+  reinstalls
+- **THEN** the edited policy is retained verbatim and `--verify` still
+  passes
 
 ### Requirement: The installer deploys the bundle without editing DSH profiles
 

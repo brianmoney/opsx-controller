@@ -338,14 +338,17 @@ picker. The generated `opsx-modes/` bundle declares `OPSX Orchestrator`
 DSH-only read-only `opsx-explore` scout. The orchestrator has read/search tools,
 `ask_user_question`, the `skill` and `list_subagent_models` tools, and
 fixed-preset delegation tools only; workers cannot delegate, and read-only
-modes refuse mutating shell commands. Its fixed delegation tools accept
-optional authorized provider/model choices, with the `[adapters.dsh]` role
-models as defaults. DSH installs no validator. The `/opsx-plan`,
+modes refuse mutating shell commands. Its fixed delegation tools carry no
+baked model definitions; omitted route fields would silently inherit the
+orchestrator session's route, so every dispatch passes an explicit
+authorized `provider`/`model` chosen by live discovery under the
+`sub-agent-models.md` policy, and the mode guard denies route-less
+delegation calls. DSH installs no validator. The `/opsx-plan`,
 `/opsx-controller`, and `opsx-subagent-orchestration` skills are installed into
 DSH's own skill root (`$DSH_HOME/skills` globally or `.dsh/skills` in a
 project); upstream OpenSpec 2.x skills stay in `.agents/skills`, which DSH
-discovers. The orchestrator loads `opsx-subagent-orchestration` for authorized
-route allocation and performance reporting; it never overrides worker presets,
+discovers. The orchestrator loads `opsx-subagent-orchestration` for route
+selection and outcome reporting; it never overrides worker presets,
 human gates, split authority, fresh review, or the one-writer rule.
 
 The installer activates the generated bundle through DSH's own plugin command
@@ -384,14 +387,20 @@ The files are `~/.config/opsx-controller/models.toml` (user-global) and
 repository). The four required roles are `controller`, `implementer`,
 `reviewer`, and `archiver`.
 
-The agents and DSH presets bind to those four roles:
+The OpenCode agents bind to those four roles:
 
-| Role | OpenCode agents | DSH presets |
-|---|---|---|
-| `controller` | `opsx-orchestrator`, `opsx-integration-auditor`, `opsx-repo-hygiene` | `opsx-integration-auditor`, `opsx-repo-hygiene`, `opsx-explore`; the orchestrator session keeps the model selected in DSH |
-| `implementer` | `opsx-implementer`, `opsx-change-writer`, `opsx-split-materializer` | `opsx-implementer`, `opsx-change-writer`, `opsx-split-materializer` |
-| `reviewer` | `opsx-review` | `opsx-review` |
-| `archiver` | `opsx-archiver` | `opsx-archiver` |
+| Role | OpenCode agents |
+|---|---|
+| `controller` | `opsx-orchestrator`, `opsx-integration-auditor`, `opsx-repo-hygiene` |
+| `implementer` | `opsx-implementer`, `opsx-change-writer`, `opsx-split-materializer` |
+| `reviewer` | `opsx-review` |
+| `archiver` | `opsx-archiver` |
+
+DSH presets do **not** bind role models from this file: `[adapters.dsh]` is
+not read by the DSH installer — the orchestrator session keeps the model
+selected in DSH, and each worker dispatch names an explicit authorized
+provider/model chosen per dispatch under the `sub-agent-models.md` policy
+(rules by role class, applied to the live `list_subagent_models` catalog).
 
 For the same role, a configuration-file value outranks its ambient environment
 variable. On a first run with no file, the installer seeds only the four base

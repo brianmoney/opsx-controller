@@ -1407,8 +1407,8 @@ class DshModeBundleInstallerTests(unittest.TestCase):
                 if relative.as_posix() == "cordis.patch.yml":
                     patch = target.read_text(encoding="utf-8")
                     self.assertNotIn("{env:", patch)
-                    self.assertIn('provider: "test-provider"', patch)
-                    self.assertIn('reasoningEffort: "high"', patch)
+                    # DSH sub-agents carry no baked model definitions.
+                    self.assertNotIn("agentOptions", patch)
                 else:
                     self.assertEqual(target.read_bytes(), path.read_bytes())
 
@@ -1453,77 +1453,20 @@ class DshModeBundleInstallerTests(unittest.TestCase):
                 name,
             )
 
-    def test_models_render_from_adapters_dsh_table_and_default_variants(self) -> None:
+    def test_adapters_dsh_models_are_not_baked_into_the_patch(self) -> None:
+        # DSH sub-agents carry no model definitions: [adapters.dsh] role
+        # models are ignored, and an incomplete table no longer gates the
+        # install. Route omission defers to DSH's sub-agent assignment.
         self.write_user_models(
             "\n".join(
                 (
                     "[adapters.dsh]",
                     'controller = "dsh-provider/dsh-controller"',
-                    'implementer = "dsh-provider/dsh-implementer"',
-                    'reviewer = "dsh-provider/dsh-reviewer"',
-                    'reviewer_variant = "max"',
-                    'archiver = "dsh-provider/dsh-archiver"',
-                    "",
-                )
-            )
-        )
-        proc = self.run_dsh("--global", env={})
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        patch = (
-            self.home / ".config/opsx-controller/dsh/opsx-modes/cordis.patch.yml"
-        ).read_text(encoding="utf-8")
-        self.assertNotIn("{env:", patch)
-        self.assertIn('provider: "dsh-provider"', patch)
-        for model in (
-            "dsh-controller",
-            "dsh-implementer",
-            "dsh-reviewer",
-            "dsh-archiver",
-        ):
-            self.assertIn(f'model: "{model}"', patch)
-        # The configured reviewer variant is baked; unconfigured roles keep high.
-        review_block = patch.split("delegate_review", 1)[1].split("delegate_archiver", 1)[0]
-        self.assertIn('reasoningEffort: "max"', review_block)
-        self.assertIn('reasoningEffort: "high"', patch)
-
-    def test_unqualified_model_fails_closed_before_any_destination_write(self) -> None:
-        self.write_user_models(
-            "\n".join(
-                (
-                    "[adapters.dsh]",
-                    'controller = "p/controller"',
                     'implementer = "deepseek-v4-pro"',
-                    'reviewer = "p/reviewer"',
-                    'archiver = "p/archiver"',
                     "",
                 )
             )
         )
-        support = self.home / ".config/opsx-controller/dsh"
-        support.mkdir(parents=True)
-        (support / "sentinel.txt").write_text("operator-owned\n", encoding="utf-8")
-        before = self.tree_manifest(support)
-        proc = self.run_dsh("--global", env={})
-        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("must be provider/model", proc.stderr)
-        self.assertEqual(self.tree_manifest(support), before)
-
-    def test_unresolved_role_fails_closed_before_any_destination_write(self) -> None:
-        self.write_user_models(
-            "\n".join(
-                (
-                    "[adapters.dsh]",
-                    'controller = "p/controller"',
-                    'implementer = "p/implementer"',
-                    'reviewer = "p/reviewer"',
-                    "",
-                )
-            )
-        )
-        support = self.home / ".config/opsx-controller/dsh"
-        support.mkdir(parents=True)
-        (support / "sentinel.txt").write_text("operator-owned\n", encoding="utf-8")
-        before = self.tree_manifest(support)
         proc = self.run_dsh(
             "--global",
             env={
@@ -1531,15 +1474,16 @@ class DshModeBundleInstallerTests(unittest.TestCase):
                 "OPSX_IMPLEMENTER_MODEL": None,
                 "OPSX_REVIEWER_MODEL": None,
                 "OPSX_ARCHIVER_MODEL": None,
-                "OPSX_CONTROLLER_VARIANT": None,
-                "OPSX_IMPLEMENTER_VARIANT": None,
-                "OPSX_REVIEWER_VARIANT": None,
-                "OPSX_ARCHIVER_VARIANT": None,
             },
         )
-        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("unresolved", proc.stderr)
-        self.assertEqual(self.tree_manifest(support), before)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        patch = (
+            self.home / ".config/opsx-controller/dsh/opsx-modes/cordis.patch.yml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("{env:", patch)
+        self.assertNotIn("agentOptions", patch)
+        self.assertNotIn("dsh-provider", patch)
+        self.assertNotIn("deepseek-v4-pro", patch)
 
     def test_verify_succeeds_and_detects_missing_diverged_and_unrendered_files(self) -> None:
         self.assertEqual(self.run_dsh("--global").returncode, 0)
@@ -1592,8 +1536,8 @@ class DshModeBundleInstallerTests(unittest.TestCase):
             "cordis.patch.yml",
             lambda target: target.write_text(
                 target.read_text(encoding="utf-8").replace(
-                    'provider: "test-provider"',
-                    'provider: "{env:OPSX_REVIEWER_PROVIDER}"',
+                    "name: '@local/opsx-modes'",
+                    'name: "{env:OPSX_REVIEWER_PROVIDER}"',
                     1,
                 ),
                 encoding="utf-8",

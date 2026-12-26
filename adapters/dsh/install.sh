@@ -248,29 +248,12 @@ verify_retired_agents() {
   return "$failed"
 }
 
-resolve_dsh_role_models() {
-  local role model provider model_id model_var
-  for role in CONTROLLER IMPLEMENTER REVIEWER ARCHIVER; do
-    model_var="OPSX_${role}_MODEL"
-    model="${!model_var:-}"
-    if [[ -z "$model" ]]; then
-      printf 'dsh: unresolved required role model %s\n' "$model_var" >&2
-      exit 1
-    fi
-    if [[ "$model" != */* ]]; then
-      printf 'dsh: %s must be provider/model; got %q\n' "$model_var" "$model" >&2
-      exit 1
-    fi
-    provider="${model%%/*}"
-    model_id="${model#*/}"
-    if [[ -z "$provider" || -z "$model_id" ]]; then
-      printf 'dsh: %s must have a non-empty provider and model; got %q\n' "$model_var" "$model" >&2
-      exit 1
-    fi
-    export "OPSX_${role}_PROVIDER=$provider"
-    export "OPSX_${role}_MODEL_ID=$model_id"
-  done
-}
+# DSH sub-agents carry no baked role models: the delegation tools omit
+# agentOptions, and omitted route fields would silently inherit the
+# orchestrator session's route. The opsx-subagent-orchestration skill and
+# the sub-agent-models.md policy govern the required explicit
+# provider/model choice on every dispatch; the mode guard denies
+# route-less delegation calls.
 
 profile_resolution_error=false
 if ! resolve_profile_target; then profile_resolution_error=true; fi
@@ -279,7 +262,7 @@ if [[ "$profile_resolution_error" == true && "$verify" != true ]]; then exit 1; 
 if [[ "$verify" == true ]]; then
   failed=0
   if [[ "$profile_resolution_error" == true ]]; then failed=1; fi
-  for f in README.md plan-authoring.md; do [[ -f "$support/$f" ]] || { echo "Verify: MISSING $support/$f" >&2; failed=1; }; done
+  for f in README.md plan-authoring.md sub-agent-models.md; do [[ -f "$support/$f" ]] || { echo "Verify: MISSING $support/$f" >&2; failed=1; }; done
   for rel in "${bundle_files[@]}"; do [[ -f "$bundle_dest/$rel" ]] || { echo "Verify: MISSING $bundle_dest/$rel" >&2; failed=1; }; done
   if [[ -f "$support/README.md" ]] && ! cmp -s "$SCRIPT_DIR/support/opsx-controller-state-README.md" "$support/README.md"; then
     echo "Verify: content differs $support/README.md" >&2; failed=1
@@ -287,6 +270,8 @@ if [[ "$verify" == true ]]; then
   if [[ -f "$support/plan-authoring.md" ]] && ! cmp -s "$ROOT_DIR/core/plan-authoring.md" "$support/plan-authoring.md"; then
     echo "Verify: content differs $support/plan-authoring.md" >&2; failed=1
   fi
+  # sub-agent-models.md is operator policy: seeded once, never overwritten,
+  # so absence is a failure but local edits are never flagged as drift.
   for i in "${!skills_src[@]}"; do
     src="${skills_src[$i]}"; name="${skill_names[$i]}"
     if ! verify_skill_dir "$src" "$skill_root/$name"; then failed=1; fi
@@ -324,7 +309,7 @@ fi
 if [[ "$dry" == true ]]; then
   echo "Bundle path: $bundle_dest"
   echo "Skill path: $skill_root"
-  for p in "$support/README.md" "$support/plan-authoring.md"; do [[ -e "$p" ]] && echo "Retained present: $p" || echo "Retained absent: $p"; done
+  for p in "$support/README.md" "$support/plan-authoring.md" "$support/sub-agent-models.md"; do [[ -e "$p" ]] && echo "Retained present: $p" || echo "Retained absent: $p"; done
   for name in "${skill_names[@]}"; do
     [[ -e "$skill_root/$name/SKILL.md" ]] && echo "Skill present: $skill_root/$name" || echo "Skill absent: $skill_root/$name"
   done
@@ -342,14 +327,20 @@ if [[ -n "$activation_target" ]] && ! command -v dsh >/dev/null 2>&1; then
   echo "dsh: 'dsh' was not found on PATH; cannot activate selected profile $activation_target" >&2
   exit 1
 fi
-load_model_env dsh
-resolve_dsh_role_models
 opsx_retired_inventory dsh "$mode" "$project"
 mkdir -p "$bundle_dest/modes" "$skill_root"
 remove_retired_agents
 install_support_readme(){ local dest_dir="$1"; mkdir -p "$dest_dir"; install -m 0644 "$SCRIPT_DIR/support/opsx-controller-state-README.md" "$dest_dir/README.md"; }
 install_support_readme "$support"
 install -m 0644 "$ROOT_DIR/core/plan-authoring.md" "$support/plan-authoring.md"
+# sub-agent-models.md is operator policy (selection rules by role class):
+# seed it once, then leave operator edits untouched across reinstalls.
+if [[ -f "$support/sub-agent-models.md" ]]; then
+  echo "Retained operator policy: $support/sub-agent-models.md"
+else
+  install -m 0644 "$SCRIPT_DIR/support/sub-agent-models.md" "$support/sub-agent-models.md"
+  echo "Seeded sub-agent model policy: $support/sub-agent-models.md"
+fi
 for f in package.json index.js README.md; do install -m 0644 "$bundle_src/$f" "$bundle_dest/$f"; done
 install_agent "$bundle_src/cordis.patch.yml" "$bundle_dest/cordis.patch.yml"
 for rel in "${persona_files[@]}"; do install -m 0644 "$bundle_src/$rel" "$bundle_dest/$rel"; done
