@@ -120,16 +120,24 @@ DSH.
 ### Requirement: Route choice follows the skill and policy rules
 
 Route selection SHALL follow the `opsx-subagent-orchestration` skill and
-the `sub-agent-models.md` policy: stable rules by role class applied to
-the live catalog. Writers SHALL take the cheapest capable authorized
-route; review SHALL take a different model family at least the writer's
-tier; read-only roles SHALL take the cheapest or fastest route.
+the `sub-agent-models.md` policy, which ranks routes on two separate axes:
+capability tier (a dispatch SHALL NOT go below the role's required tier,
+however cheap) and cost preference within a tier (DSH exposes no prices,
+so the policy file is the operator-maintained ranking, applied to the
+live catalog). Review SHALL prefer a different model family from the
+writer's route; three plans of the same model are one family.
 
 #### Scenario: Policy picks the route, not a pinned name
 
 - **WHEN** the authorized catalog changes between runs
-- **THEN** the same policy rules select the new cheapest capable routes
-  with no installer or policy-file edit
+- **THEN** the same policy rules select the new routes with no installer
+  edit; only tier or preference changes need a policy-file edit
+
+#### Scenario: Free but below tier is still refused
+
+- **WHEN** the only free route is below the writer role's required tier
+- **THEN** the dispatch uses a paid route within tier rather than the free
+  below-tier route
 
 ### Requirement: Capability failure escalates the route
 
