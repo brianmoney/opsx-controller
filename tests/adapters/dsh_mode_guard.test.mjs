@@ -27,10 +27,17 @@ function allowed(guardFn, name, command) {
 }
 
 test('all nine presets register a guard and deny unknown tools', () => {
+  const ptcWriters = new Set([
+    'opsx-change-writer',
+    'opsx-implementer',
+    'opsx-split-materializer',
+    'opsx-repo-hygiene',
+    'opsx-archiver',
+  ]);
   for (const mode of Object.keys(guard.MODE_ALLOWLISTS)) {
     const guardFn = install(mode);
     assert.equal(allowed(guardFn, 'plugin_manager'), false, mode);
-    assert.equal(allowed(guardFn, 'run_code'), false, mode);
+    assert.equal(allowed(guardFn, 'run_code'), ptcWriters.has(mode), mode);
   }
 });
 
@@ -76,9 +83,10 @@ test('workers cannot delegate and see only their scoped capabilities', () => {
   ];
   for (const mode of writers) {
     const guardFn = install(mode);
-    for (const name of ['read', 'read_image', 'glob', 'grep', 'write', 'edit', 'bash', 'pwsh']) {
+    for (const name of ['read', 'read_image', 'glob', 'grep', 'write', 'edit', 'bash', 'pwsh', 'run_code']) {
       assert.equal(allowed(guardFn, name), true, `${mode}:${name}`);
     }
+    assert.equal(guardFn({ name: 'run_code', arguments: { code: 'return 1', description: 'test program' } }), undefined, `${mode}:run_code program`);
     for (const name of [
       'subagent',
       'subagent_fork',
@@ -104,6 +112,28 @@ test('workers cannot delegate and see only their scoped capabilities', () => {
     for (const name of ['write', 'edit', 'ask_user_question', 'subagent', 'delegate_review']) {
       assert.equal(allowed(guardFn, name), false, `${mode}:${name}`);
     }
+  }
+});
+
+test('run_code sandbox escalation is denied in every mode', () => {
+  for (const mode of Object.keys(guard.MODE_ALLOWLISTS)) {
+    const guardFn = install(mode);
+    for (const args of [
+      { code: 'return 1', description: 'test program', sandbox_permissions: 'workspace-write' },
+      { code: 'return 1', description: 'test program', justification: 'need writes' },
+      { code: 'return 1', description: 'test program', sandbox_permissions: 'workspace-write', justification: 'need writes' },
+    ]) {
+      const denial = guardFn({ name: 'run_code', arguments: args });
+      if (mode === 'opsx-orchestrator' || mode === 'opsx-review' || mode === 'opsx-integration-auditor' || mode === 'opsx-explore') {
+        assert.match(denial, new RegExp(mode), mode);
+      } else {
+        assert.match(denial, /sandbox escalation/, `${mode} ${JSON.stringify(args)}`);
+      }
+    }
+  }
+  for (const name of ['run_code']) {
+    const guardFn = install('opsx-implementer');
+    assert.equal(guardFn({ name, arguments: { code: 'return 1', description: 'test program', justification: '   ' } }), undefined, 'blank justification');
   }
 });
 

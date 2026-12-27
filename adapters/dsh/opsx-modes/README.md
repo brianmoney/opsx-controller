@@ -35,7 +35,13 @@ before worker dispatch, reads the `sub-agent-models.md` selection policy
 `.opsx-controller/dsh/sub-agent-models.md` overrides it), and discovers the
 live authorized routes with `list_subagent_models`. The mode guard denies
 tools outside each preset's allowlist, denies route-less delegation calls in
-the orchestrator, and denies mutating shell commands in read-only modes.
+the orchestrator, and denies mutating shell commands in read-only modes. The
+five writer presets select DSH's scoped PTC executor: `run_code` is the only
+direct tool and its generated SDK exposes only the preset's allowed tools,
+using the host-shared `ptc-runtime`. DSH presets have no inheritance, so each
+writer preset mounts the executor row explicitly. The orchestrator and read-only
+presets stay native and deny `run_code` because direct Node execution would
+bypass their narrow allowlists.
 
 If the bundle is enabled but no OPSX mode appears in the picker, a preset has
 failed DSH's mount audit and is filtered out as `broken` (check Settings >
