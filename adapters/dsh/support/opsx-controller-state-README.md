@@ -30,7 +30,9 @@ A standalone already-authored change uses `START_CHANGE: <slug>` (for example
 `START_CHANGE: example-change`); `CHANGE: <slug>` without `PLAN` is the
 alternate standalone form. The orchestrator delegates only to its fixed worker
 presets; workers cannot delegate, and read-only modes refuse mutating shell
-commands.
+commands. The five writer presets run under DSH's PTC executor (`run_code`
+plus the generated SDK for their allowed tools); the orchestrator and read-only
+presets stay native and deny `run_code`.
 
 ## Activation and skills
 

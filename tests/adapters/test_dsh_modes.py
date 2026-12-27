@@ -239,6 +239,8 @@ class DshModeBundleTests(unittest.TestCase):
             "workflow-ptc",
             "tool-plugin-manager",
             "tool-todo",
+            "tool-executor-ptc",
+            "tool-executor-native",
             "present",
         ):
             self.assertNotIn(absent, plugins)
@@ -284,9 +286,18 @@ class DshModeBundleTests(unittest.TestCase):
                 if preset_id in _WRITERS:
                     self.assertTrue(fs["write"])
                     self.assertTrue(fs["edit"])
+                    self.assertIn("tool-executor-ptc", plugins)
+                    self.assertEqual(
+                        plugins["tool-executor-ptc"]["name"],
+                        "@deepseek-ai/dsh-tool-executor-ptc",
+                    )
+                    self.assertNotIn("config", plugins["tool-executor-ptc"])
+                    self.assertNotIn("ptc-runtime", plugins)
+                    self.assertNotIn("tool-executor-native", plugins)
                 else:
                     self.assertFalse(fs["write"])
                     self.assertFalse(fs["edit"])
+                    self.assertNotIn("tool-executor-ptc", plugins)
                 self.assertFalse(fs["applyPatch"])
 
     def test_delegation_rows_fix_child_presets_without_baked_models(self) -> None:
@@ -335,7 +346,7 @@ class DshModeBundleTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("pass 8", proc.stdout)
+        self.assertIn("pass 9", proc.stdout)
 
 
 class DshDocumentationTests(unittest.TestCase):

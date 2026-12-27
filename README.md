@@ -338,7 +338,10 @@ picker. The generated `opsx-modes/` bundle declares `OPSX Orchestrator`
 DSH-only read-only `opsx-explore` scout. The orchestrator has read/search tools,
 `ask_user_question`, the `skill` and `list_subagent_models` tools, and
 fixed-preset delegation tools only; workers cannot delegate, and read-only
-modes refuse mutating shell commands. Its fixed delegation tools carry no
+modes refuse mutating shell commands. The five writer presets run under DSH's
+PTC executor (`run_code` plus a generated SDK for their allowed tools); the
+orchestrator and read-only presets stay native and deny `run_code`. Its fixed
+delegation tools carry no
 baked model definitions; omitted route fields would silently inherit the
 orchestrator session's route, so every dispatch passes an explicit
 authorized `provider`/`model` chosen by live discovery under the

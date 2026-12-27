@@ -33,7 +33,12 @@ allowlist, denies worker delegation, and denies mutating shell commands in
 read-only modes. Read-only shell access permits only a narrow allowlist of
 inspection commands and refuses redirection, metacharacters, and wrappers. The
 orchestrator has no write or shell tool; its session keeps the model selected
-in DSH. Each delegation tool fixes its child preset (`delegate_change_writer`
+in DSH. The five writer presets select DSH's scoped PTC tool executor, so their
+model calls `run_code` and reaches its existing allowed tools through the
+generated SDK; the host mounts the shared `ptc-runtime`. The orchestrator and the
+three read-only presets stay native and deny `run_code`, because a PTC program's
+direct Node access would bypass their narrow allowlists. Each delegation tool fixes
+its child preset (`delegate_change_writer`
 -> `opsx-change-writer`, `delegate_implementer` -> `opsx-implementer`,
 `delegate_split_materializer` -> `opsx-split-materializer`,
 `delegate_review` -> `opsx-review`, `delegate_integration_auditor` ->

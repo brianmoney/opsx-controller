@@ -13,6 +13,14 @@ const SHELL_TOOLS = ['bash', 'pwsh'];
 const USER_QUESTION_TOOLS = ['ask_user_question'];
 const ORCHESTRATOR_META_TOOLS = ['skill', 'list_subagent_models'];
 const ORCHESTRATOR_MODE = 'opsx-orchestrator';
+const RUN_CODE_TOOL = 'run_code';
+const PTC_WRITER_MODES = new Set([
+  'opsx-change-writer',
+  'opsx-implementer',
+  'opsx-split-materializer',
+  'opsx-repo-hygiene',
+  'opsx-archiver',
+]);
 const ORCHESTRATOR_DELEGATION_TOOLS = [
   'delegate_change_writer',
   'delegate_implementer',
@@ -44,13 +52,13 @@ export const MODE_ALLOWLISTS = Object.freeze({
     ...ORCHESTRATOR_DELEGATION_TOOLS,
     ...ORCHESTRATOR_META_TOOLS,
   ]),
-  'opsx-change-writer': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS]),
+  'opsx-change-writer': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS, RUN_CODE_TOOL]),
   'opsx-review': Object.freeze([...FILE_READ_TOOLS, ...SHELL_TOOLS]),
   'opsx-integration-auditor': Object.freeze([...FILE_READ_TOOLS, ...SHELL_TOOLS]),
-  'opsx-repo-hygiene': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS]),
-  'opsx-split-materializer': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS]),
-  'opsx-implementer': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS]),
-  'opsx-archiver': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS]),
+  'opsx-repo-hygiene': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS, RUN_CODE_TOOL]),
+  'opsx-split-materializer': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS, RUN_CODE_TOOL]),
+  'opsx-implementer': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS, RUN_CODE_TOOL]),
+  'opsx-archiver': Object.freeze([...FILE_READ_TOOLS, ...WRITE_TOOLS, ...SHELL_TOOLS, RUN_CODE_TOOL]),
   'opsx-explore': Object.freeze([...FILE_READ_TOOLS, ...SHELL_TOOLS]),
 });
 
@@ -313,6 +321,16 @@ export function guardExecution(mode, execution) {
   const args = execution && execution.arguments && typeof execution.arguments === 'object'
     ? execution.arguments
     : {};
+  if (name === RUN_CODE_TOOL) {
+    if (!PTC_WRITER_MODES.has(mode)) {
+      return `${mode}: tool ${JSON.stringify(name)} is not allowed in this mode`;
+    }
+    if (args.sandbox_permissions !== undefined
+      || (typeof args.justification === 'string' && args.justification.trim() !== '')) {
+      return `${mode}: refused ${name} sandbox escalation; OPSX roles run under their standing sandbox mode and may not request wider access`;
+    }
+    return undefined;
+  }
   const command = args.command;
   if (name === 'bash' || name === 'pwsh') {
     if (!allowed) {
