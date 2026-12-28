@@ -76,9 +76,11 @@ archive command surface. The workflow below is the complete archive contract.
 
 Use the repo-local OpenSpec CLI when the repository provides one
 (`node_modules/.bin/openspec`; the controller resolves the same way); otherwise
-use `openspec` from PATH. If `.venv/bin/activate` exists at the repo root,
-activate it before running repo-local Python helpers or validation commands
-that expect the repo venv. Do not run or rely on the deprecated
+use `openspec` from PATH. When a repo-local Python helper or validation command
+needs the repository venv and `.venv/bin/activate` exists at the repo root, run
+the interpreter by absolute path (`.venv/bin/python`); never rely on an
+activation preamble persisting across commands, and never instruct a read-only
+child to source it. Do not run or rely on the deprecated
 `/opsx-archive-no-prompt` helper; this agent is the supported non-interactive
 archive path.
 

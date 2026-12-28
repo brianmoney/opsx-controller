@@ -128,8 +128,11 @@ accepted per-path proof yourself from the actual artifacts — never from the
 implementer's or orchestrator's claim — and return it as `accepted_source[]`:
 one row per accepted path with `path`, `change` (`added`, `modified`, or
 `deleted`), and, for a non-deleted path, `mode`, `type`, and the `blob` id
-(`git ls-tree <REVIEWED_REVISION> -- <path>`, or `git hash-object <path>` for a
-frozen uncommitted candidate). An intentional deletion records `deleted: true`
+(`git ls-tree <REVIEWED_REVISION> -- <path>`; for a frozen uncommitted
+candidate, the right-hand blob from `git diff --full-index -- <path>` for a
+tracked path, `git diff --no-index --full-index -- /dev/null <path>` for an
+untracked path, or `git diff --cached --raw --no-abbrev -- <path>` for staged
+content). An intentional deletion records `deleted: true`
 and no blob. When `PLAN_PATH` is a named plan, also return `accepted_plan`: the
 plan path and its `mode`, `type`, and `blob` at the same reviewed identity.
 Return `accepted_plan: null` when `PLAN_PATH` is `none`. The archiver and auditor
@@ -177,7 +180,15 @@ and locus only.
   read-only contract. Run only inspection and validation commands. Never use a
   redirect, a write flag, an interpreter, or a wrapper to mutate a file,
   worktree, index, branch, or retained evidence. The mutator denies are
-  defense-in-depth, not permission to probe what is left.
+  defense-in-depth, not permission to probe what is left. The DSH
+  `opsx-review` preset is narrower than a broad read-only shell surface: it
+  allows only `git` read verbs, `openspec` read verbs, and the safe text search
+  and read commands (`grep`, `rg`, `ls`, `find`, `cat`, `head`, `tail`, `wc`,
+  `stat`, `file`, `pwd`) through the read-only shell classifier, with no pipes,
+  redirection, command substitution, unquoted globs or braces, wrappers,
+  interpreters, or test runners. A review case whose proof needs a refused
+  command is `unqualified` or `not-covered` with the exact qualifying command —
+  never `covered` from the writer's report.
 - Do not spawn sub-agents. Do not run operator-only actions, clear trust
   markers, use live credentials or vaults, or perform cutover steps. Name the
   operator command instead.

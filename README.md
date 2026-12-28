@@ -338,9 +338,22 @@ picker. The generated `opsx-modes/` bundle declares `OPSX Orchestrator`
 DSH-only read-only `opsx-explore` scout. The orchestrator has read/search tools,
 `ask_user_question`, the `skill` and `list_subagent_models` tools, and
 fixed-preset delegation tools only; workers cannot delegate, and read-only
-modes refuse mutating shell commands. The five writer presets run under DSH's
-PTC executor (`run_code` plus a generated SDK for their allowed tools); the
-orchestrator and read-only presets stay native and deny `run_code`. Its fixed
+modes refuse mutating shell commands. Each preset also hides inherited
+host-profile tools outside its mode allowlist from its request headers: a
+preset-scoped tool restriction masks those global registrations, while
+allowlisted capabilities and preset-local rows stay visible and the reserved
+`run_code` name is never masked. Read-only modes permit only `git`
+and `openspec` read verbs plus safe text search/read commands (`grep`, `rg`,
+`ls`, `find`, `cat`, `head`, `tail`, `wc`, `stat`, `file`, `pwd`), with no
+pipes, redirection, unquoted globs or braces, wrappers, interpreters, or test
+runners; explore and the orchestrator's preflight dispatch are told to use one
+simple command per call, reading the branch with
+`git rev-parse --abbrev-ref HEAD` or `git status --porcelain=v2 --branch`
+rather than `git branch`, and a refusal names an allowed retry form. A refused
+check is reported `unqualified`, never passed. The five
+writer presets run under DSH's PTC executor (`run_code` plus a generated SDK
+for their allowed tools); the orchestrator and read-only presets stay native
+and deny `run_code`. Its fixed
 delegation tools carry no
 baked model definitions; omitted route fields would silently inherit the
 orchestrator session's route, so every dispatch passes an explicit
@@ -369,9 +382,13 @@ plugin** in DSH Web is the manual fallback. Then select `OPSX Orchestrator` in
 the mode picker and supply `PLAN: <path>` for a plan or `START_CHANGE: <slug>`
 (or `CHANGE: <slug>` without `PLAN`) for a standalone already-authored change;
 for example `PLAN: docs/plans/example-plan.md` or
-`START_CHANGE: example-change`. Tested with DSH `0.2.2-rc.5`; see the
-[adapter reference](docs/adapters.md#dsh-opsx-modes) for the full mode, guard,
-model-mapping, activation, and skill contract.
+`START_CHANGE: example-change`. DSH recomposes preset rows live, but a mounted
+preset plugin's module code (including the mode guard) stays loaded until the
+DSH host restarts; restart the host after reinstalling the bundle. The
+installer warns on a running host that predates the installed bundle and
+`--verify` reports `restart required` for it. Tested with DSH `0.2.2-rc.5`;
+see the [adapter reference](docs/adapters.md#dsh-opsx-modes) for the full mode,
+guard, model-mapping, activation, and skill contract.
 
 ## Model configuration
 

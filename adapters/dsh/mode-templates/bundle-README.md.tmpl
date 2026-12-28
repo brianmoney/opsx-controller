@@ -33,13 +33,30 @@ before worker dispatch, reads the `sub-agent-models.md` selection policy
 `.opsx-controller/dsh/sub-agent-models.md` overrides it), and discovers the
 live authorized routes with `list_subagent_models`. The mode guard denies
 tools outside each preset's allowlist, denies route-less delegation calls in
-the orchestrator, and denies mutating shell commands in read-only modes. The
-five writer presets select DSH's scoped PTC executor: `run_code` is the only
-direct tool and its generated SDK exposes only the preset's allowed tools,
-using the host-shared `ptc-runtime`. DSH presets have no inheritance, so each
-writer preset mounts the executor row explicitly. The orchestrator and read-only
-presets stay native and deny `run_code` because direct Node execution would
-bypass their narrow allowlists.
+the orchestrator, and denies mutating shell commands in read-only modes.
+
+Each preset also hides inherited host-profile tools outside its mode allowlist.
+At mount the guard installs a preset-scoped DSH tool restriction over every
+global registration the allowlist does not admit, so browser, memory, notebook,
+task-board, and other host tools do not appear in a mode's request headers or
+delegated child headers. The preset's own rows
+register every capability it needs; preset-local registrations shadow
+same-named globals and stay visible, while the reserved `run_code` PTC
+transport is never named in the restriction. The guard re-applies the mask on
+`tools/change`, keeping it current when host tools are registered later. Read-only
+modes permit only `git` read verbs, `openspec` read verbs, and `grep`, `rg`,
+`ls`, `find`, `cat`, `head`, `tail`, `wc`, `stat`, `file`, and `pwd` through
+the shell tool's read-only classifier, with no pipes, redirection, command
+substitution, unquoted globs or braces, wrappers, interpreters, or test
+runners; a refused inspection leaves the affected gate `unqualified`, never
+passed.
+
+The five writer presets select DSH's scoped PTC executor: `run_code` is the
+only direct tool and its generated SDK exposes only the preset's allowed
+tools, using the host-shared `ptc-runtime`. DSH presets have no inheritance,
+so each writer preset mounts the executor row explicitly. The orchestrator and
+read-only presets stay native and deny `run_code` because direct Node
+execution would bypass their narrow allowlists.
 
 If the bundle is enabled but no OPSX mode appears in the picker, a preset has
 failed DSH's mount audit and is filtered out as `broken` (check Settings >
@@ -47,6 +64,11 @@ Agent Presets for the reason). The mode-guard row must stay
 `name: '@local/opsx-modes'` — a relative `./index.js` name resolves against
 the profile directory at mount, and a `!!js` name fails the registry's
 string-name validation. After changing the bundle, redeploy and restart the
-DSH host: preset definitions are composed at boot, so a bundle toggle alone
-does not refresh them. See the DSH OPSX modes troubleshooting section in the
-adapter reference for the full diagnostic probe.
+DSH host that serves the GUI. Preset rows recompose live and a bundle toggle
+updates the profile manifest, but a mounted preset plugin's module code —
+including this bundle's guard — stays loaded from the host's start until the
+host restarts; that mismatch can advertise new rows while an old guard refuses
+their tools. The installer warns when a running host predates the installed
+bundle, and `--verify` fails with `restart required` on that state. See the DSH
+OPSX modes troubleshooting section in the adapter reference for the full
+diagnostic probe.

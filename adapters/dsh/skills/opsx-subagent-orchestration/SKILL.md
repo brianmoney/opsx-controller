@@ -69,6 +69,20 @@ no route at all), do not dispatch with omission and do not dispatch to your
 own route silently: fail the dispatch, report the catalog state, and let the
 operator fix the authorized routes (Settings > Subagent model selection).
 
+## Read-only child probes
+
+A read-only child (`opsx-explore`, `opsx-review`, `opsx-integration-auditor`)
+has a narrow shell allowlist. Name one command per call and never ask for
+`git branch`, `git branch --show-current`, pipes, redirection, `;`, `&&`,
+command substitution, wrappers, interpreters, or test runners. For the branch
+name use `git rev-parse --abbrev-ref HEAD` or `git status --porcelain=v2
+--branch`; for worktree cleanliness use `git status --porcelain
+--untracked-files=all`; for ignore state use `git check-ignore -v .opsx-run`;
+list and search with separate `ls`, `find`, `grep`, or `rg` commands. Prefer
+the child's `read`, `glob`, and `grep` tools. If a probe is refused anyway,
+split it into separate calls or mark the affected item unavailable and never
+count the refused check as passed.
+
 ## Outcome record
 
 Per run, note in the stage reply: role, route, effort, stop reason,

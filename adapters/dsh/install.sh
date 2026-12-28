@@ -171,9 +171,15 @@ else:
     if os.path.realpath(path) != os.path.realpath(expected_bundle):
         problem = f"links {spec} instead of {expected_bundle}"
     else:
-        installed = os.path.join(profile_dir, "node_modules", "@local", "opsx-modes", "package.json")
+        installed_dir = os.path.join(profile_dir, "node_modules", "@local", "opsx-modes")
+        installed = os.path.join(installed_dir, "package.json")
         if not os.path.isfile(installed):
             problem = f"has no installed bundle at {installed}"
+        elif os.path.realpath(installed_dir) != os.path.realpath(expected_bundle):
+            problem = (
+                f"installed bundle resolves to {os.path.realpath(installed_dir)} "
+                f"instead of {expected_bundle}"
+            )
 if problem:
     print(f"Verify: DSH profile {profile_name} not active: {problem}", file=sys.stderr)
     sys.exit(1)
@@ -255,6 +261,254 @@ verify_retired_agents() {
 # provider/model choice on every dispatch; the mode guard denies
 # route-less delegation calls.
 
+# Report runtime mismatches a file install cannot fix: a running DSH host
+# that loaded the bundle before its files changed, and another profile whose
+# @local/opsx-modes entry resolves somewhere other than this install.
+# Preset rows are recomposed live by DSH, but a mounted plugin's module code
+# (including this bundle's mode guard) stays loaded until that host restarts.
+check_dsh_deployment_state() {
+  local phase="$1" selected="$2"
+  python3 - "$dsh_home" "$bundle_dest" "$selected" "$phase" <<'PY'
+import datetime
+import json
+import os
+import sys
+
+dsh_home, bundle, selected, phase = sys.argv[1:5]
+expected = os.path.realpath(bundle)
+profiles_root = os.path.join(dsh_home, "profiles")
+problems = []
+hosts = []
+linked_profiles = {}
+
+
+def manifest_for(pname):
+    path = os.path.join(profiles_root, pname, "package.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except Exception:
+        return None
+
+
+def resolve_bundle(profile_dir, manifest, pname):
+    if not isinstance(manifest, dict):
+        return None, "unreadable profile manifest"
+    deps = manifest.get("dependencies")
+    spec = deps.get("@local/opsx-modes") if isinstance(deps, dict) else None
+    link = os.path.join(profile_dir, "node_modules", "@local", "opsx-modes")
+    if spec is None:
+        if os.path.lexists(link):
+            return os.path.realpath(link), "has an unreferenced bundle link"
+        return None, None
+    raw = str(spec)
+    if raw.startswith(("link:", "file:")):
+        path = raw.split(":", 1)[1]
+    elif raw.startswith("~"):
+        path = os.path.expanduser(raw)
+    else:
+        path = raw
+    if not os.path.isabs(path):
+        path = os.path.join(profile_dir, path)
+    return os.path.realpath(path), None
+
+
+profile_names = []
+if os.path.isdir(profiles_root):
+    profile_names = sorted(
+        name
+        for name in os.listdir(profiles_root)
+        if os.path.isdir(os.path.join(profiles_root, name))
+    )
+for pname in profile_names:
+    pdir = os.path.join(profiles_root, pname)
+    manifest = manifest_for(pname)
+    resolved, note = resolve_bundle(pdir, manifest, pname)
+    if resolved is None:
+        continue
+    if note:
+        line = f"{note}: {os.path.join(pdir, 'node_modules', '@local', 'opsx-modes')}"
+        if phase == "verify":
+            problems.append(f"Verify: DSH profile {pname} {line}")
+        else:
+            print(f"Warning: DSH profile {pname} {line}")
+        continue
+    if resolved == expected:
+        linked_profiles[pname] = resolved
+    else:
+        line = (
+            f"DSH profile {pname} resolves @local/opsx-modes to {resolved}, "
+            f"expected {expected}"
+        )
+        if phase == "verify":
+            problems.append(f"Verify: {line}")
+        else:
+            print(f"Warning: {line}")
+    installed_dir = os.path.join(pdir, "node_modules", "@local", "opsx-modes")
+    installed_manifest = os.path.join(installed_dir, "package.json")
+    if os.path.isfile(installed_manifest):
+        installed_real = os.path.realpath(installed_dir)
+        if installed_real != expected:
+            line = (
+                f"DSH profile {pname} installed @local/opsx-modes resolves to "
+                f"{installed_real}, expected {expected}"
+            )
+            if phase == "verify":
+                problems.append(f"Verify: {line}")
+            else:
+                print(f"Warning: {line}")
+
+
+def newest_bundle_mtime(root):
+    newest = None
+    if not os.path.isdir(root):
+        return None
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in filenames:
+            try:
+                mtime = os.path.getmtime(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            newest = mtime if newest is None else max(newest, mtime)
+    return newest
+
+
+def proc_start_ticks(pid):
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+            stat = handle.read()
+    except OSError:
+        return None
+    close = stat.rfind(")")
+    if close == -1:
+        return None
+    parts = stat[close + 2:].split()
+    try:
+        return int(parts[19])
+    except (IndexError, ValueError):
+        return None
+
+
+def proc_env(pid):
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return {}
+    result = {}
+    for entry in data.split(b"\0"):
+        if b"=" in entry:
+            key, value = entry.split(b"=", 1)
+            result[key.decode("utf-8", "replace")] = value.decode("utf-8", "replace")
+    return result
+
+
+def proc_cmdline(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return []
+    return [part.decode("utf-8", "replace") for part in data.split(b"\0") if part]
+
+
+def clk_tck():
+    try:
+        return os.sysconf("SC_CLK_TCK")
+    except (ValueError, OSError):
+        return 100
+
+
+def boot_time():
+    try:
+        with open("/proc/stat", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("btime "):
+                    return int(line.split()[1])
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+btime = boot_time()
+newest = newest_bundle_mtime(bundle)
+proc_names = os.listdir("/proc") if os.path.isdir("/proc") else []
+for pid_name in proc_names:
+    if not pid_name.isdigit():
+        continue
+    pid = int(pid_name)
+    args = proc_cmdline(pid)
+    dsh_index = next(
+        (index for index, arg in enumerate(args) if os.path.basename(arg) == "dsh"),
+        None,
+    )
+    if dsh_index is None:
+        continue
+    env = proc_env(pid)
+    home = env.get("DSH_HOME")
+    if not home and env.get("HOME"):
+        home = os.path.join(env["HOME"], ".dsh")
+    if not home or os.path.realpath(home) != os.path.realpath(dsh_home):
+        continue
+    proc_profile = None
+    index = dsh_index + 1
+    while index < len(args):
+        arg = args[index]
+        if arg == "--profile" and index + 1 < len(args):
+            proc_profile = args[index + 1]
+            break
+        if not arg.startswith("-"):
+            proc_profile = arg
+            break
+        index += 1
+    if not proc_profile:
+        continue
+    if selected:
+        if proc_profile != selected:
+            continue
+    elif proc_profile not in linked_profiles:
+        continue
+    ticks = proc_start_ticks(pid)
+    if ticks is None or btime is None:
+        continue
+    hosts.append((pid, proc_profile, btime + ticks / clk_tck()))
+
+
+def stamp(epoch):
+    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+
+
+for pid, proc_profile, started in sorted(hosts):
+    stale = newest is None or started + 2 < newest
+    if phase == "preview":
+        if stale:
+            print(
+                f"Would require restart: running DSH host PID {pid} "
+                f"(profile {proc_profile}); preset rows reload live, but the "
+                "mode guard module is not reloaded until that host restarts."
+            )
+        continue
+    if stale:
+        message = (
+            f"running DSH host PID {pid} (profile {proc_profile}) started "
+            f"{stamp(started)} before the installed OPSX mode bundle changed "
+            f"{stamp(newest)}; preset rows reload live, but the guard module "
+            "stays loaded until the host restarts. Restart that host, then "
+            "start a new OPSX Orchestrator session."
+        )
+        if phase == "verify":
+            problems.append(f"Verify: restart required: {message}")
+        else:
+            print(f"Restart required: {message}")
+
+for problem in problems:
+    print(problem, file=sys.stderr)
+sys.exit(1 if phase == "verify" and problems else 0)
+PY
+}
+
 profile_resolution_error=false
 if ! resolve_profile_target; then profile_resolution_error=true; fi
 if [[ "$profile_resolution_error" == true && "$verify" != true ]]; then exit 1; fi
@@ -302,6 +556,7 @@ if [[ "$verify" == true ]]; then
   if [[ -n "$activation_target" ]]; then
     verify_profile_activation "$activation_target" "$bundle_dest" || failed=1
   fi
+  check_dsh_deployment_state verify "${activation_target:-}" || failed=1
   verify_retired_agents || failed=1
   opsx_verify_retired_inventory dsh "$mode" "${project:-}" || failed=1
   exit "$failed"
@@ -321,6 +576,7 @@ if [[ "$dry" == true ]]; then
     echo "Would not activate a DSH profile: $activation_skipped_reason"
     echo "Activate later with: dsh plugin --profile <profile> add link:$bundle_dest"
   fi
+  check_dsh_deployment_state preview "${activation_target:-}" || true
   exit 0
 fi
 if [[ -n "$activation_target" ]] && ! command -v dsh >/dev/null 2>&1; then
@@ -331,6 +587,13 @@ opsx_retired_inventory dsh "$mode" "$project"
 mkdir -p "$bundle_dest/modes" "$skill_root"
 remove_retired_agents
 install_support_readme(){ local dest_dir="$1"; mkdir -p "$dest_dir"; install -m 0644 "$SCRIPT_DIR/support/opsx-controller-state-README.md" "$dest_dir/README.md"; }
+# Rewriting byte-identical bundle files would raise the bundle mtime and make
+# the running-host check demand a restart for an unchanged module. Only touch
+# a destination when its content actually changes.
+install_bundle_file() {
+  local src="$1" dest="$2"
+  if [[ ! -f "$dest" ]] || ! cmp -s "$src" "$dest"; then install -m 0644 "$src" "$dest"; fi
+}
 install_support_readme "$support"
 install -m 0644 "$ROOT_DIR/core/plan-authoring.md" "$support/plan-authoring.md"
 # sub-agent-models.md is operator policy (selection rules by role class):
@@ -341,9 +604,12 @@ else
   install -m 0644 "$SCRIPT_DIR/support/sub-agent-models.md" "$support/sub-agent-models.md"
   echo "Seeded sub-agent model policy: $support/sub-agent-models.md"
 fi
-for f in package.json index.js README.md; do install -m 0644 "$bundle_src/$f" "$bundle_dest/$f"; done
-install_agent "$bundle_src/cordis.patch.yml" "$bundle_dest/cordis.patch.yml"
-for rel in "${persona_files[@]}"; do install -m 0644 "$bundle_src/$rel" "$bundle_dest/$rel"; done
+for f in package.json index.js README.md; do install_bundle_file "$bundle_src/$f" "$bundle_dest/$f"; done
+rendered_patch="$(mktemp)"
+install_agent "$bundle_src/cordis.patch.yml" "$rendered_patch"
+install_bundle_file "$rendered_patch" "$bundle_dest/cordis.patch.yml"
+rm -f "$rendered_patch"
+for rel in "${persona_files[@]}"; do install_bundle_file "$bundle_src/$rel" "$bundle_dest/$rel"; done
 for i in "${!skills_src[@]}"; do
   src="${skills_src[$i]}"; name="${skill_names[$i]}"
   mkdir -p "$skill_root/$name"
@@ -356,7 +622,10 @@ if [[ -n "$activation_target" ]]; then
     exit 1
   fi
   echo "Activated OPSX mode bundle in DSH profile $activation_target"
-  echo "Start a new DSH session (or restart if the profile does not reload live) to select OPSX Orchestrator."
+  check_dsh_deployment_state install "$activation_target" || true
+  echo "Restart any running DSH host before relying on changed mode-guard code: DSH recomposes preset rows live, but a mounted preset plugin's module code is not reloaded until the host restarts. Then start a new OPSX Orchestrator session."
 else
   echo "Activate the mode bundle with: dsh plugin --profile <profile> add link:$bundle_dest"
+  check_dsh_deployment_state install "${activation_target:-}" || true
+  echo "Restart any running DSH host that later loads changed mode-guard code; preset rows recompose live, but a mounted preset plugin's module code is not reloaded until the host restarts."
 fi

@@ -14,8 +14,8 @@ const SHELL_TOOLS = ['bash', 'pwsh'];
 const USER_QUESTION_TOOLS = ['ask_user_question'];
 const ORCHESTRATOR_META_TOOLS = ['skill', 'list_subagent_models'];
 const ORCHESTRATOR_MODE = 'opsx-orchestrator';
-const RUN_CODE_TOOL = 'run_code';
-const PTC_WRITER_MODES = new Set([
+export const RUN_CODE_TOOL = 'run_code';
+export const PTC_WRITER_MODES = new Set([
   'opsx-change-writer',
   'opsx-implementer',
   'opsx-split-materializer',
@@ -298,15 +298,41 @@ function classifyReadOnlyTokens(tokens) {
   return undefined;
 }
 
+function readOnlyRetryHint(parsed, reason) {
+  if (!parsed.ok) {
+    return 'retry as one simple command per call with no shell operators or redirection, or use read, glob, or grep';
+  }
+  if (parsed.tokens[0] === 'git') {
+    if (reason.includes('subcommand branch')) {
+      return 'for the branch name use `git rev-parse --abbrev-ref HEAD` or `git status --porcelain=v2 --branch`';
+    }
+    if (reason.includes('subcommand rev-list')) {
+      return 'for history use `git log`';
+    }
+    if (reason.includes('subcommand grep')) {
+      return 'for an in-tree search use `grep` or `rg`';
+    }
+    if (reason.includes('subcommand hash-object')) {
+      return 'this proof has no read-only shell substitute; report it to the operator';
+    }
+  }
+  if (reason.startsWith('command ')) {
+    return 'use read, glob, or grep, or one of the allowlisted read-only commands';
+  }
+  return 'retry with one allowlisted read-only command per call';
+}
+
 export function checkReadOnlyShell(mode, toolName, command) {
   const parsed = tokenizeCommand(command);
   const shown = bounded(command);
   if (!parsed.ok) {
-    return `${mode}: refused ${toolName} command (${parsed.reason}); the operator can run: ${shown}`;
+    const hint = readOnlyRetryHint(parsed, parsed.reason);
+    return `${mode}: refused ${toolName} command (${parsed.reason}); ${hint}; the operator can run: ${shown}`;
   }
   const reason = classifyReadOnlyTokens(parsed.tokens);
   if (reason) {
-    return `${mode}: refused ${toolName} command (${reason}); the operator can run: ${shown}`;
+    const hint = readOnlyRetryHint(parsed, reason);
+    return `${mode}: refused ${toolName} command (${reason}); ${hint}; the operator can run: ${shown}`;
   }
   return undefined;
 }
@@ -366,7 +392,86 @@ export function guardExecution(mode, execution) {
 export const name = 'opsx-mode-guard';
 export const inject = ['tools'];
 
+/**
+ * Compute the inherited host tools a preset must hide from this mode.
+ *
+ * Every capability the allowlist permits is either registered by the preset's
+ * own rows or intentionally inherited: the preset rows shadow same-named
+ * globals, and a host `pwsh` row stays visible because the allowlist admits
+ * it as the Windows shell counterpart of `bash`. Everything else registered
+ * globally (browser, memory, notebook, studio, task-board, other host tools)
+ * adds nothing the mode intended and must not reach the model's request
+ * headers. DSH restrictions filter only inherited names, so preset-local
+ * registrations stay visible. The reserved PTC transport is never a
+ * registered global and restrict() rejects its name.
+ *
+ * @param {string} mode - OPSX preset mode id.
+ * @param {Iterable<string>} globalToolNames - registered global tool names.
+ * @returns {string[]} sorted names to deny at the preset scope.
+ */
+export function hostToolDenyList(mode, globalToolNames) {
+  const allow = MODE_ALLOWLISTS[mode];
+  if (!allow) return [];
+  const allowed = new Set(allow);
+  return [...new Set(globalToolNames)]
+    .filter((name) => typeof name === 'string' && name !== RUN_CODE_TOOL && !allowed.has(name))
+    .sort();
+}
+
+/**
+ * Install the monotonic guard and hide non-allowlisted inherited host tools.
+ *
+ * The restrict() call runs at the preset scope where this plugin is mounted,
+ * so every agent composed under the preset inherits the mask. Scoped
+ * registrations stay visible, which is why the preset's own tool rows and the
+ * orchestrator's delegation tools keep working. Refreshed on tools/change so
+ * a host tool registered after the preset starts is hidden from the next step
+ * too. An unknown mode installs only the fail-closed guard.
+ */
 export function apply(ctx, config = {}) {
   const mode = config && typeof config === 'object' ? config.mode : undefined;
   ctx.tools.guard((execution) => guardExecution(mode, execution));
+  if (!MODE_ALLOWLISTS[mode]
+    || typeof ctx.tools.restrict !== 'function'
+    || typeof ctx.tools.definitions !== 'function') {
+    return;
+  }
+  let activeDeny = null;
+  let activeNames = [];
+  let syncing = false;
+  const sync = () => {
+    if (syncing) return;
+    syncing = true;
+    try {
+      const names = hostToolDenyList(
+        mode,
+        (ctx.tools.definitions() || []).map((definition) => definition && definition.name),
+      );
+      if (activeDeny !== null && names.join('\u0000') === activeNames.join('\u0000')) return;
+      const previous = activeDeny;
+      activeDeny = null;
+      activeNames = [];
+      if (previous) previous();
+      if (names.length > 0) {
+        activeDeny = ctx.tools.restrict({ deny: names });
+        activeNames = names;
+      }
+    } finally {
+      syncing = false;
+    }
+  };
+  sync();
+  const removeListener = typeof ctx.on === 'function'
+    ? ctx.on('tools/change', sync)
+    : () => {};
+  const cleanup = () => {
+    if (typeof removeListener === 'function') removeListener();
+    const active = activeDeny;
+    activeDeny = null;
+    activeNames = [];
+    if (active) active();
+  };
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => cleanup, 'opsx-mode-guard.host-tool-restriction');
+  }
 }

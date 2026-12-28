@@ -334,6 +334,228 @@ class DshModeBundleTests(unittest.TestCase):
         self.assertIn("status packet", explore.lower())
         self.assertIn("no edit", explore.lower())
         self.assertIn("delegation", explore.lower())
+        # The scout prompt must teach the read-only classifier's real shape:
+        # one simple command per call, a safe branch alternative, and no
+        # retry through a wrapper or another shell form.
+        self.assertIn("Run one command per call", explore)
+        self.assertIn("git rev-parse --abbrev-ref HEAD", explore)
+        self.assertIn("git status --porcelain=v2 --branch", explore)
+        self.assertIn("git status --porcelain --untracked-files=all", explore)
+        self.assertIn("git check-ignore -v .opsx-run", explore)
+        self.assertNotIn("git branch", explore)
+
+    def test_preset_tool_rows_align_with_the_guard_and_host_mask(self) -> None:
+        """A preset may mount only what its mode guard allows, and vice versa.
+
+        PTC presets must be PTC writers; non-PTC presets must not mount the PTC
+        executor. The guard's allowlist must admit every tool row the preset
+        registers, so a host/tool drift fails here instead of at a live call.
+        """
+        module = _BUNDLE / "index.js"
+        script = (
+            "import { MODE_ALLOWLISTS, PTC_WRITER_MODES, RUN_CODE_TOOL } from "
+            + repr(module.as_uri())
+            + ";"
+            "const out = {allows: MODE_ALLOWLISTS, ptcWriters: [...PTC_WRITER_MODES], runCode: RUN_CODE_TOOL};"
+            "process.stdout.write(JSON.stringify(out));"
+        )
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            cwd=_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        state = json.loads(proc.stdout)
+        allows = {mode: set(names) for mode, names in state["allows"].items()}
+        ptc_writers = set(state["ptcWriters"])
+        self.assertEqual(
+            set(allows),
+            set(self.presets),
+            "guard modes and preset ids must be the same nine",
+        )
+        for preset_id, config in self.presets.items():
+            with self.subTest(preset=preset_id):
+                plugins = _plugin_map(config)
+                mounts_ptc = "tool-executor-ptc" in plugins
+                self.assertEqual(
+                    mounts_ptc,
+                    preset_id in ptc_writers,
+                    "PTC executor mismatch: a PTC preset denied or a native preset allowed run_code",
+                )
+                self.assertEqual(state["runCode"] in allows[preset_id], preset_id in ptc_writers)
+                # Every preset-local tool row needs a guard allowlist entry.
+                fs = plugins["tool-fs"]["config"]
+                local_tools = {"read", "read_image"}
+                if fs["write"]:
+                    local_tools.add("write")
+                if fs["edit"]:
+                    local_tools.add("edit")
+                if "tool-fs-search" in plugins:
+                    local_tools |= {"glob", "grep"}
+                if "tool-bash" in plugins:
+                    local_tools |= {"bash", "pwsh"}
+                self.assertLessEqual(local_tools, allows[preset_id], preset_id)
+                # Host-tool hiding: delegation and meta tools mounted by the
+                # preset stay local; every other allowlisted capability is not
+                # a host row mounted here.
+                if "delegation" in plugins:
+                    for row in plugins["delegation"]["config"]:
+                        self.assertIn(row["config"]["toolName"], allows[preset_id])
+                if "tool-ask-user" in plugins:
+                    self.assertIn("ask_user_question", allows[preset_id])
+                if "tool-skill" in plugins:
+                    self.assertIn("skill", allows[preset_id])
+                if "delegation" in plugins and any(
+                    row["config"].get("modelDiscovery")
+                    for row in plugins["delegation"]["config"]
+                ):
+                    self.assertIn("list_subagent_models", allows[preset_id])
+                self.assertEqual(
+                    sum(
+                        1
+                        for row in plugins["delegation"]["config"]
+                        if row["config"].get("modelDiscovery")
+                    )
+                    if "delegation" in plugins
+                    else 0,
+                    1 if preset_id == _ORCHESTRATOR else 0,
+                    f"{preset_id}: modelDiscovery must have exactly one owner",
+                )
+
+    def test_host_tool_mask_hides_every_non_allowlisted_host_registration(self) -> None:
+        """The preset mask hides global host tools but never preset-local rows."""
+        module = _BUNDLE / "index.js"
+        script = (
+            "import { hostToolDenyList, MODE_ALLOWLISTS } from "
+            + repr(module.as_uri())
+            + ";"
+            "const host = ['browser_click','engram_search','nb_run','studio_make',"
+            "'team_task_list','pwsh','read','bash','run_code','list_subagent_models'];"
+            "const out = {};"
+            "for (const mode of Object.keys(MODE_ALLOWLISTS)) out[mode] = hostToolDenyList(mode, host);"
+            "process.stdout.write(JSON.stringify(out));"
+        )
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            cwd=_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        masks = json.loads(proc.stdout)
+        host = [
+            "browser_click",
+            "engram_search",
+            "nb_run",
+            "studio_make",
+            "team_task_list",
+            "pwsh",
+            "read",
+            "bash",
+            "run_code",
+            "list_subagent_models",
+        ]
+        for mode, denied in masks.items():
+            with self.subTest(mode=mode):
+                self.assertNotIn("run_code", denied, "reserved PTC name must never be denied")
+                for name in host:
+                    if name == "run_code":
+                        continue
+                    self.assertEqual(
+                        name in denied,
+                        name not in set(self._allowed(mode)),
+                        f"{mode}: host {name} mask must match the mode allowlist",
+                    )
+                for name in (
+                    "browser_click",
+                    "engram_search",
+                    "nb_run",
+                    "studio_make",
+                    "team_task_list",
+                ):
+                    self.assertIn(name, denied, f"{mode} must hide {name}")
+        # The Windows shell counterpart stays visible to modes that allow it;
+        # a preset row may still shadow a same-named allowed host capability.
+        self.assertIn("pwsh", self._allowed("opsx-review"))
+        self.assertIn("pwsh", masks["opsx-orchestrator"])
+        self.assertNotIn("pwsh", masks["opsx-review"])
+
+    def test_read_only_prompt_commands_pass_the_dsh_guard(self) -> None:
+        """Every command a read-only canonical prompt actually names is allowed.
+
+        Fenced bash examples are executable instructions. Placeholders become a
+        benign literal so the test exercises the same lexical classifier the
+        live guard uses; prose that deliberately names a refused form (for
+        example "never substitute a piped `git grep`") is not a command block
+        and is not executed.
+        """
+        import re
+
+        module = _BUNDLE / "index.js"
+        commands: list[tuple[str, str]] = []
+        # The explore scout's prose command examples are its own instructions:
+        # every inline backticked single command it names must also pass.
+        explore_prompt = (_CANONICAL / "explore.md").read_text(encoding="utf-8")
+        for line in explore_prompt.splitlines():
+            for span in re.findall(r"`([^`]+)`", line):
+                if span.startswith(("git ", "openspec ", "grep ", "rg ", "ls ", "find ", "cat ", "head ", "tail ", "wc ", "stat ", "file ", "pwd")):
+                    span = re.sub(r"<[^<>]+>", "path", span)
+                    commands.append(("opsx-explore", span))
+        for role in ("review", "integration-auditor", "explore"):
+            text = (_CANONICAL / f"{role}.md").read_text(encoding="utf-8")
+            for block in re.findall(r"```bash\n(.*?)```", text, re.S):
+                for raw in block.splitlines():
+                    line = re.sub(r"\s+#.*$", "", raw.strip())
+                    if not line:
+                        continue
+                    line = re.sub(r"<[^<>]+>", "path", line)
+                    line = line.replace("'@{u}'", "'path'")
+                    self.assertNotRegex(
+                        line,
+                        r"\bgit\s+(?:hash-object|rev-list|grep)\b",
+                        f"{role} prompt names a read-only-refused git command: {line}",
+                    )
+                    self.assertNotIn("2>/dev/null", line, f"{role} prompt uses redirection")
+                    commands.append((f"opsx-{role}", line))
+        script = (
+            "import { checkReadOnlyShell } from "
+            + repr(module.as_uri())
+            + ";"
+            "const input = JSON.parse(process.argv[1]);"
+            "const out = input.map(([mode, command]) => "
+            "[mode, command, Boolean(checkReadOnlyShell(mode, 'bash', command))]);"
+            "process.stdout.write(JSON.stringify(out));"
+        )
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", script, json.dumps(commands)],
+            cwd=_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        for mode, command, denied in json.loads(proc.stdout):
+            with self.subTest(mode=mode, command=command):
+                self.assertFalse(denied, f"{mode} prompt names a refused command: {command}")
+
+    @staticmethod
+    def _allowed(mode: str) -> list[str]:
+        module = _BUNDLE / "index.js"
+        script = (
+            "import { MODE_ALLOWLISTS } from "
+            + repr(module.as_uri())
+            + ";"
+            "process.stdout.write(JSON.stringify(MODE_ALLOWLISTS));"
+        )
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            cwd=_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise AssertionError(proc.stderr)
+        return json.loads(proc.stdout).get(mode, [])
 
     def test_guard_behavior_runs_under_node(self) -> None:
         self.assertIsNotNone(
@@ -346,7 +568,7 @@ class DshModeBundleTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("pass 9", proc.stdout)
+        self.assertIn("pass 14", proc.stdout)
 
 
 class DshDocumentationTests(unittest.TestCase):

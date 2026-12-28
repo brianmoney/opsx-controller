@@ -31,6 +31,46 @@ the current stage, any gate or human-gate state, the open blockers, and the
 next action. Report only what you read or observed; name a missing fact as
 missing rather than guessing it.
 
+## Read-only shell probes
+
+The shell tool is narrower than a general shell. Run one command per call and
+never combine commands with `;`, `&&`, `||`, `|`, `>`, `>>`, `<(`, `>(`,
+`$(`, or backticks; use the `read`, `glob`, and `grep` tools for file
+inspection. Only `git` read verbs, `openspec` read verbs, and `grep`, `rg`,
+`ls`, `find`, `cat`, `head`, `tail`, `wc`, `stat`, `file`, and `pwd` are
+allowed; interpreters, test runners, `sed`, `awk`, `which`, wrappers, and
+unquoted globs or braces are refused. In particular:
+
+- read the branch with `git rev-parse --abbrev-ref HEAD` or
+  `git status --porcelain=v2 --branch`; do not ask for a branch-listing git
+  subcommand;
+- read `HEAD` with `git rev-parse HEAD`, the top-level directory with
+  `git rev-parse --show-toplevel`, worktree status with
+  `git status --porcelain --untracked-files=all`, and ignore state with
+  `git check-ignore -v .opsx-run`;
+- list changes with `ls openspec/changes` or
+  `find openspec/changes -maxdepth 1 -type d`, and search with
+  `grep -rn "<pattern>" <path>` directly rather than piping `ls` into `wc` or
+  `grep`.
+
+```bash
+pwd
+git rev-parse --show-toplevel
+git rev-parse HEAD
+git status --porcelain --untracked-files=all
+git status --porcelain=v2 --branch
+git rev-parse --abbrev-ref HEAD
+git check-ignore -v .opsx-run
+ls openspec/changes
+find openspec/changes -maxdepth 1 -type d
+grep -rn "acceptance" docs/plans
+```
+
+If the classifier refuses a command, do not retry it through a wrapper or
+another shell form. Split a compound probe into separate calls, or use
+`read`, `glob`, or `grep`; report the refused check as unavailable and do not
+guess its result.
+
 ## Evidence rules
 
 - Read files and search with the read-only tools available in this mode. Do

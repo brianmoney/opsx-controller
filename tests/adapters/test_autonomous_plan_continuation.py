@@ -708,8 +708,14 @@ class AuditorAutonomyContractTests(unittest.TestCase):
             body,
         )
         # The readiness check never requires the next change's artifacts: the
-        # only mention negates them as a requirement.
-        self.assertEqual(body.count("proposal.md"), 1)
+        # only prose mention negates them as a requirement; the command form
+        # may name the path it reads when one already exists.
+        prose_mentions = [
+            line
+            for line in body.splitlines()
+            if "proposal.md" in line and not line.strip().startswith("git show ")
+        ]
+        self.assertEqual(len(prose_mentions), 1, prose_mentions)
         self.assertIn(
             "SHALL NOT require proposal.md, design.md, tasks.md, or spec deltas "
             "for NEXT_CHANGE to exist at HEAD",

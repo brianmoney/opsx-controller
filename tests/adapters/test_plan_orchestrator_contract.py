@@ -307,6 +307,23 @@ class PlanOrchestratorContractTests(unittest.TestCase):
             "which denies `source *`, `bash *`, `sh *`, `eval *`, and `env *`",
             flat,
         )
+        # DSH read-only presets are allowlists, not a short deny list: the
+        # orchestrator must check the target's allowlist and mark the gate
+        # unqualified rather than sending impossible test-runner commands.
+        self.assertIn("its read-only allowlist", flat)
+        self.assertIn("Read-only children have no interpreter or test runner", flat)
+        self.assertIn(
+            "Mark unavailable checks `unqualified`",
+            flat,
+        )
+        self.assertIn("record the refusal as a dispatch defect, not a passed check", flat)
+        # Read-only dispatch must name forms the target's classifier permits:
+        # no `git branch`, no batched probes, and a safe branch alternative.
+        self.assertIn("Never ask it for `git branch`", flat)
+        self.assertIn("one per call", flat)
+        self.assertIn("`git rev-parse --abbrev-ref HEAD`", flat)
+        self.assertIn("`git status --porcelain=v2 --branch`", flat)
+        self.assertIn("Tell it to use `read`, `glob`, and `grep` first", flat)
 
     def test_a_delegate_denial_is_a_dispatch_defect(self) -> None:
         text = _ORCHESTRATOR.read_text(encoding="utf-8")
