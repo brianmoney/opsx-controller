@@ -171,9 +171,15 @@ else:
     if os.path.realpath(path) != os.path.realpath(expected_bundle):
         problem = f"links {spec} instead of {expected_bundle}"
     else:
-        installed = os.path.join(profile_dir, "node_modules", "@local", "opsx-modes", "package.json")
+        installed_dir = os.path.join(profile_dir, "node_modules", "@local", "opsx-modes")
+        installed = os.path.join(installed_dir, "package.json")
         if not os.path.isfile(installed):
             problem = f"has no installed bundle at {installed}"
+        elif os.path.realpath(installed_dir) != os.path.realpath(expected_bundle):
+            problem = (
+                f"installed bundle resolves to {os.path.realpath(installed_dir)} "
+                f"instead of {expected_bundle}"
+            )
 if problem:
     print(f"Verify: DSH profile {profile_name} not active: {problem}", file=sys.stderr)
     sys.exit(1)
@@ -338,6 +344,19 @@ for pname in profile_names:
             problems.append(f"Verify: {line}")
         else:
             print(f"Warning: {line}")
+    installed_dir = os.path.join(pdir, "node_modules", "@local", "opsx-modes")
+    installed_manifest = os.path.join(installed_dir, "package.json")
+    if os.path.isfile(installed_manifest):
+        installed_real = os.path.realpath(installed_dir)
+        if installed_real != expected:
+            line = (
+                f"DSH profile {pname} installed @local/opsx-modes resolves to "
+                f"{installed_real}, expected {expected}"
+            )
+            if phase == "verify":
+                problems.append(f"Verify: {line}")
+            else:
+                print(f"Warning: {line}")
 
 
 def newest_bundle_mtime(root):

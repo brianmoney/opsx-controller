@@ -1952,6 +1952,50 @@ class DshModeBundleInstallerTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("Warning: DSH profile other resolves @local/opsx-modes", proc.stdout + proc.stderr)
 
+        # A manifest that links the right bundle but keeps an installed copy at
+        # node_modules/@local/opsx-modes is a second stale-module hazard.
+        work_link = profile / "node_modules" / "@local" / "opsx-modes"
+        work_link.unlink()
+        work_copy = profile / "node_modules" / "@local" / "opsx-modes"
+        work_copy.mkdir()
+        (work_copy / "package.json").write_text('{"name":"@local/opsx-modes"}\n', encoding="utf-8")
+        verify = self.run_dsh("--global", "--profile", "work", "--verify", env=env)
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        output = verify.stdout + verify.stderr
+        self.assertIn(
+            f"installed bundle resolves to {work_copy.resolve()} instead of {bundle.resolve()}",
+            output,
+        )
+        # Restore the linked install for the mismatch warning check below.
+        (work_copy / "package.json").unlink()
+        work_copy.rmdir()
+        work_link.symlink_to(bundle)
+
+        # The manifest link correct but the installed entry still points at the
+        # old copy: another profile whose running modules could come from a
+        # stale location even though its manifest looks right.
+        (shadow / "package.json").write_text(
+            json.dumps(
+                {
+                    "name": "dsh-profile-other",
+                    "dependencies": {"@local/opsx-modes": f"link:{bundle}"},
+                    "dsh": {"profile": {"bundles": ["@deepseek-ai/dsh-base"]}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        other_link = shadow / "node_modules" / "@local" / "opsx-modes"
+        other_link.unlink()
+        other_link.symlink_to(old)
+        verify = self.run_dsh("--global", "--profile", "work", "--verify", env=env)
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        output = verify.stdout + verify.stderr
+        self.assertIn(
+            f"installed @local/opsx-modes resolves to {other_link.resolve()}, "
+            f"expected {bundle.resolve()}",
+            output,
+        )
+
     def test_universal_installer_forwards_dsh_profile_and_no_activate(self) -> None:
         profile = self.write_profile("work")
         bin_dir, log = self.fake_dsh()
