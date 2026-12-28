@@ -25,14 +25,16 @@ so the session conducts a named Markdown plan or an already-authored change.
 ### Requirement: The orchestrator mode has no mutation or shell tool
 
 The `opsx-orchestrator` preset SHALL expose file reading, file search, user
-questions, and role delegation only. It SHALL NOT expose file writing, editing,
-shell execution, skill loading, workflow execution, or plugin management.
+questions, the installed OPSX skill, model discovery, and role delegation only.
+It SHALL NOT expose file writing, editing, shell execution, workflow
+execution, or plugin management.
 
 #### Scenario: Orchestrator cannot edit or run a shell
 
 - **WHEN** a session in `opsx-orchestrator` attempts a file mutation or shell
   command, including one inherited from the host profile
 - **THEN** the mode's tool guard denies the call before execution
+- **AND** the inherited host tool is not offered in the session's tool list
 
 ### Requirement: The orchestrator delegates to installed OPSX worker presets
 
@@ -117,6 +119,77 @@ DSH.
   authorized `provider` and `model` from the live catalog
 - **THEN** the guard allows the call and the child runs on that route
 
+### Requirement: Inherited host-profile tools are hidden from OPSX presets
+
+Each OPSX preset SHALL install a preset-scoped tool restriction masking inherited
+global registrations outside the mode's allowlist from itself and its
+descendants. It SHALL keep preset-local and allowlisted registrations visible,
+never name `run_code`, and refresh when host registrations change.
+
+#### Scenario: Host tools are hidden from request headers
+
+- **WHEN** a host-profile tool such as a browser, memory, notebook, studio, or
+  task-board tool is registered globally
+- **THEN** it does not appear in the tool definitions offered to an OPSX preset
+  or to a worker delegated from the orchestrator when the mode's allowlist does
+  not admit it
+- **AND** the preset's own read, search, write, shell, delegation, and skill
+  tools remain available
+
+#### Scenario: A host tool registered after the preset starts is hidden
+
+- **WHEN** the host registers a new global tool after the preset plugin has
+  mounted
+- **THEN** the guard re-applies its restriction on the `tools/change` event and
+  the new host tool is hidden from the next model step
+
+### Requirement: Read-only command guidance matches the enforced allowlist
+
+Read-only prompts and dispatch guidance SHALL name only commands the DSH
+read-only allowlist permits. A check needing a refused form SHALL be
+`unqualified` with its exact qualifying command, never passed; writer guidance
+SHALL name an absolute interpreter path instead of a non-persistent `source`
+preamble.
+
+#### Scenario: Read-only prompt uses only permitted commands
+
+- **WHEN** the review, integration-auditor, or explore prompt is inspected
+- **THEN** every named shell example is a git read verb, an openspec read verb,
+  or an allowed `grep`/`rg`/`ls`/`find`/`cat`/`head`/`tail`/`wc`/`stat`/`file`/
+  `pwd` command
+- **AND** any check needing a test run or other refused form is explicitly
+  recorded `unqualified`, never `passed`
+
+### Requirement: Mode guard, preset rows, and PTC executor stay aligned
+
+Preset rows, the mode allowlist, and PTC executor selection SHALL be checked
+together in tests: PTC presets allow `run_code` and native presets deny it, each
+preset-local tool row has an allowlist entry, and `list_subagent_models` has one
+`modelDiscovery: true` owner.
+
+#### Scenario: Drift between rows and guard fails a static check
+
+- **WHEN** a preset mounts `tool-executor-ptc` while its guard denies
+  `run_code`, or a preset row is added without its allowlist entry
+- **THEN** the bundle tests fail before a live session can misbehave
+
+### Requirement: A stale running host fails verification and is reported
+
+Because DSH recomposes preset rows live but reloads a preset plugin's module
+code only on restart, the installer SHALL warn when the selected profile's
+running host started before the installed bundle changed, and `--verify` SHALL
+fail with `restart required`. Installation and verification SHALL NOT restart
+DSH or write to `$DSH_HOME/profiles`.
+
+#### Scenario: Verify detects a stale host
+
+- **WHEN** a DSH host serving the selected profile started before the installed
+  `opsx-modes` bundle changed
+- **THEN** `--verify` exits nonzero naming `restart required`, the host PID, its
+  start time, and the bundle change time
+- **AND** the diagnostic says preset rows reload live while the guard module
+  needs a host restart
+
 ### Requirement: Route choice follows the skill and policy rules
 
 Route selection SHALL follow the `opsx-subagent-orchestration` skill and
@@ -181,6 +254,13 @@ mechanism.
 - **WHEN** an operator runs the DSH installer globally or into a project
 - **THEN** the bundle directory is installed under the DSH support directory
   and no file under `$DSH_HOME/profiles` is changed
+
+#### Scenario: Install repairs a stale or duplicated bundle link warning
+
+- **WHEN** another DSH profile resolves `@local/opsx-modes` to a different copy
+  or an unreferenced bundle link exists beside an installed package
+- **THEN** the installer reports the mismatch and `--verify` fails naming the
+  profile and both resolved paths
 
 ### Requirement: Documentation names the mode and its invocation
 

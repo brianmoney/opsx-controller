@@ -32,7 +32,17 @@ alternate standalone form. The orchestrator delegates only to its fixed worker
 presets; workers cannot delegate, and read-only modes refuse mutating shell
 commands. The five writer presets run under DSH's PTC executor (`run_code`
 plus the generated SDK for their allowed tools); the orchestrator and read-only
-presets stay native and deny `run_code`.
+presets stay native and deny `run_code`. The mode guard also hides
+inherited host-profile tools outside a mode's allowlist from that preset and
+its descendants: allowlisted capabilities remain governed by the guard,
+preset-local rows shadow same-named globals, and the reserved `run_code` name
+is never masked. Read-only shell modes allow
+only `git` read verbs, `openspec` read verbs, and safe text search/read
+commands (`grep`, `rg`, `ls`, `find`, `cat`, `head`, `tail`, `wc`, `stat`,
+`file`, `pwd`) through the shell tool's read-only classifier, with no pipes,
+redirection, command substitution, unquoted globs or braces, wrappers,
+interpreters, or test runners. A check those modes
+cannot prove is `unqualified` with the exact qualifying command, never passed.
 
 ## Activation and skills
 
@@ -50,8 +60,13 @@ activates only when a profile is selected. `--no-activate` skips activation,
 and **Plugins > Add plugin** in the DSH Web client is the manual fallback.
 
 After activation, start a new DSH session if the profile does not reload live;
-`OPSX Orchestrator` and each worker appear in the Web mode picker. The
-delegation tools carry no baked model definitions, and `[adapters.dsh]` role
+`OPSX Orchestrator` and each worker appear in the Web mode picker. Preset rows
+recompose live, but a mounted preset plugin's module code (including the mode
+guard) stays loaded until the DSH host restarts; restart the host after
+changing or reinstalling the bundle. The installer warns when a running host
+predates the installed bundle, and `--verify` fails with `restart required` on
+that state. The delegation tools carry no baked model definitions, and
+`[adapters.dsh]` role
 models are not read by this adapter: omitted route fields would silently
 inherit the orchestrator session's own route, so every dispatch must pass an
 explicit authorized `provider` and `model`. The orchestrator loads

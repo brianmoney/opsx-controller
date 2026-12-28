@@ -844,7 +844,10 @@ def delivery_state(fixture: Fixture) -> dict:
     """Report local-only delivery for the committed ``HEAD``.
 
     A configured upstream is informational: it is reported verbatim and never
-    changes the result. No no-push waiver is requested or accepted here.
+    changes the result. No no-push waiver is requested or accepted here. The
+    auditor reads it from ``git status --porcelain=v2 --branch``; the optional
+    upstream line reports the same ahead/behind counts the old rev-list asked
+    for without the refused rev-list verb.
     """
 
     repo = fixture.root
@@ -1851,7 +1854,7 @@ def audit(fixture: Fixture) -> dict:
         check(
             "next-change-readiness",
             "passed",
-            "ls -d openspec/changes/<next> 2>/dev/null",
+            "find openspec/changes/<next> -maxdepth 0 -print",
             "no next change was named; readiness is not applicable",
         )
     else:
@@ -1938,14 +1941,17 @@ def audit(fixture: Fixture) -> dict:
             check(
                 "next-change-readiness",
                 "failed",
-                "ls -d openspec/changes/<next> 2>/dev/null",
+                "find openspec/changes/<next> -maxdepth 0 -print",
                 "; ".join(readiness_evidence),
             )
         elif slug["state"] == "active-planned":
             check(
                 "next-change-readiness",
                 "passed",
-                f"test -e {slug['planned_path']}",
+                (
+                    f"find openspec/changes/{slug['slug']} -maxdepth 0 -print; "
+                    f"git show HEAD:openspec/changes/{slug['slug']}/proposal.md"
+                ),
                 (
                     f"{slug['planned_path']} is the planned next change "
                     f"{slug['slug']} already authored and in progress; that is "
@@ -1957,7 +1963,10 @@ def audit(fixture: Fixture) -> dict:
             check(
                 "next-change-readiness",
                 "passed",
-                f"test -e {slug['planned_path']}",
+                (
+                    "find openspec/changes/archive -maxdepth 1 -type d "
+                    f"-name '*-{slug['slug']}'"
+                ),
                 (
                     f"only {slug['archived_directory']} carries the "
                     f"{slug['slug']} slug; an archived directory is "
@@ -1968,7 +1977,7 @@ def audit(fixture: Fixture) -> dict:
             check(
                 "next-change-readiness",
                 "passed",
-                f"test -e {slug['planned_path']}",
+                f"find openspec/changes/{slug['slug']} -maxdepth 0 -print",
                 (
                     f"no active change directory occupies {slug['slug']}; its "
                     "proposal is not required before handoff"
@@ -1980,7 +1989,7 @@ def audit(fixture: Fixture) -> dict:
     check(
         "local-only-delivery",
         "passed",
-        "git rev-parse --abbrev-ref --symbolic-full-name @{u}",
+        "git status --porcelain=v2 --branch",
         delivery["evidence"],
     )
 

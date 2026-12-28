@@ -30,8 +30,19 @@ as modes in the session picker. The installed bundle declares:
 The bundle is generated from the same canonical bodies as the OpenCode agents
 under `core/phase-agents/`. The mode guard denies tools outside each preset's
 allowlist, denies worker delegation, and denies mutating shell commands in
-read-only modes. Read-only shell access permits only a narrow allowlist of
-inspection commands and refuses redirection, metacharacters, and wrappers. The
+read-only modes. It also hides inherited host-profile tools outside each
+mode's allowlist: at mount each preset installs a scoped DSH tool restriction
+over every global registration the allowlist does not admit, so browser, memory,
+notebook, task-board, and other host tools do not appear in a mode's request
+headers or in its delegated child headers. The preset's own
+rows register every capability it needs; preset-local rows shadow same-named
+globals and stay visible, the reserved `run_code` PTC transport is never named
+by the restriction, and the guard refreshes the mask on `tools/change` when
+host tools are registered later. Read-only shell access permits only `git` read
+verbs, `openspec` read verbs, and `grep`, `rg`, `ls`, `find`, `cat`, `head`,
+`tail`, `wc`, `stat`, `file`, and `pwd`, with no pipes, redirection, command
+substitution, unquoted globs or braces, wrappers, interpreters, or test runners;
+a refused inspection leaves the affected gate `unqualified`, never passed. The
 orchestrator has no write or shell tool; its session keeps the model selected
 in DSH. The five writer presets select DSH's scoped PTC tool executor, so their
 model calls `run_code` and reaches its existing allowed tools through the
@@ -158,9 +169,15 @@ dsh --profile <profile> --patch /tmp/preset-probe/probe.patch.yml \
 
 After fixing the bundle, redeploy (`bash install.sh --global --only dsh`),
 then restart the DSH host that serves the GUI (e.g.
-`sudo systemctl restart omd.service`): preset definitions are composed at
-boot, and toggling the bundle in the plugin manager updates the profile
-manifest without re-composing the running host's definitions.
+`sudo systemctl restart omd.service`). DSH recomposes preset rows live and a
+bundle toggle updates the profile manifest, but a preset-mounted plugin's
+module code — including `opsx-modes/index.js` and its mode guard — stays loaded
+until that host restarts. Until then a recomposed row can advertise a tool an
+older in-memory guard still refuses. The installer prints a `Restart required:`
+warning when a running host predates the installed bundle, and
+`install.sh --global --verify` reports `Verify: restart required:` and exits
+nonzero for that state; a host started after the bundle change needs no
+restart from this check.
 
 Once the bundle is active, start a new DSH session if the profile does not
 reload live, then select `OPSX Orchestrator` in the Web mode picker. Supply

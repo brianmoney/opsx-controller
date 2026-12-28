@@ -48,14 +48,29 @@ You hold no shell capability, so every command runs inside a child under **that
 child's own** configured permission rules. Choose a form the target child's
 configuration permits, before you dispatch:
 
-- **Check the form against the target's denies.** Compare each command form you
-  intend to name with the target child's configured deny rules, and never
-  instruct a child to run a form its configuration denies.
-- **Name the interpreter by absolute path.** When a repository environment is
-  required, name its interpreter directly, for example
-  `<repo>/.venv/bin/python -m pytest`. Never instruct a child to `source` an
+- **Check the form against the target's denies and allowlist.** Compare each
+  command form you intend to name with the target child's configured deny rules
+  and, on DSH, its read-only allowlist. Read-only children (`opsx-review`,
+  `opsx-integration-auditor`, `opsx-explore`) allow only `git` read verbs,
+  `openspec` read verbs, and `grep`, `rg`, `ls`, `find`, `cat`, `head`, `tail`,
+  `wc`, `stat`, `file`, and `pwd`; they refuse interpreters, test runners,
+  `node_modules/.bin/openspec`, `opsx-validate` entry points, `sha256sum`, and
+  tools such as `sed`, `awk`, and `which`, along with pipes, redirection,
+  command substitution, unquoted globs or braces, wrappers, and multi-argument
+  flags outside that allowlist. Never instruct a read-only child to run a form
+  its configuration refuses.
+- **Name the interpreter by absolute path, for a writer.** When a repository
+  environment is required, name the interpreter directly for a child that holds
+  a shell writer surface (change-writer, implementer, repo-hygiene,
+  split-materializer, archiver), for example `<repo>/.venv/bin/python -m
+  pytest`. Read-only children have no interpreter or test runner: treat a test
+  run as unavailable to them, mark the check `unqualified`, and dispatch the
+  run to a writer or the operator. Never instruct a child to `source` an
   activation script: a one-shot shell cannot retain the activation, and the
-  read-only reviewer surface denies `source *` explicitly.
+  read-only surface denies `source *` explicitly.
+- **Mark unavailable checks `unqualified`.** When a read-only child refuses a
+  command or lacks a runner, record the refusal as a dispatch defect, not a
+  passed check, and name the exact command and what would qualify the gate.
 - **Never launder a denied form.** Do not reach the same command through
   `bash -c`, `sh -c`, `eval`, or `env` to obtain a form a broad allow rule
   accepts.
@@ -65,11 +80,14 @@ configuration permits, before you dispatch:
 - **Never touch permissions.** Never request, propose, or perform a permission
   change, and never edit a child's configuration.
 
-The concrete deny these rules protect is
-the reviewer's read-only surface, which denies `source *`, `bash *`,
-`sh *`, `eval *`, and `env *`. A reviewer asked for one of those forms returns a
-denial, which is a dispatch defect on your side — see *Dispatch contract* — not
-a finding about the work.
+The concrete deny these rules protect is the reviewer's read-only surface,
+which denies `source *`, `bash *`, `sh *`, `eval *`, and `env *` on the broad
+surface; the DSH read-only presets mount only the shell tool with the same
+narrow read-verb classifier and deny mutating commands, wrappers, pipes,
+redirection, interpreters, and test runners (a `pwsh` classifier covers that
+counterpart if a host exposes it). A reviewer asked for a refused form returns
+a denial, which is a dispatch defect on your side — see *Dispatch contract* —
+not a finding about the work.
 
 ## Input contract
 

@@ -7,19 +7,94 @@ const moduleUrl = pathToFileURL(
 ).href;
 const guard = await import(moduleUrl);
 
-function install(mode) {
+function scopedHarness(mode, { hostTools = [], presetTools = [] } = {}) {
   const guards = [];
+  const state = {
+    host: new Map(hostTools.map((name) => [name, { name }])),
+    preset: new Map(presetTools.map((name) => [name, { name }])),
+    restriction: null,
+    restrictions: 0,
+    listeners: new Set(),
+    cleanup: [],
+  };
   const ctx = {
     tools: {
       guard(fn) {
         guards.push(fn);
         return () => {};
       },
+      definitions() {
+        // DSH's scoped view inside a preset plugin is the global layer; the
+        // registered host tools are the names restrict() must mask.
+        return [...state.host.values()];
+      },
+      restrict(filter) {
+        state.restrictions += 1;
+        assert.equal(state.restriction, null, `${mode} must dispose the old restriction first`);
+        assert.ok(filter && Array.isArray(filter.deny) && filter.deny.length > 0, `${mode} restrict deny`);
+        for (const name of filter.deny) {
+          assert.ok(state.host.has(name), `${mode} cannot deny unknown ${name}`);
+          assert.notEqual(name, 'run_code', `${mode} cannot name run_code`);
+        }
+        state.restriction = new Set(filter.deny);
+        // Emitting tools/change re-enters the listener, as DSH does.
+        for (const listener of [...state.listeners]) listener();
+        return () => {
+          if (state.restriction === restriction) state.restriction = null;
+        };
+        function restriction() { return state.restriction; }
+      },
     },
+    on(event, listener) {
+      assert.equal(event, 'tools/change');
+      state.listeners.add(listener);
+      return () => state.listeners.delete(listener);
+    },
+    effect(execute) {
+      const cleanup = execute();
+      state.cleanup.push(cleanup);
+      return cleanup;
+    },
+  };
+  // Use a stable closure so the disposer can compare its own restriction.
+  let current = null;
+  ctx.tools.restrict = (filter) => {
+    state.restrictions += 1;
+    assert.equal(current, null, `${mode} must dispose the old restriction first`);
+    assert.ok(filter && Array.isArray(filter.deny) && filter.deny.length > 0, `${mode} restrict deny`);
+    for (const name of filter.deny) {
+      assert.ok(state.host.has(name), `${mode} cannot deny unknown ${name}`);
+      assert.notEqual(name, 'run_code', `${mode} cannot name run_code`);
+    }
+    current = new Set(filter.deny);
+    state.restriction = current;
+    for (const listener of [...state.listeners]) listener();
+    return () => {
+      assert.equal(current, state.restriction, `${mode} disposer stale`);
+      current = null;
+      state.restriction = null;
+    };
   };
   guard.apply(ctx, { mode });
   assert.equal(guards.length, 1, `${mode} must register one monotonic guard`);
-  return guards[0];
+  return {
+    guardFn: guards[0],
+    state,
+    visible() {
+      return new Set([
+        ...[...state.preset.keys()],
+        ...[...state.host.keys()].filter((name) => !state.restriction || !state.restriction.has(name)),
+      ]);
+    },
+    addHost(name) {
+      state.host.set(name, { name });
+      for (const listener of [...state.listeners]) listener();
+    },
+  };
+}
+
+function install(mode) {
+  return scopedHarness(mode).guardFn;
 }
 
 function allowed(guardFn, name, command) {
@@ -207,6 +282,96 @@ test('read-only shell mode allows only narrow inspection commands', () => {
     const denial = guardFn({ name: 'bash', arguments: { command } });
     assert.match(denial, /opsx-review/, command);
   }
+});
+
+test('preset scope hides host tools that are not in the mode allowlist', () => {
+  const host = [
+    'browser_click',
+    'engram_search',
+    'studio_make',
+    'nb_run',
+    'read',
+    'bash',
+    'run_code',
+    'list_subagent_models',
+  ];
+  for (const mode of Object.keys(guard.MODE_ALLOWLISTS)) {
+    const { state, visible } = scopedHarness(mode, {
+      hostTools: host,
+      presetTools: ['read', 'glob', 'grep', 'tool_preset_local'],
+    });
+    const visibleNames = visible();
+    const allow = new Set(guard.MODE_ALLOWLISTS[mode]);
+    // Inherited host registrations outside the mode allowlist are masked; an
+    // allowlisted host capability (notably the Windows `pwsh` counterpart) is
+    // not masked, while preset-local rows shadow same-named globals. The
+    // reserved PTC transport is not a host registration and restrict() rejects
+    // its name; the monotonic guard, not the mask, governs it.
+    for (const name of host) {
+      if (name === 'run_code') {
+        assert.equal(state.restriction.has(name), false, `${mode} must not deny run_code`);
+        continue;
+      }
+      assert.equal(
+        state.restriction.has(name),
+        !allow.has(name),
+        `${mode} mask for ${name}`,
+      );
+      if (!allow.has(name)) {
+        assert.equal(visibleNames.has(name), false, `${mode} must hide ${name}`);
+      }
+    }
+    for (const name of ['browser_click', 'engram_search', 'studio_make', 'nb_run']) {
+      assert.equal(visibleNames.has(name), false, `${mode} must hide ${name}`);
+    }
+    // Preset-local rows stay visible because the mask covers only inherited
+    // global registrations, not the preset's own scoped registrations.
+    for (const name of ['tool_preset_local']) {
+      assert.equal(visibleNames.has(name), true, `${mode} preset-local ${name}`);
+    }
+    assert.equal(state.restrictions, 1, `${mode} initial restrict count`);
+    assert.equal(state.restriction.size > 0, true, `${mode} non-empty deny`);
+  }
+});
+
+test('host tools registered after startup are hidden on tools/change', () => {
+  const { state, visible, addHost } = scopedHarness('opsx-implementer', {
+    hostTools: ['browser_click', 'engram_search'],
+    presetTools: ['read', 'write', 'bash'],
+  });
+  assert.equal(visible().has('studio_make'), false);
+  addHost('studio_make');
+  assert.equal(visible().has('studio_make'), false, 'new host tool must be hidden');
+  assert.equal(state.restrictions, 2, 'changed host set refreshes one restriction');
+  assert.equal(state.restriction.has('studio_make'), true);
+  assert.equal(state.restriction.has('runtime_bash'), false);
+  // Another tools/change with the same host set must not churn restrictions.
+  for (const listener of [...state.listeners]) listener();
+  assert.equal(state.restrictions, 2, 'identical host set must not re-restrict');
+  assert.equal(state.restriction.size, 3);
+});
+
+test('cleanup lifts the restriction and detached listener', () => {
+  const { state } = scopedHarness('opsx-review', {
+    hostTools: ['browser_click', 'read'],
+    presetTools: ['bash'],
+  });
+  assert.equal(state.restriction.size > 0, true);
+  for (const cleanup of state.cleanup) cleanup();
+  assert.equal(state.restriction, null);
+  assert.equal(state.listeners.size, 0);
+});
+
+test('host hiding disabled without restrict keeps the fail-closed guard', () => {
+  const guards = [];
+  const ctx = {
+    tools: {
+      guard(fn) { guards.push(fn); return () => {}; },
+    },
+  };
+  guard.apply(ctx, { mode: 'opsx-implementer' });
+  assert.equal(guards.length, 1);
+  assert.equal(guards[0]({ name: 'browser_click', arguments: {} }) !== undefined, true);
 });
 
 test('orchestrator delegation without an explicit route is denied', () => {

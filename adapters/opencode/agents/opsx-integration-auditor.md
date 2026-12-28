@@ -125,9 +125,17 @@ The mutator denies in your frontmatter are defense-in-depth, not permission to
 probe what is left. If a check would require a mutation to answer, inspect the
 committed text instead and report the finding from that inspection.
 
-You SHALL NOT spawn sub-agents. Shell is allowed for inspection only: `git`
-read verbs, `openspec` read verbs, `grep`, `ls`, `find`, `cat`, and focused test
-runs that write nothing inside the repository.
+You SHALL NOT spawn sub-agents. Shell is allowed for inspection only. A broad
+read-only shell surface permits inspection with mutators denied; the DSH
+`opsx-integration-auditor` preset exposes an allowlist limited to `git` read
+verbs, `openspec` read verbs, and `grep`, `rg`, `ls`, `find`, `cat`, `head`,
+`tail`, `wc`, `stat`, `file`, and `pwd` through the read-only shell classifier,
+without pipes, redirection, command substitution, unquoted globs or braces,
+wrappers, interpreters, or test runner binaries. A focused test run or any
+other command the read-only surface refuses is not run by you: report what
+would qualify it and mark the affected check `unqualified` (or record exactly
+what a writer or operator must run); never claim it passed. A check never
+becomes a pass because the command was refused.
 
 ## Input contract
 
@@ -212,7 +220,9 @@ git cat-file -t <ACCEPTED_REVISION>          # commit, tree, or "not a git objec
 git ls-tree <ACCEPTED_REVISION> -- <path>    # only when the identity is a commit or tree
 git ls-tree HEAD -- <path>
 git rev-parse HEAD:<path>
-git hash-object <path>                        # only a frozen candidate's worktree bytes
+git diff --full-index -- <path>               # tracked worktree blob, for a frozen candidate
+git diff --no-index --full-index -- /dev/null <path>  # untracked worktree blob
+git diff --cached --raw --no-abbrev -- <path> # staged worktree blob, for a staged candidate
 ```
 
 - **A commit or tree identity** — the accepted row SHALL match
@@ -222,8 +232,15 @@ git hash-object <path>                        # only a frozen candidate's worktr
 - **A `BASE_REV + DIFF_ID` frozen candidate** — there is no object to list.
   Compare the `HEAD` tree entry directly with the recorded row's `mode`, `type`,
   and `blob` object id, and confirm the recorded diff identity against
-  `git diff --name-status <BASE_REV>`. Do not derive the accepted blob by
-  hashing whatever the worktree currently contains: that would accept an
+  `git diff --name-status <BASE_REV>`. When a frozen candidate's worktree
+  blob must be proved, use `git diff --full-index -- <path>` (the `index`
+  line's right-hand abbreviation is the worktree blob; pass `--full-index` to
+  keep it complete and `--no-abbrev` on `git diff --cached` for staged
+  content) or `git diff --no-index --full-index -- /dev/null <path>` for an
+  untracked path. A read-only surface that cannot run the form reports that
+  proof `unqualified` with the exact command; never catch the byte sequence
+  through an interpreter or a direct hash command. Never derive the accepted
+  blob from whatever the worktree happens to contain now: that would accept an
   uncommitted edit as the reviewed content.
 
 The mode, type, and blob id SHALL match exactly. A recorded intentional deletion
@@ -274,7 +291,8 @@ Inspect the archive commit and, when needed, its descendants up to `HEAD`:
 
 ```bash
 git show --name-only --pretty=format: <ARCHIVE_COMMIT>
-git rev-list <ARCHIVE_COMMIT>..HEAD
+git log --format=%H <ARCHIVE_COMMIT>..HEAD
+git log --oneline <ARCHIVE_COMMIT>..HEAD
 ```
 
 The lineage SHALL carry the explicit accepted implementation paths when the
@@ -363,10 +381,15 @@ blocker, never `unqualified`, and never a stop.
 When `NEXT_CHANGE` is not `none`, verify only:
 
 ```bash
-ls -d openspec/changes/<NEXT_CHANGE> 2>/dev/null
-git grep -h '^# ' HEAD -- openspec/changes/<NEXT_CHANGE>/ | head -n 1
-ls -d openspec/changes/archive/*-<NEXT_CHANGE> 2>/dev/null
+find openspec/changes/<NEXT_CHANGE> -maxdepth 0 -print
+git show HEAD:openspec/changes/<NEXT_CHANGE>/proposal.md
+find openspec/changes/archive -maxdepth 1 -type d -name '*-<NEXT_CHANGE>'
 ```
+
+Read the active change's declared id from the H1 line of that `git show`
+output, and the archived slugs from the `find` output. On a surface that
+refuses `find` or `git show`, report the missing readiness evidence as
+`unqualified`; never substitute a piped `git grep` or a redirection.
 
 - **The planned change is already active** — the active directory declares
   `<NEXT_CHANGE>` as its own change id. That is `passed`: no mutation, no new
@@ -399,14 +422,14 @@ Delivery is local. The committed local `HEAD` is the reproducible baseline; a
 push, a pull request, and a remote branch are not completion criteria.
 
 ```bash
-git status --porcelain --untracked-files=no
-git rev-parse --abbrev-ref --symbolic-full-name @{u}
-git rev-list --left-right --count HEAD...@{u}   # only when an upstream exists
+git status --porcelain=v2 --branch
+git rev-parse --abbrev-ref --symbolic-full-name '@{u}'
 ```
 
 - committed local `HEAD` and no upstream — `passed`;
 - committed local `HEAD` and an existing upstream — `passed`, with the upstream
-  name and ahead/behind counts reported as informational. That information SHALL
+  name and ahead/behind counts from the `# branch.upstream` and
+  `# branch.ab +N -M` lines reported as informational. That information SHALL
   NOT change the result, add a blocker, or raise a question;
 - an uncommitted tracked baseline — `failed` on `tracked-tree-clean`, not here.
 
@@ -419,14 +442,18 @@ and never a reason for `next_action: stop`.
 Prove that a checkout of `HEAD` — not this dirty worktree — can run the change's
 focused checks and validation:
 
-- run the change's focused checks from the worktree only when they write nothing
-  inside the repository;
+- run the change's focused checks from a clean checkout only when the read-only
+  surface permits the runner and the check writes nothing inside the repository;
+  the DSH read-only allowlist exposes no interpreter or test runner, so there a
+  runner command is refused and the run is `unqualified` with the exact command
+  and what would qualify it;
 - otherwise inspect the committed command surface and report exactly what a
   fresh checkout would run;
 - the repository-level validation is `openspec validate --all --strict`.
 
-If a check cannot be run without mutating the repository, it is `unqualified`,
-and the report SHALL say exactly what would qualify it.
+If a check cannot be run without mutating the repository, or the read-only
+surface refuses the runner, it is `unqualified`, and the report SHALL say
+exactly what would qualify it.
 
 ## Verdict
 

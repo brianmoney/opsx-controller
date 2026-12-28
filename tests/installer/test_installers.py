@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import tarfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1829,6 +1830,127 @@ class DshModeBundleInstallerTests(unittest.TestCase):
         proc = self.run_dsh("--global", "--dry-run", "--no-activate", env=env)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("Would not activate a DSH profile: --no-activate", proc.stdout)
+
+    def _start_sleeping_host(self, profile: str) -> subprocess.Popen:
+        fake = self.root / "fake-live-dsh"
+        fake.mkdir(exist_ok=True)
+        script = fake / "dsh"
+        script.write_text("import time\ntime.sleep(120)\n", encoding="utf-8")
+        env = {**_clean_environ(), **self.env, "DSH_HOME": str(self.dsh_home)}
+        host = subprocess.Popen(
+            [sys.executable, str(script), profile],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(self._stop_host, host)
+        return host
+
+    @staticmethod
+    def _stop_host(host: subprocess.Popen) -> None:
+        if host.poll() is None:
+            host.kill()
+        try:
+            host.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+    def test_verify_reports_a_running_host_that_predates_the_bundle(self) -> None:
+        self.write_profile("work")
+        bin_dir, log = self.fake_dsh()
+        env = self.fake_env(bin_dir, log)
+        installed = self.run_dsh("--global", env=env)
+        self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+        bundle = self.home / ".config/opsx-controller/dsh/opsx-modes"
+        host = self._start_sleeping_host("work")
+        time.sleep(2.1)
+        # Simulate the bundle being reinstalled after the host started.
+        future = time.time() + 10
+        for path in bundle.rglob("*"):
+            if path.is_file():
+                os.utime(path, (future, future))
+        verify = self.run_dsh("--global", "--profile", "work", "--verify", env=env)
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        output = verify.stdout + verify.stderr
+        self.assertIn("Verify: restart required:", output)
+        self.assertIn(f"PID {host.pid}", output)
+        self.assertIn("preset rows reload live", output)
+        self.assertIn("start a new OPSX Orchestrator session", output)
+        # A dry run previews the same condition without writing.
+        preview = self.run_dsh("--global", "--profile", "work", "--dry-run", env=env)
+        self.assertEqual(preview.returncode, 0, preview.stdout + preview.stderr)
+        self.assertIn("Would require restart:", preview.stdout + preview.stderr)
+        # A host that started after the bundle's last change is not stale.
+        for path in bundle.rglob("*"):
+            if path.is_file():
+                os.utime(path, (time.time() - 60, time.time() - 60))
+        fresh_verify = self.run_dsh("--global", "--profile", "work", "--verify", env=env)
+        self.assertEqual(fresh_verify.returncode, 0, fresh_verify.stdout + fresh_verify.stderr)
+
+    def test_install_warns_when_a_running_host_predates_the_bundle(self) -> None:
+        self.write_profile("work")
+        bin_dir, log = self.fake_dsh()
+        env = self.fake_env(bin_dir, log)
+        host = self._start_sleeping_host("work")
+        time.sleep(2.1)
+        proc = self.run_dsh("--global", env=env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        output = proc.stdout + proc.stderr
+        self.assertIn("Restart required:", output)
+        self.assertIn(f"PID {host.pid}", output)
+        self.assertIn("profile work", output)
+
+    def test_verify_detects_stale_or_duplicate_bundle_links(self) -> None:
+        profile = self.write_profile("work")
+        bin_dir, log = self.fake_dsh()
+        env = self.fake_env(bin_dir, log)
+        self.assertEqual(self.run_dsh("--global", env=env).returncode, 0)
+        bundle = self.home / ".config/opsx-controller/dsh/opsx-modes"
+        old = self.root / "old-opsx-modes"
+        old.mkdir()
+        (old / "package.json").write_text('{"name":"@local/opsx-modes"}\n', encoding="utf-8")
+        stray = self.root / "other-profile"
+        (stray / "node_modules" / "@local").mkdir(parents=True)
+        (stray / "package.json").write_text(
+            json.dumps({"name": "dsh-profile-other", "dependencies": {}}),
+            encoding="utf-8",
+        )
+        link = stray / "node_modules" / "@local" / "opsx-modes"
+        link.symlink_to(bundle)
+        shadow = self.dsh_home / "profiles" / "other"
+        shadow.mkdir()
+        (shadow / "package.json").write_text((stray / "package.json").read_text(), encoding="utf-8")
+        (shadow / "node_modules").mkdir()
+        (shadow / "node_modules" / "@local").mkdir()
+        shadow_link = shadow / "node_modules" / "@local" / "opsx-modes"
+        shadow_link.symlink_to(old)
+        verify = self.run_dsh("--global", "--profile", "work", "--verify", env=env)
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        output = verify.stdout + verify.stderr
+        self.assertIn("DSH profile other has an unreferenced bundle link", output)
+
+        # Same shape but the profile records a dependency pointing at the copy.
+        (shadow / "package.json").write_text(
+            json.dumps(
+                {
+                    "name": "dsh-profile-other",
+                    "dependencies": {"@local/opsx-modes": f"link:{old}"},
+                    "dsh": {"profile": {"bundles": ["@deepseek-ai/dsh-base"]}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        verify = self.run_dsh("--global", "--profile", "work", "--verify", env=env)
+        self.assertNotEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        output = verify.stdout + verify.stderr
+        self.assertIn(f"DSH profile other resolves @local/opsx-modes to {old.resolve()}", output)
+        self.assertIn(f"expected {bundle.resolve()}", output)
+
+        # Install warns about the same mismatched profile without failing.
+        proc = self.run_dsh("--global", "--profile", "work", env=env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("Warning: DSH profile other resolves @local/opsx-modes", proc.stdout + proc.stderr)
 
     def test_universal_installer_forwards_dsh_profile_and_no_activate(self) -> None:
         profile = self.write_profile("work")
