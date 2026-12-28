@@ -587,6 +587,13 @@ opsx_retired_inventory dsh "$mode" "$project"
 mkdir -p "$bundle_dest/modes" "$skill_root"
 remove_retired_agents
 install_support_readme(){ local dest_dir="$1"; mkdir -p "$dest_dir"; install -m 0644 "$SCRIPT_DIR/support/opsx-controller-state-README.md" "$dest_dir/README.md"; }
+# Rewriting byte-identical bundle files would raise the bundle mtime and make
+# the running-host check demand a restart for an unchanged module. Only touch
+# a destination when its content actually changes.
+install_bundle_file() {
+  local src="$1" dest="$2"
+  if [[ ! -f "$dest" ]] || ! cmp -s "$src" "$dest"; then install -m 0644 "$src" "$dest"; fi
+}
 install_support_readme "$support"
 install -m 0644 "$ROOT_DIR/core/plan-authoring.md" "$support/plan-authoring.md"
 # sub-agent-models.md is operator policy (selection rules by role class):
@@ -597,9 +604,12 @@ else
   install -m 0644 "$SCRIPT_DIR/support/sub-agent-models.md" "$support/sub-agent-models.md"
   echo "Seeded sub-agent model policy: $support/sub-agent-models.md"
 fi
-for f in package.json index.js README.md; do install -m 0644 "$bundle_src/$f" "$bundle_dest/$f"; done
-install_agent "$bundle_src/cordis.patch.yml" "$bundle_dest/cordis.patch.yml"
-for rel in "${persona_files[@]}"; do install -m 0644 "$bundle_src/$rel" "$bundle_dest/$rel"; done
+for f in package.json index.js README.md; do install_bundle_file "$bundle_src/$f" "$bundle_dest/$f"; done
+rendered_patch="$(mktemp)"
+install_agent "$bundle_src/cordis.patch.yml" "$rendered_patch"
+install_bundle_file "$rendered_patch" "$bundle_dest/cordis.patch.yml"
+rm -f "$rendered_patch"
+for rel in "${persona_files[@]}"; do install_bundle_file "$bundle_src/$rel" "$bundle_dest/$rel"; done
 for i in "${!skills_src[@]}"; do
   src="${skills_src[$i]}"; name="${skill_names[$i]}"
   mkdir -p "$skill_root/$name"

@@ -1901,6 +1901,25 @@ class DshModeBundleInstallerTests(unittest.TestCase):
         self.assertIn(f"PID {host.pid}", output)
         self.assertIn("profile work", output)
 
+    def test_reinstall_identical_bundle_does_not_demand_a_restart(self) -> None:
+        self.write_profile("work")
+        bin_dir, log = self.fake_dsh()
+        env = self.fake_env(bin_dir, log)
+        self.assertEqual(self.run_dsh("--global", env=env).returncode, 0)
+        bundle = self.home / ".config/opsx-controller/dsh/opsx-modes"
+        before = {path: path.stat().st_mtime_ns for path in bundle.rglob("*") if path.is_file()}
+        host = self._start_sleeping_host("work")
+        time.sleep(1.1)
+        proc = self.run_dsh("--global", env=env)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn("Restart required:", proc.stdout + proc.stderr)
+        after = {path: path.stat().st_mtime_ns for path in bundle.rglob("*") if path.is_file()}
+        self.assertEqual(before, after, "byte-identical bundle files must keep their mtimes")
+        verify = self.run_dsh("--global", "--profile", "work", "--verify", env=env)
+        self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+        self.assertNotIn("restart required", verify.stdout + verify.stderr)
+        self.assertIsNotNone(host)
+
     def test_verify_detects_stale_or_duplicate_bundle_links(self) -> None:
         profile = self.write_profile("work")
         bin_dir, log = self.fake_dsh()
