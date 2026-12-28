@@ -346,7 +346,11 @@ allowlisted capabilities and preset-local rows stay visible and the reserved
 and `openspec` read verbs plus safe text search/read commands (`grep`, `rg`,
 `ls`, `find`, `cat`, `head`, `tail`, `wc`, `stat`, `file`, `pwd`), with no
 pipes, redirection, unquoted globs or braces, wrappers, interpreters, or test
-runners; a refused check is reported `unqualified`, never passed. The five
+runners; explore and the orchestrator's preflight dispatch are told to use one
+simple command per call, reading the branch with
+`git rev-parse --abbrev-ref HEAD` or `git status --porcelain=v2 --branch`
+rather than `git branch`, and a refusal names an allowed retry form. A refused
+check is reported `unqualified`, never passed. The five
 writer presets run under DSH's PTC executor (`run_code` plus a generated SDK
 for their allowed tools); the orchestrator and read-only presets stay native
 and deny `run_code`. Its fixed

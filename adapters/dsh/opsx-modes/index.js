@@ -298,15 +298,41 @@ function classifyReadOnlyTokens(tokens) {
   return undefined;
 }
 
+function readOnlyRetryHint(parsed, reason) {
+  if (!parsed.ok) {
+    return 'retry as one simple command per call with no shell operators or redirection, or use read, glob, or grep';
+  }
+  if (parsed.tokens[0] === 'git') {
+    if (reason.includes('subcommand branch')) {
+      return 'for the branch name use `git rev-parse --abbrev-ref HEAD` or `git status --porcelain=v2 --branch`';
+    }
+    if (reason.includes('subcommand rev-list')) {
+      return 'for history use `git log`';
+    }
+    if (reason.includes('subcommand grep')) {
+      return 'for an in-tree search use `grep` or `rg`';
+    }
+    if (reason.includes('subcommand hash-object')) {
+      return 'this proof has no read-only shell substitute; report it to the operator';
+    }
+  }
+  if (reason.startsWith('command ')) {
+    return 'use read, glob, or grep, or one of the allowlisted read-only commands';
+  }
+  return 'retry with one allowlisted read-only command per call';
+}
+
 export function checkReadOnlyShell(mode, toolName, command) {
   const parsed = tokenizeCommand(command);
   const shown = bounded(command);
   if (!parsed.ok) {
-    return `${mode}: refused ${toolName} command (${parsed.reason}); the operator can run: ${shown}`;
+    const hint = readOnlyRetryHint(parsed, parsed.reason);
+    return `${mode}: refused ${toolName} command (${parsed.reason}); ${hint}; the operator can run: ${shown}`;
   }
   const reason = classifyReadOnlyTokens(parsed.tokens);
   if (reason) {
-    return `${mode}: refused ${toolName} command (${reason}); the operator can run: ${shown}`;
+    const hint = readOnlyRetryHint(parsed, reason);
+    return `${mode}: refused ${toolName} command (${reason}); ${hint}; the operator can run: ${shown}`;
   }
   return undefined;
 }

@@ -440,6 +440,22 @@ test('pwsh uses the same read-only classifier', () => {
   }
 });
 
+test('read-only refusals name an actionable retry, not just the denied text', () => {
+  const guardFn = install('opsx-explore');
+  const branch = guardFn({ name: 'bash', arguments: { command: 'git branch --show-current' } });
+  assert.match(branch, /git subcommand branch is not read-only/);
+  assert.match(branch, /git rev-parse --abbrev-ref HEAD/);
+  assert.match(branch, /git status --porcelain=v2 --branch/);
+  assert.match(branch, /opsx-explore/);
+  const compound = guardFn({ name: 'bash', arguments: { command: 'pwd; git status' } });
+  assert.match(compound, /shell metacharacter/);
+  assert.match(compound, /one simple command per call/);
+  const revlist = guardFn({ name: 'bash', arguments: { command: 'git rev-list HEAD' } });
+  assert.match(revlist, /git log/);
+  const removed = guardFn({ name: 'bash', arguments: { command: 'sed -n 1p README.md' } });
+  assert.match(removed, /one of the allowlisted read-only commands/);
+});
+
 test('unknown modes fail closed', () => {
   const guardFn = install('opsx-unknown');
   assert.equal(allowed(guardFn, 'read'), false);

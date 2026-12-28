@@ -334,6 +334,15 @@ class DshModeBundleTests(unittest.TestCase):
         self.assertIn("status packet", explore.lower())
         self.assertIn("no edit", explore.lower())
         self.assertIn("delegation", explore.lower())
+        # The scout prompt must teach the read-only classifier's real shape:
+        # one simple command per call, a safe branch alternative, and no
+        # retry through a wrapper or another shell form.
+        self.assertIn("Run one command per call", explore)
+        self.assertIn("git rev-parse --abbrev-ref HEAD", explore)
+        self.assertIn("git status --porcelain=v2 --branch", explore)
+        self.assertIn("git status --porcelain --untracked-files=all", explore)
+        self.assertIn("git check-ignore -v .opsx-run", explore)
+        self.assertNotIn("git branch", explore)
 
     def test_preset_tool_rows_align_with_the_guard_and_host_mask(self) -> None:
         """A preset may mount only what its mode guard allows, and vice versa.
@@ -485,6 +494,14 @@ class DshModeBundleTests(unittest.TestCase):
 
         module = _BUNDLE / "index.js"
         commands: list[tuple[str, str]] = []
+        # The explore scout's prose command examples are its own instructions:
+        # every inline backticked single command it names must also pass.
+        explore_prompt = (_CANONICAL / "explore.md").read_text(encoding="utf-8")
+        for line in explore_prompt.splitlines():
+            for span in re.findall(r"`([^`]+)`", line):
+                if span.startswith(("git ", "openspec ", "grep ", "rg ", "ls ", "find ", "cat ", "head ", "tail ", "wc ", "stat ", "file ", "pwd")):
+                    span = re.sub(r"<[^<>]+>", "path", span)
+                    commands.append(("opsx-explore", span))
         for role in ("review", "integration-auditor", "explore"):
             text = (_CANONICAL / f"{role}.md").read_text(encoding="utf-8")
             for block in re.findall(r"```bash\n(.*?)```", text, re.S):
@@ -551,7 +568,7 @@ class DshModeBundleTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("pass 13", proc.stdout)
+        self.assertIn("pass 14", proc.stdout)
 
 
 class DshDocumentationTests(unittest.TestCase):

@@ -30,7 +30,15 @@ configuration permits, before you dispatch:
   tools such as `sed`, `awk`, and `which`, along with pipes, redirection,
   command substitution, unquoted globs or braces, wrappers, and multi-argument
   flags outside that allowlist. Never instruct a read-only child to run a form
-  its configuration refuses.
+  its configuration refuses. In particular, never ask a read-only child for
+  `git branch`, `git branch --show-current`, `git diff --stat` with pipes, or
+  any batched probe: name single commands, one per call. The branch name is
+  available from `git rev-parse --abbrev-ref HEAD` or
+  `git status --porcelain=v2 --branch`, worktree status from
+  `git status --porcelain --untracked-files=all`, and ignore state from
+  `git check-ignore -v .opsx-run`; list and search with separate `ls`, `find`,
+  `grep`, or `rg` calls. Tell an `opsx-explore` scout explicitly to use those
+  forms and its `read`, `glob`, and `grep` tools.
 - **Name the interpreter by absolute path, for a writer.** When a repository
   environment is required, name the interpreter directly for a child that holds
   a shell writer surface (change-writer, implementer, repo-hygiene,
@@ -267,6 +275,18 @@ Dispatch one read-only `explore` scout before any writer. Require it to return:
    any implementer dispatch and report the upstream instruction — run the
    upstream propose/apply path for `<slug>` first, then re-invoke this run with
    `START_CHANGE: <slug>`.
+
+The scout's prompt SHALL name only commands that child's read-only classifier
+permits, one per call: `git rev-parse HEAD`, `git rev-parse --show-toplevel`,
+`git status --porcelain=v2 --branch` (for the branch) or
+`git rev-parse --abbrev-ref HEAD`, `git status --porcelain --untracked-files=all`,
+`git check-ignore -v .opsx-run`, and separate `ls`, `find`, `grep`, or `rg`
+calls. Never ask it for `git branch`, `git branch --show-current`, compound
+shell scripts, pipes, redirection, or an interpreter. Tell it to use `read`,
+`glob`, and `grep` first and to report a refused probe as unavailable rather
+than retrying it through another shell form. A refusal is a dispatch defect:
+split the probe into separate calls or mark the affected item unavailable, and
+never record a refused check as passed.
 
 Resolve the acceptance tier before dispatching a writer: a node's
 `**Acceptance:**` override when the node is selected, then the explicit

@@ -43,6 +43,11 @@ verbs, `openspec` read verbs, and `grep`, `rg`, `ls`, `find`, `cat`, `head`,
 `tail`, `wc`, `stat`, `file`, and `pwd`, with no pipes, redirection, command
 substitution, unquoted globs or braces, wrappers, interpreters, or test runners;
 a refused inspection leaves the affected gate `unqualified`, never passed. The
+explore prompt and the orchestrator's preflight dispatch ask for one simple
+command per call, with the branch read through
+`git rev-parse --abbrev-ref HEAD` or `git status --porcelain=v2 --branch`
+instead of `git branch`; a refusal names an allowed alternative and the exact
+denied command for the operator. The
 orchestrator has no write or shell tool; its session keeps the model selected
 in DSH. The five writer presets select DSH's scoped PTC tool executor, so their
 model calls `run_code` and reaches its existing allowed tools through the

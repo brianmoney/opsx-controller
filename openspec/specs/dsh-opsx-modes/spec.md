@@ -160,6 +160,15 @@ preamble.
 - **AND** any check needing a test run or other refused form is explicitly
   recorded `unqualified`, never `passed`
 
+#### Scenario: The scout prompt names one safe command per call
+
+- **WHEN** the explore prompt or an orchestrator dispatch to it is inspected
+- **THEN** it asks for one simple command per call, uses
+  `git rev-parse --abbrev-ref HEAD` or `git status --porcelain=v2 --branch`
+  for the branch, and never asks for `git branch` or a batched probe
+- **AND** a read-only refusal names an allowed retry form or a read tool, plus
+  the exact denied command for the operator
+
 ### Requirement: Mode guard, preset rows, and PTC executor stay aligned
 
 Preset rows, the mode allowlist, and PTC executor selection SHALL be checked
